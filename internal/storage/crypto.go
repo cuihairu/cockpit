@@ -15,8 +15,8 @@ import (
 var encryptionKey []byte
 var usingDefaultKey = false
 
-// 底层原语注入点：生产实现永不失败（go1.26 crypto/rand 读取不会出错、
-// 密钥恒为 32 字节），错误分支仅供测试注入覆盖。
+// Injection point for the underlying primitives: the production implementations never fail (go1.26 crypto/rand reads
+// never fail and the key is always 32 bytes); the error branches exist only for test injection coverage.
 var (
 	newCipher  = aes.NewCipher
 	newGCM     = cipher.NewGCM
@@ -29,18 +29,18 @@ func init() {
 	usingDefaultKey = applyEncryptionKey(os.Getenv("TOTP_ENCRYPTION_KEY"))
 }
 
-// applyEncryptionKey 依密钥派生全局 AES 密钥，返回是否落入默认/弱密钥。
-// 从 init 拆出仅为测试可注入各分支，init 行为不变。
+// applyEncryptionKey derives the global AES key from the given key, reporting whether a default/weak key was used.
+// Split out of init only so tests can inject each branch; init behavior is unchanged.
 func applyEncryptionKey(key string) bool {
 	weak := false
 	if key == "" {
-		// 开发环境默认密钥
-		// ⚠️ 警告：生产环境必须设置 TOTP_ENCRYPTION_KEY 环境变量！
-		// 使用默认密钥会导致所有实例使用相同密钥，严重破坏安全性。
+		// default key for the development environment
+		// WARNING: production must set the TOTP_ENCRYPTION_KEY environment variable!
+		// Using the default key makes every instance share the same key, which severely compromises security.
 		key = "change-this-totp-encryption-key-in-prod!"
 		weak = true
 	} else {
-		// 检查是否使用默认密钥或弱密钥
+		// check whether a default or weak key is in use
 		if len(key) < 32 {
 			weak = true
 		}
@@ -53,12 +53,12 @@ func applyEncryptionKey(key string) bool {
 	return weak
 }
 
-// IsUsingDefaultKey 检查是否正在使用默认密钥
+// IsUsingDefaultKey reports whether the default key is currently in use
 func IsUsingDefaultKey() bool {
 	return usingDefaultKey
 }
 
-// ValidateKey 验证密钥强度
+// ValidateKey validates key strength
 func ValidateKey() error {
 	key := os.Getenv("TOTP_ENCRYPTION_KEY")
 	if key == "" {
@@ -73,7 +73,7 @@ func ValidateKey() error {
 	return nil
 }
 
-// Encrypt 使用 AES-256-GCM 加密明文
+// Encrypt encrypts plaintext with AES-256-GCM
 func Encrypt(plaintext string) (string, error) {
 	block, err := newCipher(encryptionKey)
 	if err != nil {
@@ -94,7 +94,7 @@ func Encrypt(plaintext string) (string, error) {
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
-// Decrypt 解密密文
+// Decrypt decrypts ciphertext
 func Decrypt(ciphertext string) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(ciphertext)
 	if err != nil {
@@ -125,11 +125,11 @@ func Decrypt(ciphertext string) (string, error) {
 	return string(plaintext), nil
 }
 
-// GenerateBackupCodes 生成 10 个备份恢复码
+// GenerateBackupCodes generates 10 backup recovery codes
 func GenerateBackupCodes() ([]string, error) {
 	codes := make([]string, 10)
 	for i := 0; i < 10; i++ {
-		// 生成 12 位随机字符
+		// generate 12 random characters
 		b := make([]byte, 6)
 		if _, err := io.ReadFull(cryptoRand, b); err != nil {
 			return nil, err
@@ -140,7 +140,7 @@ func GenerateBackupCodes() ([]string, error) {
 	return codes, nil
 }
 
-// HashBackupCodes 对备份码进行 SHA256 哈希
+// HashBackupCodes SHA256-hashes the backup codes
 func HashBackupCodes(codes []string) ([]string, error) {
 	hashed := make([]string, len(codes))
 	for i, code := range codes {
@@ -150,7 +150,7 @@ func HashBackupCodes(codes []string) ([]string, error) {
 	return hashed, nil
 }
 
-// HashSingleBackupCode 单个备份码哈希（用于验证时对比）
+// HashSingleBackupCode hashes a single backup code (used for comparison during verification)
 func HashSingleBackupCode(code string) string {
 	hash := sha256.Sum256([]byte(code))
 	return fmt.Sprintf("%x", hash)

@@ -8,15 +8,15 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// ProbeTargetSnapshot 探针 agent（cockpit-probe-agent）上报的目标观测
-// 快照（服务检测 agent B5）：每 agent+target 一行 upsert，回查「现在各
-// 目标什么状态」。与拨测历史的 ProbeResult（server 侧逐轮记录）互补：
-// 本表是 agent 侧权威快照的最新值。
+// ProbeTargetSnapshot target observation snapshot reported by the probe agent
+// (cockpit-probe-agent) (service-detection agent B5): one row per agent+target, upserted, queried for
+// "what state each target is in now". Complements ProbeResult probe history (recorded round by round
+// on the server side): this table holds the latest value of the agent-side authoritative snapshot.
 type ProbeTargetSnapshot struct {
 	ID      string `gorm:"primaryKey" json:"id"`
 	AgentID string `gorm:"uniqueIndex:idx_probe_target_snapshot,priority:1" json:"agentId"`
 	Target  string `gorm:"uniqueIndex:idx_probe_target_snapshot,priority:2" json:"target"`
-	// State 三态：unknown（冷区）/ healthy / faulty（与 core/healthprobe 一致）
+	// State three states: unknown (cold zone) / healthy / faulty (consistent with core/healthprobe)
 	State       string    `gorm:"index" json:"state"`
 	Since       time.Time `json:"since"`
 	LastChecked time.Time `json:"lastChecked"`
@@ -32,9 +32,9 @@ func (p *ProbeTargetSnapshot) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// ProbeWindow 探针 agent 上报的故障窗口（回查「什么时间段不可用」，
-// croupier system 角色探针口径）：(agent,target,started_at) 唯一 upsert，
-// 关窗上报把 EndedAt 从 nil 刷成时刻。保留期外清理同 ProbeResult（D10）。
+// ProbeWindow fault window reported by the probe agent (queried for "what time range was unavailable",
+// croupier system-role probe semantics): unique upsert on (agent,target,started_at); a window-close
+// report changes EndedAt from nil to a timestamp. Cleanup outside the retention period follows ProbeResult (D10).
 type ProbeWindow struct {
 	ID        string     `gorm:"primaryKey" json:"id"`
 	AgentID   string     `gorm:"index:idx_probe_window_agent,priority:1;uniqueIndex:idx_probe_window_key,priority:1" json:"agentId"`
@@ -53,7 +53,7 @@ func (p *ProbeWindow) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// UpsertProbeTargets 批量 upsert 目标快照（同 agent+target 覆盖）。
+// UpsertProbeTargets batch-upserts target snapshots (overwrites the same agent+target).
 func (d *DB) UpsertProbeTargets(agentID string, rows []ProbeTargetSnapshot) error {
 	if len(rows) == 0 {
 		return nil
@@ -69,8 +69,8 @@ func (d *DB) UpsertProbeTargets(agentID string, rows []ProbeTargetSnapshot) erro
 	}).Create(&rows).Error
 }
 
-// UpsertProbeWindows 批量 upsert 故障窗口（同 agent+target+started_at 覆盖；
-// 重复上报幂等，关窗上报刷新 ended_at）。
+// UpsertProbeWindows batch-upserts fault windows (overwrites the same agent+target+started_at;
+// repeated reports are idempotent; window-close reports refresh ended_at).
 func (d *DB) UpsertProbeWindows(agentID string, rows []ProbeWindow) error {
 	if len(rows) == 0 {
 		return nil
@@ -86,14 +86,14 @@ func (d *DB) UpsertProbeWindows(agentID string, rows []ProbeWindow) error {
 	}).Create(&rows).Error
 }
 
-// ListProbeTargets 全部目标快照（面板回查，agent/target 序稳定）。
+// ListProbeTargets lists all target snapshots (for panel queries, with stable agent/target ordering).
 func (d *DB) ListProbeTargets() ([]*ProbeTargetSnapshot, error) {
 	var rows []*ProbeTargetSnapshot
 	err := d.db.Order("agent_id, target").Find(&rows).Error
 	return rows, err
 }
 
-// ListProbeWindows 故障窗口回查：agent/target 可选过滤，started_at 倒序。
+// ListProbeWindows queries fault windows: optional agent/target filters, started_at descending.
 func (d *DB) ListProbeWindows(agentID, target string, limit int) ([]*ProbeWindow, error) {
 	if limit <= 0 {
 		limit = 50
@@ -110,7 +110,7 @@ func (d *DB) ListProbeWindows(agentID, target string, limit int) ([]*ProbeWindow
 	return rows, err
 }
 
-// DeleteProbeWindowsOlderThan 清理保留期外窗口（与 ProbeResult 同 D10 节奏）。
+// DeleteProbeWindowsOlderThan clears windows outside the retention period (same D10 cadence as ProbeResult).
 func (d *DB) DeleteProbeWindowsOlderThan(cutoff time.Time) (int64, error) {
 	res := d.db.Where("started_at < ?", cutoff).Delete(&ProbeWindow{})
 	return res.RowsAffected, res.Error

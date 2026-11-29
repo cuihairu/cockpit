@@ -7,10 +7,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// ProbeResult 拨测历史记录（见 docs/guide/probe-enhance-design.md M2 / D7）
+// ProbeResult probe history record (see docs/guide/probe-enhance-design.md M2 / D7)
 //
-// 每轮探测每目标一条；心跳条按 (resource_type, resource_id) 取最近 N 条。
-// name 冗余一份，服务被删后历史仍可读。
+// One row per target per probe round; heartbeat rows keep the most recent N by (resource_type, resource_id).
+// name is kept redundantly so history remains readable after a service is deleted.
 type ProbeResult struct {
 	ID           string    `gorm:"primaryKey" json:"id"`
 	ResourceType string    `gorm:"index:idx_probe_target,priority:1" json:"resourceType"`
@@ -30,7 +30,7 @@ func (p *ProbeResult) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// CreateProbeResults 批量写入一轮探测结果
+// CreateProbeResults batch-writes the results of one probe round
 func (d *DB) CreateProbeResults(results []*ProbeResult) error {
 	if len(results) == 0 {
 		return nil
@@ -38,7 +38,7 @@ func (d *DB) CreateProbeResults(results []*ProbeResult) error {
 	return d.db.Create(&results).Error
 }
 
-// ListProbeResults 按目标取最近 limit 条历史（checked_at 倒序）
+// ListProbeResults returns the most recent limit history rows for a target (checked_at descending)
 func (d *DB) ListProbeResults(resourceType, resourceID string, limit int) ([]*ProbeResult, error) {
 	if limit <= 0 {
 		limit = 50
@@ -49,7 +49,7 @@ func (d *DB) ListProbeResults(resourceType, resourceID string, limit int) ([]*Pr
 	return results, err
 }
 
-// DeleteProbeResultsOlderThan 清理保留期外历史（D10：30 天，每 24h 一次）
+// DeleteProbeResultsOlderThan clears history older than the retention period (D10: 30 days, once every 24h)
 func (d *DB) DeleteProbeResultsOlderThan(cutoff time.Time) (int64, error) {
 	res := d.db.Where("checked_at < ?", cutoff).Delete(&ProbeResult{})
 	return res.RowsAffected, res.Error

@@ -4,11 +4,11 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// ============ Stack 操作 ============
+// ============ Stack operations ============
 //
-// Stack 表是 Compose Stack 的索引缓存，agent 上报即 upsert。
+// The Stack table is an index cache of Compose Stacks, upserted when agents report.
 
-// UpsertStack 按 (agent_id, name) 插入或更新 stack 缓存
+// UpsertStack inserts or updates a stack cache entry by (agent_id, name).
 func (d *DB) UpsertStack(stack *Stack) error {
 	return d.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "agent_id"}, {Name: "name"}},
@@ -16,39 +16,39 @@ func (d *DB) UpsertStack(stack *Stack) error {
 	}).Create(stack).Error
 }
 
-// ListStacks 获取全部 stack 缓存
+// ListStacks returns all stack cache entries.
 func (d *DB) ListStacks() ([]*Stack, error) {
 	var stacks []*Stack
 	err := d.db.Order("agent_id, name").Find(&stacks).Error
 	return stacks, err
 }
 
-// ListStacksByAgent 获取单个 agent 的 stack 缓存
+// ListStacksByAgent returns the stack cache of a single agent.
 func (d *DB) ListStacksByAgent(agentID string) ([]*Stack, error) {
 	var stacks []*Stack
 	err := d.db.Where("agent_id = ?", agentID).Order("name").Find(&stacks).Error
 	return stacks, err
 }
 
-// DeleteStacksByAgent 删除某个 agent 的全部 stack 缓存（agent 被移除时调用）
+// DeleteStacksByAgent removes all stack cache entries of an agent (called when the agent is removed).
 func (d *DB) DeleteStacksByAgent(agentID string) error {
 	return d.db.Where("agent_id = ?", agentID).Delete(&Stack{}).Error
 }
 
-// ============ StackDeployment 部署历史 ============
+// ============ StackDeployment deployment history ============
 
-// CreateStackDeployment 插入一条 running 部署记录
+// CreateStackDeployment inserts a running deployment record.
 func (d *DB) CreateStackDeployment(rec *StackDeployment) error {
 	return d.db.Create(rec).Error
 }
 
-// FinishStackDeployment 按任务 ID 回填终态与结束时间
+// FinishStackDeployment backfills the terminal status and finish time by task ID.
 func (d *DB) FinishStackDeployment(taskID, status string, finishedAt int64) error {
 	return d.db.Model(&StackDeployment{}).Where("task_id = ?", taskID).
 		Updates(map[string]interface{}{"status": status, "finished_at": finishedAt}).Error
 }
 
-// ListStackDeployments 按 (agent, stack) 倒序取部署历史
+// ListStackDeployments returns deployment history by (agent, stack) in reverse order.
 func (d *DB) ListStackDeployments(agentID, stackName string, limit int) ([]*StackDeployment, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -59,7 +59,7 @@ func (d *DB) ListStackDeployments(agentID, stackName string, limit int) ([]*Stac
 	return list, err
 }
 
-// DeleteStackDeploymentsByAgent 删除某个 agent 的全部部署历史
+// DeleteStackDeploymentsByAgent removes all deployment history of an agent.
 func (d *DB) DeleteStackDeploymentsByAgent(agentID string) error {
 	return d.db.Where("agent_id = ?", agentID).Delete(&StackDeployment{}).Error
 }

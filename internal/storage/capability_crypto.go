@@ -9,16 +9,16 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// capabilitiesSerializer agents.capabilities 列的自定义序列化器
-// （vault-design.md V6 第二波③，决策 D-2026-10-12-1）：Capability.Config
-// 是 inventory 声明的 capability 配置，历史上明文随 JSON 落库（盘点表已知
-// 欠账）。写路径把 Config 序列化后以 v1 密文放 config_enc（Config 置空不再
-// 出现明文键）；读路径解密回内存 Config，存量明文 config 键原样兼容。
-// Config 当前零消费方，JSON 响应形状不变（config 键仍在，明文只见于内存）。
+// capabilitiesSerializer custom serializer for the agents.capabilities column
+// (vault-design.md V6 wave 2 (3), decision D-2026-10-12-1): Capability.Config is the capability configuration declared
+// by the inventory, historically stored in plaintext alongside the JSON (a known debt in the inventory table). The
+// write path serializes Config and stores it as v1 ciphertext in config_enc (Config is set to nil so the plaintext
+// key no longer appears); the read path decrypts back into the in-memory Config, and existing plaintext config keys
+// stay compatible as-is. Config currently has zero consumers; the JSON response shape is unchanged (the config key remains, plaintext exists only in memory).
 type capabilitiesSerializer struct{}
 
-// encryptCapabilityConfigs 返回加密后的副本（不改入参——内存态 agent 的
-// Config 保持明文）。Config 为空的条目原样复制。
+// encryptCapabilityConfigs returns an encrypted copy (the input is not modified — an in-memory agent's
+// Config stays plaintext). Entries with an empty Config are copied as-is.
 func encryptCapabilityConfigs(caps []Capability) ([]Capability, error) {
 	if len(caps) == 0 {
 		return caps, nil
@@ -43,8 +43,8 @@ func encryptCapabilityConfigs(caps []Capability) ([]Capability, error) {
 	return out, nil
 }
 
-// decryptCapabilityConfigs 原地把 config_enc 解回 Config（存量明文 config
-// 键不动）。解密失败上抛（拒绝服务，不降级为无配置）。
+// decryptCapabilityConfigs decrypts config_enc back into Config in place (existing plaintext config
+// keys are left untouched). Decryption failures propagate (refuse service, do not degrade to no config).
 func decryptCapabilityConfigs(caps []Capability) error {
 	for i := range caps {
 		if caps[i].ConfigEnc == "" {

@@ -9,23 +9,23 @@ import (
 	"gorm.io/gorm"
 )
 
-// 角色与权限点（见 docs/guide/rbac-design.md）：用户 → 角色 → 权限点。
-// 本文件是权限点合法集合的单一事实源（resourceActions 表），内置角色
-// 的权限清单与角色写入校验都从它派生；server 侧路由权限表按字符串引用。
+// Roles and permissions (see docs/guide/rbac-design.md): user → role → permission.
+// This file is the single source of truth for the valid permission set (the resourceActions table);
+// built-in role lists and role-write validation both derive from it; the server's route table references them by string.
 
 var (
-	// ErrBuiltinRole 内置角色不可修改/删除（D12：定义以代码为准）
+	// ErrBuiltinRole is returned when a built-in role is modified/deleted (D12: definitions live in code)
 	ErrBuiltinRole = errors.New("builtin role cannot be modified or deleted")
-	// ErrRoleInUse 角色仍被用户引用（软引用删除会让这些用户 fail-closed 全拒）
+	// ErrRoleInUse is returned when a role is still referenced by users (a soft-referenced delete would make those users fail-closed and deny everything)
 	ErrRoleInUse = errors.New("role is still assigned to users")
-	// ErrInvalidPermission 权限点不在合法集合内（自定义角色白名单校验）
+	// ErrInvalidPermission is returned when a permission is outside the valid set (custom role whitelist validation)
 	ErrInvalidPermission = errors.New("permission not in the allowed set")
-	// ErrEmptyRoleName 角色名为空
+	// ErrEmptyRoleName is returned when the role name is empty
 	ErrEmptyRoleName = errors.New("role name is required")
 )
 
-// resourceActions D3 权限点清单：resource → 允许的 action 集。
-// action ∈ read/write/admin；约定 write ⊇ read、admin ⊇ write（判定在 server 侧）。
+// resourceActions is the D3 permission list: resource → allowed action set.
+// action ∈ read/write/admin; by convention write ⊇ read, admin ⊇ write (judged on the server side).
 var resourceActions = map[string][]string{
 	"inventory": {"read", "write"},
 	"files":     {"read", "write"},
@@ -47,26 +47,26 @@ var resourceActions = map[string][]string{
 	"users":     {"admin"},
 	"roles":     {"admin"},
 	"settings":  {"admin"},
-	// 笔 2 补齐：systemd 服务/SMART 磁盘/会话录制（D3 清单实现时对账补全）
+	// Batch 2 additions: systemd services / SMART disks / session recordings (reconciled into the D3 list when implemented)
 	"services":   {"read", "write"},
 	"smart":      {"read", "write"},
 	"recordings": {"read", "write"},
-	// 防火墙观测（firewall-design.md D10）：M1 只读快照，单 read 档
+	// Firewall observability (firewall-design.md D10): M1 read-only snapshots, single read tier
 	"firewall": {"read"},
-	// 执行 Job（jobs-design.md）：读写均为执行态操作（write=创建执行，
-	// read=查看列表/详情）
+	// Executable jobs (jobs-design.md): both read and write are execution-state operations
+	// (write=create a run, read=list/details view)
 	"jobs": {"read", "write"},
-	// Workflow 编排（workflow-design.md W9）：read=定义/run 台账，write=CRUD/run/cancel
+	// Workflow orchestration (workflow-design.md W9): read=definition/run ledger, write=CRUD/run/cancel
 	"workflows": {"read", "write"},
-	// 审批门（workflow-design.md M2d；rbac.go /api/approvals 门禁）：
-	// read=审批队列，write=approve/reject。漏登记会让全端点 403、菜单永不渲染。
+	// Approval gate (workflow-design.md M2d; rbac.go /api/approvals gate):
+	// read=approval queue, write=approve/reject. Missing registration 403s every endpoint and the menu never renders.
 	"approvals": {"read", "write"},
-	// 多云账号接入（cloud-provider.md 片2）：read=账号台账（无凭据明文），
-	// write=secret 引用与账号配置维护；真实云资源动作后续按片扩展。
+	// Multi-cloud account onboarding (cloud-provider.md part 2): read=account ledger (no credential plaintext),
+	// write=secret references and account config; real cloud resource actions extend in later parts.
 	"cloud": {"read", "write"},
 }
 
-// PermissionValid 权限点是否落在 D3 清单内
+// PermissionValid reports whether a permission falls inside the D3 list.
 func PermissionValid(perm string) bool {
 	i := strings.LastIndex(perm, ":")
 	if i <= 0 {
@@ -80,10 +80,10 @@ func PermissionValid(perm string) bool {
 	return false
 }
 
-// allPermissions 全部合法权限点（admin 角色即此清单）
+// allPermissions lists every valid permission (this is the admin role's set).
 func allPermissions() []string {
 	var out []string
-	// 固定 resource 顺序使 seed 结果稳定（map 遍历乱序）
+	// A fixed resource order keeps seed results stable (map iteration is unordered)
 	for _, res := range []string{
 		"inventory", "files", "logs", "terminal", "docker", "stack", "cron",
 		"backup", "acme", "dns", "ddns", "proxy", "overlay", "drift", "nas",
@@ -98,9 +98,9 @@ func allPermissions() []string {
 	return out
 }
 
-// operatorPermissions 全部模块 read+write（含 terminal:write、acme:admin），
-// 无 users/roles/settings（D8）；无 overlay:admin（M3 D28：本机 join/leave
-// 能把主机踢出网络，破坏半径高于 operator 日常运维，需显式授予）
+// operatorPermissions grants read+write on all modules (terminal:write, acme:admin included),
+// no users/roles/settings (D8); no overlay:admin (M3 D28: local join/leave can knock a host off
+// the network, a blast radius beyond operator's daily work; must be granted explicitly)
 func operatorPermissions() []string {
 	out := make([]string, 0, len(allPermissions()))
 	for _, p := range allPermissions() {
@@ -113,7 +113,7 @@ func operatorPermissions() []string {
 	return out
 }
 
-// viewerPermissions 全模块只读，无 terminal（D8）
+// viewerPermissions is read-only across all modules, no terminal (D8).
 func viewerPermissions() []string {
 	var out []string
 	for _, p := range allPermissions() {
@@ -124,7 +124,7 @@ func viewerPermissions() []string {
 	return out
 }
 
-// builtinRoles 内置角色定义（D8）；seed 时 builtin 角色 permissions 以此为准
+// builtinRoles defines the built-in roles (D8); seeding takes these permissions as authoritative.
 var builtinRoles = []struct {
 	name        string
 	permissions []string
@@ -134,8 +134,8 @@ var builtinRoles = []struct {
 	{"viewer", viewerPermissions()},
 }
 
-// Role 角色表（D4）：name 主键、permissions JSON、builtin 标记。
-// User.role 沿用字符串存角色名（软引用，无外键）。
+// Role is the role table (D4): name as primary key, permissions as JSON, and a built-in flag.
+// User.role keeps the role name as a string (soft reference, no foreign key).
 type Role struct {
 	Name        string    `gorm:"primaryKey;size:64" json:"name"`
 	Permissions []string  `gorm:"serializer:json" json:"permissions"`
@@ -144,7 +144,7 @@ type Role struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// ListRoles 全部角色（按名字排序）
+// ListRoles returns all roles (sorted by name).
 func (d *DB) ListRoles() ([]*Role, error) {
 	var list []*Role
 	if err := d.db.Order("name").Find(&list).Error; err != nil {
@@ -153,7 +153,7 @@ func (d *DB) ListRoles() ([]*Role, error) {
 	return list, nil
 }
 
-// GetRole 按名字取角色
+// GetRole returns a role by name.
 func (d *DB) GetRole(name string) (*Role, error) {
 	var r Role
 	if err := d.db.First(&r, "name = ?", name).Error; err != nil {
@@ -165,7 +165,7 @@ func (d *DB) GetRole(name string) (*Role, error) {
 	return &r, nil
 }
 
-// CreateRole 新建自定义角色：名字非空且不撞内置角色、权限点全部合法
+// CreateRole creates a custom role: non-empty name, no builtin-name collision, all permissions valid.
 func (d *DB) CreateRole(role *Role) error {
 	if err := validateCustomRole(role); err != nil {
 		return err
@@ -173,7 +173,7 @@ func (d *DB) CreateRole(role *Role) error {
 	return d.db.Create(role).Error
 }
 
-// UpdateRole 更新自定义角色的权限清单（内置角色拒绝）
+// UpdateRole updates a custom role's permission list (built-in roles are rejected).
 func (d *DB) UpdateRole(role *Role) error {
 	existing, err := d.GetRole(role.Name)
 	if err != nil {
@@ -185,17 +185,17 @@ func (d *DB) UpdateRole(role *Role) error {
 	if err := validatePermissions(role.Permissions); err != nil {
 		return err
 	}
-	// serializer:json 字段不走 Updates(map) 的 schema 序列化，手动 JSON
-	// （同 agentUpdateFields 先例）；[]string 序列化必成功，忽略 err
+	// serializer:json fields skip Updates(map)'s schema serialization; marshal JSON manually
+	// (same precedent as agentUpdateFields); []string marshaling cannot fail, so err is ignored
 	b, _ := json.Marshal(role.Permissions)
 	return d.db.Model(existing).Updates(map[string]interface{}{
 		"permissions": string(b),
 	}).Error
 }
 
-// DeleteRole 删除自定义角色（内置拒绝；仍被用户引用拒绝——删了会让
-// 这些用户查不到角色而 fail-closed 全拒，等价锁号）。引用计数在角色
-// 读取之前（顺序不影响语义，且关库路径先落 Count 的错误分支）
+// DeleteRole deletes a custom role (built-in rejected; still-referenced-by-users rejected — deleting
+// would leave those users unable to find their role and fail-closed deny everything, like locking the account).
+// The reference count runs before reading the role (order is semantically neutral; Count's error branch lands first on the close path).
 func (d *DB) DeleteRole(name string) error {
 	var count int64
 	if err := d.db.Model(&User{}).Where("role = ?", name).Count(&count).Error; err != nil {
@@ -214,9 +214,9 @@ func (d *DB) DeleteRole(name string) error {
 	return d.db.Delete(&Role{}, "name = ?", name).Error
 }
 
-// CountUsersByRoles 统计角色名在集合内的用户数（D13 有效 admin 计数的
-// 查询半边；判定半边在 server 侧用 roleCovers 筛角色名）。skipUserID
-// 排除假想变更的目标用户本身。
+// CountUsersByRoles counts users whose role name is in the set (the query half of the D13
+// effective-admin count; the server side filters role names with roleCovers). skipUserID
+// excludes the target user of the hypothetical change itself.
 func (d *DB) CountUsersByRoles(roleNames []string, skipUserID string) (int64, error) {
 	q := d.db.Model(&User{}).Where("role IN ?", roleNames)
 	if skipUserID != "" {
@@ -229,12 +229,12 @@ func (d *DB) CountUsersByRoles(roleNames []string, skipUserID string) (int64, er
 	return count, nil
 }
 
-// SeedRoles 幂等 seed 内置角色（Open 时自动执行）：不存在的创建；与代码
-// 定义不一致的按代码覆盖 permissions（内置角色用户不可改——D12，版本升级
-// 调整内置清单必须能生效；撞名的自定义角色同样收编为 builtin）。
-// 稳态（角色已一致、无存量 user）零写——只读库 reopen 场景（server 测试
-// 的 DB 错误注入手法）不触发写。随后执行 D9 存量迁移：role=user → viewer
-// （现状 user 即无写权限，语义保持）。
+// SeedRoles idempotently seeds built-in roles (run automatically on Open): missing ones are created;
+// drifted ones have permissions overwritten from code (built-ins are not user-editable — D12 — so
+// version upgrades must adjust the built-in lists; same-named custom roles are absorbed as builtin).
+// Steady state (roles consistent, no legacy users) writes nothing — the read-only reopen scenario
+// (server tests' DB error injection) must not trigger a write. Then the D9 legacy migration runs:
+// role=user → viewer (user today means no write permission, semantics hold).
 func (d *DB) SeedRoles() error {
 	for _, b := range builtinRoles {
 		var existing Role
@@ -268,7 +268,7 @@ func (d *DB) SeedRoles() error {
 	return d.db.Model(&User{}).Where("role = ?", "user").Update("role", "viewer").Error
 }
 
-// samePermissions 权限清单无序相等
+// samePermissions compares permission lists for unordered equality.
 func samePermissions(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -285,7 +285,7 @@ func samePermissions(a, b []string) bool {
 	return true
 }
 
-// validateCustomRole 新建校验：名字非空、不撞内置角色名（防冒名顶替）、权限点合法
+// validateCustomRole validates creation: non-empty name, no builtin-name collision (anti-impersonation), valid permissions.
 func validateCustomRole(role *Role) error {
 	if role.Name == "" {
 		return ErrEmptyRoleName
@@ -298,7 +298,7 @@ func validateCustomRole(role *Role) error {
 	return validatePermissions(role.Permissions)
 }
 
-// validatePermissions 权限点白名单校验（D12：自定义角色权限点必须落在清单内）
+// validatePermissions runs the permission whitelist check (D12: custom role permissions must be in the list).
 func validatePermissions(perms []string) error {
 	for _, p := range perms {
 		if !PermissionValid(p) {

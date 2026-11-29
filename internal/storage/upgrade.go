@@ -7,27 +7,27 @@ import (
 	"gorm.io/gorm"
 )
 
-// Agent 升级与回滚（P0 Agent 第四片，见 docs/design/agent-upgrade-rollback.md）。
-// 控制面只做产物登记/验证、单 agent 显式升级意图状态机、健康检查与回退成功
-// 条件判定；agent 二进制 OS 级换装需真机验收（设计 §2 诚实延后，本片不推包）。
+// Agent upgrade and rollback (P0 Agent part four, see docs/design/agent-upgrade-rollback.md).
+// The control plane only handles artifact registration/validation, the per-agent explicit upgrade intent state machine, health checks, and rollback success
+// condition determination; OS-level replacement of the agent binary requires acceptance on real machines (design §2 honestly deferred, this part does not push packages).
 
-// AgentUpgradeStatus 升级意图状态（设计 §3.2 状态机）。
+// AgentUpgradeStatus upgrade intent states (design §3.2 state machine).
 const (
-	UpgradeStatusPlanned    = "planned"     // 意图已建，产物校验通过，待部署
-	UpgradeStatusDeploying  = "deploying"   // 已武装，等待 agent 重部署（换装外部/真机）
-	UpgradeStatusVerifying  = "verifying"   // 观察到 agent 上报目标版本，健康窗口计时
-	UpgradeStatusSucceeded  = "succeeded"   // 健康窗口内稳定在目标版本
-	UpgradeStatusRolledBack = "rolled_back" // 回退成功：agent 回到原版本
-	UpgradeStatusFailed     = "failed"      // 窗口过期/异常，人工介入
+	UpgradeStatusPlanned    = "planned"     // intent created, artifact validation passed, pending deployment
+	UpgradeStatusDeploying  = "deploying"   // armed, waiting for agent redeployment (replacement is external/on real machines)
+	UpgradeStatusVerifying  = "verifying"   // observed the agent reporting the target version, health window timer running
+	UpgradeStatusSucceeded  = "succeeded"   // stable at the target version within the health window
+	UpgradeStatusRolledBack = "rolled_back" // rollback succeeded: agent back on the original version
+	UpgradeStatusFailed     = "failed"      // window expired/anomaly, manual intervention required
 )
 
-// TerminalUpgradeStatus 终态集合（不再推进）。
+// TerminalUpgradeStatus set of terminal states (no further transitions).
 func TerminalUpgradeStatus(s string) bool {
 	return s == UpgradeStatusSucceeded || s == UpgradeStatusRolledBack || s == UpgradeStatusFailed
 }
 
-// AgentArtifact 升级产物登记（设计 §3.1 升级产物验证）。
-// 同 version+arch+os 覆盖更新（幂等），sha256 与内容一致性在 API 层校验。
+// AgentArtifact upgrade artifact registration (design §3.1 upgrade artifact validation).
+// Upserts by version+arch+os (idempotent); sha256 and content consistency are validated at the API layer.
 type AgentArtifact struct {
 	ID      string `gorm:"primaryKey" json:"id"`
 	Version string `gorm:"uniqueIndex:idx_artifact_vao" json:"version"`
@@ -35,15 +35,15 @@ type AgentArtifact struct {
 	OS      string `gorm:"uniqueIndex:idx_artifact_vao" json:"os"`
 	Size    int64  `json:"size"`
 	SHA256  string `gorm:"index" json:"sha256"`
-	// MinVersion 最低可升级起点（semver-lite）；空 = 不限（任何版本可升到此产物）
+	// MinVersion lowest upgradable starting point (semver-lite); empty = unlimited (any version can upgrade to this artifact)
 	MinVersion string    `json:"minVersion"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
-// AgentUpgrade 单 agent 显式升级意图（设计 §3.2；非 bulk，仅单 agent）。
-// RequiredCaps 升级后 agent 仍需声明的能力契约（空 = 不校验）；校验失败
-// 属回退条件之一（设计 §3.3）。
+// AgentUpgrade per-agent explicit upgrade intent (design §3.2; not bulk, single agent only).
+// RequiredCaps is the capability contract the agent must still declare after upgrade (empty = no validation); validation failure
+// is one of the rollback conditions (design §3.3).
 type AgentUpgrade struct {
 	ID           string     `gorm:"primaryKey" json:"id"`
 	AgentID      string     `gorm:"index" json:"agentId"`
@@ -61,9 +61,9 @@ type AgentUpgrade struct {
 	UpdatedAt    time.Time  `json:"updatedAt"`
 }
 
-// SaveArtifact 登记产物（同 version+arch+os 覆盖更新，幂等）。
-// 已存在同 platform 的登记时沿用其主键（覆盖内容而非另建一行），
-// 调用方给的随机 id 在此被忽略——否则同平台重复上传会撞唯一约束。
+// SaveArtifact registers an artifact (upserts by version+arch+os, idempotent).
+// When a registration for the same platform already exists, its primary key is retained (overwriting content instead of creating a new row);
+// the random id supplied by the caller is ignored here — otherwise repeated uploads for the same platform would hit the unique constraint.
 func (d *DB) SaveArtifact(a *AgentArtifact) error {
 	if existing, err := d.GetArtifact(a.Version, a.Arch, a.OS); err == nil && existing != nil {
 		a.ID = existing.ID
@@ -74,7 +74,7 @@ func (d *DB) SaveArtifact(a *AgentArtifact) error {
 	return d.db.Save(a).Error
 }
 
-// GetArtifact 按 version+arch+os 查产物；不存在返回 (nil, nil)。
+// GetArtifact looks up an artifact by version+arch+os; returns (nil, nil) if not found.
 func (d *DB) GetArtifact(version, arch, osName string) (*AgentArtifact, error) {
 	var a AgentArtifact
 	err := d.db.Where("version = ? AND arch = ? AND os = ?", version, arch, osName).
@@ -88,19 +88,19 @@ func (d *DB) GetArtifact(version, arch, osName string) (*AgentArtifact, error) {
 	return &a, nil
 }
 
-// ListArtifacts 全部产物（倒序）。
+// ListArtifacts lists all artifacts (newest first).
 func (d *DB) ListArtifacts() ([]AgentArtifact, error) {
 	var out []AgentArtifact
 	err := d.db.Order("created_at desc").Find(&out).Error
 	return out, err
 }
 
-// CreateUpgrade 新建升级意图。
+// CreateUpgrade creates a new upgrade intent.
 func (d *DB) CreateUpgrade(u *AgentUpgrade) error {
 	return d.db.Create(u).Error
 }
 
-// GetUpgrade 按 id 查意图；不存在返回 (nil, nil)。
+// GetUpgrade looks up an intent by id; returns (nil, nil) if not found.
 func (d *DB) GetUpgrade(id string) (*AgentUpgrade, error) {
 	var u AgentUpgrade
 	err := d.db.Where("id = ?", id).First(&u).Error
@@ -113,7 +113,7 @@ func (d *DB) GetUpgrade(id string) (*AgentUpgrade, error) {
 	return &u, nil
 }
 
-// ListUpgrades 意图列表（agentID 空 = 全部；倒序，limit<=0 用 50）。
+// ListUpgrades lists intents (agentID empty = all; newest first, limit<=0 uses 50).
 func (d *DB) ListUpgrades(agentID string, limit int) ([]AgentUpgrade, error) {
 	if limit <= 0 {
 		limit = 50
@@ -127,7 +127,7 @@ func (d *DB) ListUpgrades(agentID string, limit int) ([]AgentUpgrade, error) {
 	return out, err
 }
 
-// ListActiveUpgrades 非终态意图（巡检推进用）。
+// ListActiveUpgrades lists non-terminal intents (used by the patrol loop to advance them).
 func (d *DB) ListActiveUpgrades() ([]AgentUpgrade, error) {
 	var out []AgentUpgrade
 	err := d.db.Where("status NOT IN ?",
@@ -136,8 +136,8 @@ func (d *DB) ListActiveUpgrades() ([]AgentUpgrade, error) {
 	return out, err
 }
 
-// AdvanceUpgrade 条件推进：仅当仍处于 fromStatus 时翻到 toStatus。
-// 返回 RowsAffected（0 = 未推进，说明已被并发/其他循环推进）。
+// AdvanceUpgrade conditional transition: flips to toStatus only while still at fromStatus.
+// Returns RowsAffected (0 = not advanced, meaning it was already advanced by a concurrent/other loop).
 func (d *DB) AdvanceUpgrade(id, fromStatus, toStatus, reason string, now time.Time) (int64, error) {
 	updates := map[string]interface{}{
 		"status":     toStatus,

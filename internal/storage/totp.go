@@ -9,15 +9,15 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
-// jsonMarshal 注入点：[]string 的序列化不会失败，错误分支仅供测试覆盖。
+// jsonMarshal injection point: serialization of []string cannot fail; the error branch exists only for test coverage.
 var jsonMarshal = json.Marshal
 
 var (
-	// ErrBackupCodeUsed 备份码已使用错误
+	// ErrBackupCodeUsed error for an already-used backup code
 	ErrBackupCodeUsed = errors.New("backup code already used")
 )
 
-// EnableTOTP 启用 TOTP 验证
+// EnableTOTP enables TOTP verification
 func (d *DB) EnableTOTP(userID, encryptedSecret string, hashedBackupCodes []string) error {
 	backupJSON, err := jsonMarshal(hashedBackupCodes)
 	if err != nil {
@@ -34,7 +34,7 @@ func (d *DB) EnableTOTP(userID, encryptedSecret string, hashedBackupCodes []stri
 		}).Error
 }
 
-// DisableTOTP 禁用 TOTP 验证
+// DisableTOTP disables TOTP verification
 func (d *DB) DisableTOTP(userID string) error {
 	return d.db.Model(&User{}).
 		Where("id = ?", userID).
@@ -46,17 +46,17 @@ func (d *DB) DisableTOTP(userID string) error {
 		}).Error
 }
 
-// UpdateTOTPSecret 更新 TOTP 密钥
+// UpdateTOTPSecret updates the TOTP secret
 func (d *DB) UpdateTOTPSecret(userID, encryptedSecret string) error {
 	return d.db.Model(&User{}).
 		Where("id = ?", userID).
 		Update("totp_secret", encryptedSecret).Error
 }
 
-// ConsumeBackupCode 验证并消费备份码
-// 返回 (true, nil) 表示备份码有效并被消费
-// 返回 (false, nil) 表示备份码无效或已消费
-// 返回 (false, err) 表示数据库或其他错误
+// ConsumeBackupCode validates and consumes a backup code
+// Returns (true, nil) if the backup code was valid and has been consumed
+// Returns (false, nil) if the backup code was invalid or already consumed
+// Returns (false, err) for database or other errors
 func (d *DB) ConsumeBackupCode(userID, codeHash string) (bool, error) {
 	var user User
 	err := d.db.Where("id = ?", userID).First(&user).Error
@@ -64,7 +64,7 @@ func (d *DB) ConsumeBackupCode(userID, codeHash string) (bool, error) {
 		return false, err
 	}
 
-	// 如果没有备份码，返回无效但不返回错误
+	// If there are no backup codes, return invalid without an error
 	if user.BackupCodes == "" {
 		return false, nil
 	}
@@ -74,12 +74,12 @@ func (d *DB) ConsumeBackupCode(userID, codeHash string) (bool, error) {
 		return false, nil
 	}
 
-	// 如果备份码列表为空，返回无效但不返回错误
+	// If the backup code list is empty, return invalid without an error
 	if len(codes) == 0 {
 		return false, nil
 	}
 
-	// 查找匹配的备份码
+	// Find the matching backup code
 	found := -1
 	for i, code := range codes {
 		if code == codeHash {
@@ -88,15 +88,15 @@ func (d *DB) ConsumeBackupCode(userID, codeHash string) (bool, error) {
 		}
 	}
 
-	// 未找到匹配的备份码，返回无效但不返回错误
+	// No matching backup code found; return invalid without an error
 	if found == -1 {
 		return false, nil
 	}
 
-	// 移除已使用的备份码
+	// Remove the used backup code
 	codes = append(codes[:found], codes[found+1:]...)
 
-	// 更新数据库
+	// Update the database
 	backupJSON, _ := json.Marshal(codes)
 	if err := d.db.Model(&User{}).
 		Where("id = ?", userID).
@@ -107,7 +107,7 @@ func (d *DB) ConsumeBackupCode(userID, codeHash string) (bool, error) {
 	return true, nil
 }
 
-// RegenerateBackupCodes 重新生成备份码
+// RegenerateBackupCodes regenerates backup codes
 func (d *DB) RegenerateBackupCodes(userID string, hashedBackupCodes []string) error {
 	backupJSON, err := jsonMarshal(hashedBackupCodes)
 	if err != nil {
@@ -118,8 +118,8 @@ func (d *DB) RegenerateBackupCodes(userID string, hashedBackupCodes []string) er
 		Update("backup_codes", string(backupJSON)).Error
 }
 
-// ValidateTOTPCode 验证 TOTP 代码或备份码
-// 返回 (isValid, isBackup, error)
+// ValidateTOTPCode validates a TOTP code or a backup code
+// Returns (isValid, isBackup, error)
 func (d *DB) ValidateTOTPCode(userID, code string) (bool, bool, error) {
 	user, err := d.GetUserByID(userID)
 	if err != nil {
@@ -130,11 +130,11 @@ func (d *DB) ValidateTOTPCode(userID, code string) (bool, bool, error) {
 		return false, false, nil
 	}
 
-	// 尝试验证 TOTP 代码
-	// 需要解密 secret
+	// Try validating the TOTP code
+	// The secret needs to be decrypted
 	secret, err := Decrypt(user.TOTPSecret)
 	if err == nil && secret != "" {
-		// 直接使用 totp 包验证
+		// Validate directly using the totp package
 		valid, _ := totp.ValidateCustom(
 			code,
 			secret,
@@ -151,7 +151,7 @@ func (d *DB) ValidateTOTPCode(userID, code string) (bool, bool, error) {
 		}
 	}
 
-	// 尝试验证备份码
+	// Try validating a backup code
 	codeHash := HashSingleBackupCode(code)
 	valid, err := d.ConsumeBackupCode(userID, codeHash)
 	if err != nil {

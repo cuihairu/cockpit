@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// newRemoteCredentialID 生成凭据记录 ID（16 字节 hex）。复用 password.go 的
-// randRead 注入点。
+// newRemoteCredentialID generates a credential record ID (16-byte hex).
+// It reuses the randRead injection point of password.go.
 func newRemoteCredentialID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := randRead(b); err != nil {
@@ -19,7 +19,7 @@ func newRemoteCredentialID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// RemoteCredentialInput 凭据明文入参。仅在存储层内转密文落库，不持久化明文。
+// RemoteCredentialInput holds plaintext credential input; it is turned into ciphertext inside the storage layer and plaintext is never persisted.
 type RemoteCredentialInput struct {
 	UserID     string
 	AgentID    string
@@ -32,8 +32,8 @@ type RemoteCredentialInput struct {
 	PrivateKey string
 }
 
-// RemoteCredentialPlain 解密后的连接凭据。仅供 handleTicketCreate 的
-// use_saved 注入路径使用，不进任何日志/审计/HTTP 响应。
+// RemoteCredentialPlain holds decrypted connection credentials. Only the
+// use_saved injection path of handleTicketCreate uses it; it never enters logs, audits, or HTTP responses.
 type RemoteCredentialPlain struct {
 	Username   string
 	Domain     string
@@ -41,22 +41,22 @@ type RemoteCredentialPlain struct {
 	PrivateKey string
 }
 
-// RemoteCredentialMeta 凭据元数据（列表 API 的唯一出参形态——明文永不出库）。
+// RemoteCredentialMeta holds credential metadata (the only output shape of the list API — plaintext never leaves storage).
 type RemoteCredentialMeta struct {
-	ID           string    `json:"id"`
-	AgentID      string    `json:"agentId"`
-	Host         string    `json:"host"`
-	Port         int       `json:"port"`
-	Protocol     string    `json:"protocol"`
-	Username     string    `json:"username"`
-	Domain       string    `json:"domain,omitempty"`
-	HasPassword  bool      `json:"hasPassword"`
-	HasPrivKey   bool      `json:"hasPrivateKey"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID          string    `json:"id"`
+	AgentID     string    `json:"agentId"`
+	Host        string    `json:"host"`
+	Port        int       `json:"port"`
+	Protocol    string    `json:"protocol"`
+	Username    string    `json:"username"`
+	Domain      string    `json:"domain,omitempty"`
+	HasPassword bool      `json:"hasPassword"`
+	HasPrivKey  bool      `json:"hasPrivateKey"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-// UpsertRemoteCredential 保存/更新凭据（同用户同目标视为更新）。
-// 空口令/空私钥存空串，表示「该字段不保管」。
+// UpsertRemoteCredential saves/updates a credential (same user + same target is treated as an update).
+// An empty password/private key is stored as an empty string, meaning "this field is not kept".
 func (d *DB) UpsertRemoteCredential(in *RemoteCredentialInput) error {
 	pwEnc, err := encryptOptional(in.Password)
 	if err != nil {
@@ -103,7 +103,7 @@ func (d *DB) UpsertRemoteCredential(in *RemoteCredentialInput) error {
 	}).Error
 }
 
-// GetRemoteCredential 按 (用户, 目标) 取解密后的凭据。没有记录返回 ErrNotFound。
+// GetRemoteCredential fetches the decrypted credential by (user, target). Returns ErrNotFound when no record exists.
 func (d *DB) GetRemoteCredential(userID, agentID, host, protocol string, port int) (*RemoteCredentialPlain, error) {
 	var row RemoteCredential
 	err := d.db.Where(
@@ -119,7 +119,7 @@ func (d *DB) GetRemoteCredential(userID, agentID, host, protocol string, port in
 	return decryptRemoteCredential(&row)
 }
 
-// ListRemoteCredentials 当前用户的凭据元数据列表（更新时间倒序）。
+// ListRemoteCredentials lists the current user's credential metadata (newest update first).
 func (d *DB) ListRemoteCredentials(userID string) ([]RemoteCredentialMeta, error) {
 	var rows []RemoteCredential
 	if err := d.db.Where("user_id = ?", userID).
@@ -133,8 +133,8 @@ func (d *DB) ListRemoteCredentials(userID string) ([]RemoteCredentialMeta, error
 	return metas, nil
 }
 
-// DeleteRemoteCredential 删除当前用户的一条凭据。返回是否确实删除了记录
-// （false = 记录不存在或不属于该用户，不区分二者以免探测）。
+// DeleteRemoteCredential deletes one credential of the current user and reports
+// whether a record was actually deleted (false = missing or not owned by the user; indistinguishable to prevent probing).
 func (d *DB) DeleteRemoteCredential(userID, id string) (bool, error) {
 	res := d.db.Where("user_id = ? AND id = ?", userID, id).Delete(&RemoteCredential{})
 	if res.Error != nil {
@@ -143,15 +143,15 @@ func (d *DB) DeleteRemoteCredential(userID, id string) (bool, error) {
 	return res.RowsAffected > 0, nil
 }
 
-// vault 域密文唯一出处 = internal/vault 收敛 crypto core（vault-design.md
-// V6 第一波）：新写入带 v1 版本前缀，读兼容 v0 存量格式（零迁移）。
-// seam 变量供测试注入失败分支（原 cryptoRand 注入点随 core 迁移）。
+// The sole source of vault-domain ciphertext is the crypto core consolidated
+// into internal/vault (vault-design.md V6 first wave): new writes carry a v1 version prefix, reads stay compatible with legacy v0 (zero migration).
+// The seam variables let tests inject failure branches (the former cryptoRand injection point moved with the core).
 var (
 	vaultEncrypt = vault.Encrypt
 	vaultDecrypt = vault.Decrypt
 )
 
-// encryptOptional 空串不加密直存（语义：不保管该字段），非空走 AES-GCM。
+// encryptOptional stores empty strings as-is (semantics: field not kept); non-empty values go through AES-GCM.
 func encryptOptional(plain string) (string, error) {
 	if plain == "" {
 		return "", nil

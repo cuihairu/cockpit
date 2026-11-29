@@ -6,27 +6,27 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// HashPassword 哈希密码（导出）
+// HashPassword hashes a password (exported)
 func HashPassword(password string) (string, error) {
 	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	return string(bytes), err
 }
 
-// hashPassword 哈希密码（内部使用）
+// hashPassword hashes a password (internal use)
 func hashPassword(password string) (string, error) {
 	return HashPassword(password)
 }
 
-// verifyPassword 验证密码
+// verifyPassword verifies a password
 func verifyPassword(hashedPassword, password string) bool {
 	err := bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
 	return err == nil
 }
 
-// randRead 注入点：go1.26 crypto/rand.Read 不会失败，错误分支仅供测试覆盖。
+// randRead injection point: go1.26 crypto/rand.Read never fails; the error branch exists only for test coverage.
 var randRead = rand.Read
 
-// GenerateAgentSecret 生成随机 Agent 密钥（32字节，64位hex）
+// GenerateAgentSecret generates a random Agent secret (32 bytes, 64 hex characters)
 func GenerateAgentSecret() (string, error) {
 	b := make([]byte, 32)
 	if _, err := randRead(b); err != nil {
@@ -35,13 +35,13 @@ func GenerateAgentSecret() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// HashAgentSecret 哈希 Agent 密钥
+// HashAgentSecret hashes an Agent secret
 func HashAgentSecret(secret string) (string, error) {
 	bytes, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
 	return string(bytes), err
 }
 
-// VerifyAgentSecret 验证 Agent 密钥
+// VerifyAgentSecret verifies an Agent secret
 func VerifyAgentSecret(hash, secret string) bool {
 	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(secret))
 	return err == nil

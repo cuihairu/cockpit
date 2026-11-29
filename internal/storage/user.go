@@ -7,16 +7,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// User 用户表
+// User user table
 type User struct {
 	ID         string `gorm:"primaryKey" json:"id"`
 	Username   string `gorm:"uniqueIndex;not null" json:"username"`
-	Password   string `gorm:"not null" json:"-"` // 永不返回密码
+	Password   string `gorm:"not null" json:"-"` // never return the password
 	Email      string `json:"email"`
 	Phone      string `json:"phone,omitempty"`
 	Department string `json:"department,omitempty"`
 	Role       string `gorm:"index;default:user" json:"role"` // admin, user
-	// TOTP 字段
+	// TOTP fields
 	TOTPSecret  string     `gorm:"column:totp_secret" json:"-"`
 	TOTPEnabled bool       `gorm:"column:totp_enabled;default:false" json:"totp_enabled"`
 	BackupCodes string     `gorm:"column:backup_codes;type:text" json:"-"`
@@ -33,12 +33,12 @@ func (u *User) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// CreateUser 创建用户
+// CreateUser creates a user
 func (d *DB) CreateUser(user *User) error {
 	return d.db.Create(user).Error
 }
 
-// GetUserByUsername 根据用户名获取用户
+// GetUserByUsername gets a user by username
 func (d *DB) GetUserByUsername(username string) (*User, error) {
 	var user User
 	err := d.db.Where("username = ?", username).First(&user).Error
@@ -48,7 +48,7 @@ func (d *DB) GetUserByUsername(username string) (*User, error) {
 	return &user, err
 }
 
-// GetUserByID 根据 ID 获取用户
+// GetUserByID gets a user by ID
 func (d *DB) GetUserByID(id string) (*User, error) {
 	var user User
 	err := d.db.First(&user, "id = ?", id).Error
@@ -58,7 +58,7 @@ func (d *DB) GetUserByID(id string) (*User, error) {
 	return &user, err
 }
 
-// ListUsers 列出所有用户（不含密码）
+// ListUsers lists all users (excluding passwords)
 func (d *DB) ListUsers() ([]User, error) {
 	var users []User
 	err := d.db.Select("id", "username", "email", "phone", "department", "role", "created_at", "updated_at").
@@ -67,7 +67,7 @@ func (d *DB) ListUsers() ([]User, error) {
 	return users, err
 }
 
-// UpdateUser 更新用户
+// UpdateUser updates a user
 func (d *DB) UpdateUser(user *User) error {
 	return d.db.Model(&User{}).
 		Where("id = ?", user.ID).
@@ -79,19 +79,19 @@ func (d *DB) UpdateUser(user *User) error {
 		}).Error
 }
 
-// UpdatePassword 更新密码
+// UpdatePassword updates a password
 func (d *DB) UpdatePassword(userID, hashedPassword string) error {
 	return d.db.Model(&User{}).
 		Where("id = ?", userID).
 		Update("password", hashedPassword).Error
 }
 
-// DeleteUser 删除用户
+// DeleteUser deletes a user
 func (d *DB) DeleteUser(id string) error {
 	return d.db.Delete(&User{}, "id = ?", id).Error
 }
 
-// VerifyPassword 验证用户密码
+// VerifyPassword verifies a user's password
 func (d *DB) VerifyPassword(username, password string) (*User, error) {
 	user, err := d.GetUserByUsername(username)
 	if err != nil {
@@ -102,20 +102,20 @@ func (d *DB) VerifyPassword(username, password string) (*User, error) {
 		return nil, ErrNotFound
 	}
 
-	// 清除密码字段后返回
+	// Return with the password field cleared
 	user.Password = ""
 	return user, nil
 }
 
-// InitAdminUser 初始化管理员用户
+// InitAdminUser initializes the admin user
 func (d *DB) InitAdminUser(username, password string) error {
-	// 检查是否已存在
+	// Check whether it already exists
 	_, err := d.GetUserByUsername(username)
 	if err == nil {
-		return nil // 已存在，无需创建
+		return nil // already exists, no need to create
 	}
 
-	// 创建管理员
+	// Create the admin
 	hashedPassword, err := hashPassword(password)
 	if err != nil {
 		return err

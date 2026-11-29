@@ -4,14 +4,14 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Setting 通用键值设置表（服务端运行时配置，如拨测间隔）
+// Setting is the generic key-value settings table (server runtime config, e.g. probe intervals).
 type Setting struct {
 	Key       string `gorm:"primarykey;size:128" json:"key"`
 	Value     string `gorm:"size:4096" json:"value"`
 	UpdatedAt int64  `json:"updatedAt"`
 }
 
-// GetSetting 读取设置值；不存在时返回空串与 gorm.ErrRecordNotFound
+// GetSetting reads a setting value; when absent it returns an empty string and gorm.ErrRecordNotFound.
 func (d *DB) GetSetting(key string) (string, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
@@ -23,7 +23,7 @@ func (d *DB) GetSetting(key string) (string, error) {
 	return s.Value, nil
 }
 
-// SetSetting 写入设置（upsert）
+// SetSetting writes a setting (upsert).
 func (d *DB) SetSetting(key, value string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -33,17 +33,17 @@ func (d *DB) SetSetting(key, value string) error {
 	}).Error
 }
 
-// DeleteSetting 删除设置；不存在时 gorm 删除 0 行同样返回 nil（幂等）。
-// 注：gorm 的 Delete 不会返回 ErrRecordNotFound，无需特判。
+// DeleteSetting deletes a setting; deleting 0 rows for a missing key also returns nil (idempotent).
+// Note: gorm's Delete never returns ErrRecordNotFound, so no special case is needed.
 func (d *DB) DeleteSetting(key string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.db.Where("`key` = ?", key).Delete(&Setting{}).Error
 }
 
-// ListSettingKeys 按前缀列出设置键（服务健康探针按 agent 扫描配置用，
-// service-health-design.md D3）。前缀里的 `_` 在 LIKE 中是通配符——对本
-// 前缀语义无害（不存在形如 serviceXhealth.config.* 的他用键）。
+// ListSettingKeys lists setting keys by prefix (used by service health probes to scan config
+// per agent, service-health-design.md D3). The `_` in the prefix is a wildcard in LIKE — harmless
+// for this prefix (no key in use of the form serviceXhealth.config.*).
 func (d *DB) ListSettingKeys(prefix string) ([]string, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()

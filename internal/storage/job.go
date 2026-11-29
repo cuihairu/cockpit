@@ -7,16 +7,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// 执行 Job 模型（设计见 docs/guide/jobs-design.md）。
+// Job execution model (design in docs/guide/jobs-design.md).
 //
-// Job 是控制面的统一执行抽象：任何「点击执行一个运维动作」都落成一条
-// 持久化的 Job 记录。type 决定动作语义（agent.exec 为第一个内置类型），
-// target 为执行目标 agent，Parameters 为 JSON 化的入参。状态机：
+// Job is the control plane's unified execution abstraction: every "click to run an ops action" becomes
+// a persistent Job record. type determines the action semantics (agent.exec is the first built-in type),
+// target is the executing agent, and Parameters holds JSON inputs. State machine:
 //
 //	pending → running → success | failed
 //
-// 输出与退出码在完成后回写；Parameters/Output 只存尾部，防表膨胀
-// （输出上限 JobMaxOutput）。
+// Output and exit code are written back on completion; only the tail of
+// Parameters/Output is stored to prevent table bloat (output cap JobMaxOutput).
 const (
 	JobStatusPending   = "pending"
 	JobStatusRunning   = "running"
@@ -24,39 +24,39 @@ const (
 	JobStatusFailed    = "failed"
 	JobStatusCancelled = "cancelled"
 
-	// JobMaxOutput 输出保留上限（字节）：执行输出只留尾部
+	// JobMaxOutput output retention cap (bytes): only the tail of the run output is kept
 	JobMaxOutput = 64 * 1024
 )
 
-// Job 一次执行的持久化记录
+// Job is a persisted record of a single execution
 type Job struct {
 	ID         string `gorm:"primaryKey" json:"id"`
 	Type       string `gorm:"index" json:"type"`
 	Target     string `gorm:"index" json:"target"` // agent id
 	Actor      string `json:"actor"`
-	Parameters string `json:"-"` // JSON 串入参（读取时在 API 层解析回对象）
+	Parameters string `json:"-"` // JSON-encoded input params (parsed back into an object at the API layer on read)
 	Status     string `gorm:"index" json:"status"`
 	ExitCode   int    `json:"exitCode,omitempty"`
 	Output     string `json:"output,omitempty"`
 	Error      string `json:"error,omitempty"`
-	// WorkflowRunID 所属 Workflow run（空 = 独立 Job）；workflow-design W5
+	// WorkflowRunID the owning Workflow run (empty = standalone Job); workflow-design W5
 	WorkflowRunID string `gorm:"index;default:''" json:"workflowRunId,omitempty"`
-	// DedupKey 去重键（type+target+规范化 params 的哈希）；提交时用于
-	// 拦「同参数同目标的在途（非终态）重复提交」，见 task-recovery-design §6.1
+	// DedupKey dedup key (hash of type+target+normalized params); used at submission
+	// time to block duplicate in-flight (non-terminal) submissions with the same params for the same target, see task-recovery-design §6.1
 	DedupKey string `gorm:"index;default:''" json:"dedupKey,omitempty"`
-	// RetriedFrom 原 Job id（人工重试溯源链；空 = 原始创建）
+	// RetriedFrom the original Job id (manual-retry provenance chain; empty = original creation)
 	RetriedFrom string     `gorm:"index;default:''" json:"retriedFrom,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
 	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
 }
 
-// CreateJob 新建 Job（调用方负责填充 ID/Type/Target/Actor/Status）
+// CreateJob creates a new Job (the caller fills in ID/Type/Target/Actor/Status)
 func (d *DB) CreateJob(job *Job) error {
 	return d.db.Create(job).Error
 }
 
-// GetJob 按 ID 取单条
+// GetJob fetches a single record by ID
 func (d *DB) GetJob(id string) (*Job, error) {
 	var job Job
 	if err := d.db.First(&job, "id = ?", id).Error; err != nil {
@@ -65,7 +65,7 @@ func (d *DB) GetJob(id string) (*Job, error) {
 	return &job, nil
 }
 
-// ListJobs 最近 limit 条（时间倒序，新在前）
+// ListJobs returns the most recent limit records (newest first, descending by time)
 func (d *DB) ListJobs(limit int) ([]Job, error) {
 	if limit <= 0 {
 		limit = 50
@@ -77,10 +77,10 @@ func (d *DB) ListJobs(limit int) ([]Job, error) {
 	return jobs, nil
 }
 
-// GetActiveJobByDedupKey 找同键的在途（pending/running）Job——提交去重
-// 用（task-recovery-design §6.1）。终态 Job 不算在途：可再建同参数任务
-// （历史可查、可重试），不误伤「完成后再跑一次同参数」的合法需求。
-// 返回 nil, nil 表示无在途重复。
+// GetActiveJobByDedupKey finds an in-flight (pending/running) Job with the same key, for submission
+// dedup (task-recovery-design §6.1). Terminal Jobs do not count as in-flight: a task with the same
+// params can be created again (history stays queryable and retryable), so the legitimate "run the
+// same params again after completion" need is not blocked. Returns nil, nil when no in-flight duplicate exists.
 func (d *DB) GetActiveJobByDedupKey(dedupKey string) (*Job, error) {
 	var job Job
 	err := d.db.Where("dedup_key = ? AND status IN ?",
@@ -95,32 +95,32 @@ func (d *DB) GetActiveJobByDedupKey(dedupKey string) (*Job, error) {
 	return &job, nil
 }
 
-// UpdateJob 回写执行结果（状态/退出码/输出/错误/时间戳）
+// UpdateJob writes back the execution result (status/exit code/output/error/timestamps)
 func (d *DB) UpdateJob(job *Job) error {
 	return d.db.Model(job).Save(job).Error
 }
 
-// CancelJob 条件终态回写 cancelled（C6）：仅当当前状态匹配 fromStatus 时生效，
-// 返回实际命中行数。调用方不再依赖先查后改的两步（check-then-update）——
-// pending→running 翻转竞态在 UPDATE 内闭合。
+// CancelJob conditionally writes the terminal state cancelled (C6): it only takes effect when the current status matches fromStatus,
+// returning the number of rows actually hit. Callers no longer rely on check-then-update —
+// the pending→running flip race is closed inside the UPDATE.
 func (d *DB) CancelJob(id, fromStatus string, finished time.Time) (int64, error) {
 	res := d.db.Model(&Job{}).Where("id = ? AND status = ?", id, fromStatus).
 		Updates(map[string]interface{}{"status": JobStatusCancelled, "finished_at": finished})
 	return res.RowsAffected, res.Error
 }
 
-// FailJob 条件终态回写 failed（孤儿清扫）：仅当当前状态匹配 fromStatus 时
-// 生效，错误摘要与终态一并落账。server 重启清扫遗留 pending/running 行时
-// 使用，与 CancelJob 同款条件 UPDATE——恢复扫描绝不改写已落终态的行。
+// FailJob conditionally writes the terminal state failed (orphan cleanup): it only takes effect when the current
+// status matches fromStatus, recording the error summary with the terminal state. Used at server restart to clean
+// up leftover pending/running rows — the same conditional UPDATE as CancelJob: scans never rewrite terminal rows.
 func (d *DB) FailJob(id, fromStatus string, finished time.Time, errMsg string) (int64, error) {
 	res := d.db.Model(&Job{}).Where("id = ? AND status = ?", id, fromStatus).
 		Updates(map[string]interface{}{"status": JobStatusFailed, "error": errMsg, "finished_at": finished})
 	return res.RowsAffected, res.Error
 }
 
-// MarkJobCancelledOutput 在 Job 已落 cancelled 终态时仅回写执行结果（C7 守卫
-// 的终态侧）：exec 被击杀后 dispatchJobAsync 会收到 killed 结果，output/
-// exit_code/error 需补进台账，但 status 必须保持 cancelled。
+// MarkJobCancelledOutput writes back only the execution result for a Job already in the cancelled terminal
+// state (the terminal-side C7 guard): after exec is killed, dispatchJobAsync receives a killed result;
+// output/exit_code/error must be added to the ledger, but the status must remain cancelled.
 func (d *DB) MarkJobCancelledOutput(id, output, errMsg string, exitCode int) error {
 	return d.db.Model(&Job{}).Where("id = ? AND status = ?", id, JobStatusCancelled).
 		Updates(map[string]interface{}{"output": output, "exit_code": exitCode, "error": errMsg}).Error

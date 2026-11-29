@@ -4,13 +4,13 @@ import (
 	"time"
 )
 
-// ============ TerminalRecording 远控终端会话录制 ============
+// ============ TerminalRecording remote-control terminal session recordings ============
 //
-// 元数据索引，录制内容（asciinema v2 .cast）在 server 本地
-// data/recordings/<session_id>.cast；会话开始时插入，结束时回填
-// duration_ms / bytes。见 docs/guide/recording-design.md。
+// Metadata index; the recording content (asciinema v2 .cast) lives on the
+// server locally at data/recordings/<session_id>.cast; inserted at session
+// start, backfilled with duration_ms / bytes at the end. See docs/guide/recording-design.md.
 
-// TerminalRecording 终端会话录制元数据
+// TerminalRecording holds the metadata of a terminal session recording.
 type TerminalRecording struct {
 	ID        uint   `gorm:"primarykey" json:"id"`
 	SessionID string `gorm:"uniqueIndex;size:64" json:"sessionId"`
@@ -19,29 +19,29 @@ type TerminalRecording struct {
 	Host      string `gorm:"size:255" json:"host"`
 	Port      int    `json:"port"`
 	Protocol  string `gorm:"size:16" json:"protocol"`
-	// Format 录制内容形态：cast（asciinema v2 终端流，默认，空值兼容旧数据）
-	// 或 guac（Guacamole 会话流，guacd 落盘后收集，见 todo.md M3 D1）
+	// Format is the recording shape: cast (asciinema v2 terminal stream, the
+	// default; empty tolerates legacy data) or guac (Guacamole stream collected after guacd flushes; see todo.md M3 D1)
 	Format     string    `gorm:"size:8" json:"format"`
 	StartedAt  time.Time `json:"startedAt"`
-	DurationMs int64     `json:"durationMs"` // 结束时回填；亚毫秒会话为 0，完成态以 FinishedAt 为准
-	Bytes      int64     `json:"bytes"`      // 结束时回填
-	// FinishedAt 结束回填时刻；nil = 进行中。DurationMs 的 0 值与「进行中」
-	// 哨兵在亚毫秒会话上冲突（快机 CI 实测），完成判定以本字段为准
+	DurationMs int64     `json:"durationMs"` // backfilled at the end; 0 for sub-millisecond sessions, use FinishedAt for completion
+	Bytes      int64     `json:"bytes"`      // backfilled at the end
+	// FinishedAt is the end backfill moment; nil = in progress. DurationMs's 0
+	// value collides with the "in progress" sentinel on sub-millisecond sessions (seen on fast CI), so completion uses this field.
 	FinishedAt *time.Time `json:"finishedAt"`
 }
 
-// CreateTerminalRecording 会话开始时登记录制元数据
+// CreateTerminalRecording records the recording metadata when a session starts.
 func (d *DB) CreateTerminalRecording(rec *TerminalRecording) error {
 	return d.db.Create(rec).Error
 }
 
-// FinishTerminalRecording 结束时回填时长与字节数并落完成时刻
+// FinishTerminalRecording backfills duration and bytes at session end and stamps the completion time.
 func (d *DB) FinishTerminalRecording(sessionID string, durationMs, bytes int64) error {
 	return d.db.Model(&TerminalRecording{}).Where("session_id = ?", sessionID).
 		Updates(map[string]interface{}{"duration_ms": durationMs, "bytes": bytes, "finished_at": time.Now()}).Error
 }
 
-// ListTerminalRecordings 倒序取录制列表（进行中的也在列）
+// ListTerminalRecordings returns the recording list in reverse order (in-progress sessions included).
 func (d *DB) ListTerminalRecordings(limit int) ([]*TerminalRecording, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -51,7 +51,7 @@ func (d *DB) ListTerminalRecordings(limit int) ([]*TerminalRecording, error) {
 	return list, err
 }
 
-// GetTerminalRecording 按 session ID 取单条
+// GetTerminalRecording fetches a single record by session ID.
 func (d *DB) GetTerminalRecording(sessionID string) (*TerminalRecording, error) {
 	var rec TerminalRecording
 	if err := d.db.Where("session_id = ?", sessionID).First(&rec).Error; err != nil {
@@ -60,13 +60,13 @@ func (d *DB) GetTerminalRecording(sessionID string) (*TerminalRecording, error) 
 	return &rec, nil
 }
 
-// DeleteTerminalRecording 删除录制元数据（文件由调用方删除）
+// DeleteTerminalRecording removes the recording metadata (the file is deleted by the caller).
 func (d *DB) DeleteTerminalRecording(sessionID string) error {
 	return d.db.Where("session_id = ?", sessionID).Delete(&TerminalRecording{}).Error
 }
 
-// ListExpiredTerminalRecordings 取 started_at 早于 cutoff 的录制
-// （retention 清理用；进行中但超时的会话同样回收——文件已无活跃写入方）
+// ListExpiredTerminalRecordings fetches recordings with started_at earlier than cutoff
+// (for retention cleanup; in-progress but expired sessions are also reclaimed — the file no longer has an active writer).
 func (d *DB) ListExpiredTerminalRecordings(cutoff time.Time) ([]*TerminalRecording, error) {
 	var list []*TerminalRecording
 	err := d.db.Where("started_at < ?", cutoff).Find(&list).Error

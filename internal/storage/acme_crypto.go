@@ -10,17 +10,17 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// acmePrivKeySerializer ACME 私钥列的落库加密序列化器（vault-design.md V6
-// 第二波②，决策 D-2026-10-12-1）：写即 vault.Encrypt（v1 密文），读兼容
-// 存量明文 PEM 行（历史列从未加密，v0 现实）。错误消息不带任何明文。
-// 证书/签发者 PEM 是公开物料，不加密。
+// acmePrivKeySerializer encrypting serializer for the ACME private key column (vault-design.md V6
+// wave 2 (2), decision D-2026-10-12-1): writes go through vault.Encrypt (v1 ciphertext), reads stay compatible
+// with existing plaintext PEM rows (the historical column was never encrypted, the v0 reality). Error messages
+// never carry plaintext. Certificate/issuer PEM is public material and is not encrypted.
 type acmePrivKeySerializer struct{}
 
-// vaultCiphertextV1 vault core 的版本前缀（internal/vault crypto.go）；
-// storage 侧只做前缀识别，编解码全走 vault.Encrypt/Decrypt。
+// vaultCiphertextV1 version prefix of vault core (internal/vault crypto.go);
+// the storage side only recognizes the prefix; encoding/decoding all goes through vault.Encrypt/Decrypt.
 const vaultCiphertextV1 = "v1:"
 
-// legacyPEMPrefix 明文 PEM 行识别前缀（v0 兼容：历史列就是明文 PEM）
+// legacyPEMPrefix prefix for recognizing plaintext PEM rows (v0 compatibility: the historical column is plaintext PEM)
 const legacyPEMPrefix = "-----BEGIN"
 
 func (acmePrivKeySerializer) Scan(ctx context.Context, field *schema.Field, dst reflect.Value, dbValue interface{}) error {
@@ -47,7 +47,7 @@ func (acmePrivKeySerializer) Scan(ctx context.Context, field *schema.Field, dst 
 		}
 		plain = dec
 	case strings.HasPrefix(raw, legacyPEMPrefix):
-		// 存量明文行原样读出（v0 兼容，下次保存起转为密文）
+		// existing plaintext rows are read back as-is (v0 compatibility; converted to ciphertext from the next save on)
 	default:
 		return errors.New("acme: private key column neither PEM nor encrypted")
 	}

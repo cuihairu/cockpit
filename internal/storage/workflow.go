@@ -7,16 +7,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// Workflow 与异步 Job 模型（设计见 docs/guide/workflow-design.md）。
+// Workflow and asynchronous Job model (design see docs/guide/workflow-design.md).
 //
-// Workflow 是「一组 Job 的编排」：定义（Workflow）持久化一条有序步骤链，
-// 每次运行（WorkflowRun）逐步建真实 Job 进统一台账。run 状态机：
+// A Workflow is "an orchestration of a set of Jobs": the definition (Workflow) persists an ordered chain of steps,
+// and each run (WorkflowRun) incrementally creates real Jobs into the unified ledger. The run state machine:
 //
 //	running → success | failed | cancelled
 //
-// 步骤运行态以 JSON 快照存 run.Steps，历史 run 在定义删除后仍可读。
-// ErrWorkflowRunConflict 该 workflow 已有 running 实例（S4 并发双跑防护）。
-// CreateWorkflowRun 在事务内原子检查并返回，调用方据此映射 409。
+// Step runtime state is stored as a JSON snapshot in run.Steps; historical runs remain readable after the definition is deleted.
+// ErrWorkflowRunConflict this workflow already has a running instance (S4 concurrent double-run protection).
+// CreateWorkflowRun atomically checks inside a transaction and returns; callers map this to 409.
 var ErrWorkflowRunConflict = errors.New("workflow has an active run")
 
 const (
@@ -25,39 +25,39 @@ const (
 	WorkflowRunStatusFailed    = "failed"
 	WorkflowRunStatusCancelled = "cancelled"
 
-	// WorkflowMaxSteps 单个 workflow 步骤上限
+	// WorkflowMaxSteps upper limit on steps per workflow
 	WorkflowMaxSteps = 20
 )
 
-// Workflow 编排定义
+// Workflow orchestration definition
 type Workflow struct {
 	ID          string    `gorm:"primaryKey" json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
-	Steps       string    `json:"-"` // JSON 串步骤数组（API 层解析回对象）
+	Steps       string    `json:"-"` // steps array as a JSON string (parsed back into objects at the API layer)
 	CreatedBy   string    `json:"createdBy"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-// WorkflowRun 一次运行实例（WorkflowName 冗余，定义删除后台账仍可读）
+// WorkflowRun a single run instance (WorkflowName is redundant so the ledger stays readable after the definition is deleted)
 type WorkflowRun struct {
 	ID           string     `gorm:"primaryKey" json:"id"`
 	WorkflowID   string     `gorm:"index" json:"workflowId"`
 	WorkflowName string     `json:"workflowName"`
 	Status       string     `gorm:"index" json:"status"`
 	Actor        string     `json:"actor"`
-	Steps        string     `json:"-"` // 运行态快照 JSON
+	Steps        string     `json:"-"` // JSON snapshot of runtime state
 	CreatedAt    time.Time  `json:"createdAt"`
 	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
 }
 
-// CreateWorkflow 新建定义
+// CreateWorkflow creates a new definition
 func (d *DB) CreateWorkflow(wf *Workflow) error {
 	return d.db.Create(wf).Error
 }
 
-// GetWorkflow 按 ID 取定义
+// GetWorkflow gets a definition by ID
 func (d *DB) GetWorkflow(id string) (*Workflow, error) {
 	var wf Workflow
 	if err := d.db.First(&wf, "id = ?", id).Error; err != nil {
@@ -66,7 +66,7 @@ func (d *DB) GetWorkflow(id string) (*Workflow, error) {
 	return &wf, nil
 }
 
-// ListWorkflows 定义列表（新在前）
+// ListWorkflows lists definitions (newest first)
 func (d *DB) ListWorkflows() ([]Workflow, error) {
 	var wfs []Workflow
 	if err := d.db.Order("created_at desc").Find(&wfs).Error; err != nil {
@@ -75,19 +75,19 @@ func (d *DB) ListWorkflows() ([]Workflow, error) {
 	return wfs, nil
 }
 
-// UpdateWorkflow 回写定义（name/description/steps/updated_at）
+// UpdateWorkflow writes back a definition (name/description/steps/updated_at)
 func (d *DB) UpdateWorkflow(wf *Workflow) error {
 	return d.db.Model(wf).Save(wf).Error
 }
 
-// DeleteWorkflow 删除定义（历史 run 保留，不级联）
+// DeleteWorkflow deletes a definition (historical runs are retained, no cascade)
 func (d *DB) DeleteWorkflow(id string) error {
 	return d.db.Delete(&Workflow{}, "id = ?", id).Error
 }
 
-// CreateWorkflowRun 新建运行实例。事务内原子校验该 workflow 无 running
-// 实例（并发 POST /run 的 check-then-act 竞态 S4）：若已有进行中 run，
-// 返回 ErrWorkflowRunConflict，不插入第二份。
+// CreateWorkflowRun creates a new run instance. Atomically validates inside a transaction that this workflow has no running
+// instance (check-then-act race S4 for concurrent POST /run): if a run is already in progress,
+// returns ErrWorkflowRunConflict without inserting a second one.
 func (d *DB) CreateWorkflowRun(run *WorkflowRun) error {
 	return d.db.Transaction(func(tx *gorm.DB) error {
 		var cnt int64
@@ -103,7 +103,7 @@ func (d *DB) CreateWorkflowRun(run *WorkflowRun) error {
 	})
 }
 
-// GetWorkflowRun 按 ID 取运行实例
+// GetWorkflowRun gets a run instance by ID
 func (d *DB) GetWorkflowRun(id string) (*WorkflowRun, error) {
 	var run WorkflowRun
 	if err := d.db.First(&run, "id = ?", id).Error; err != nil {
@@ -112,7 +112,7 @@ func (d *DB) GetWorkflowRun(id string) (*WorkflowRun, error) {
 	return &run, nil
 }
 
-// ListWorkflowRuns 某定义的运行台账（新在前）
+// ListWorkflowRuns run ledger for a definition (newest first)
 func (d *DB) ListWorkflowRuns(workflowID string) ([]WorkflowRun, error) {
 	var runs []WorkflowRun
 	if err := d.db.Where("workflow_id = ?", workflowID).
@@ -122,21 +122,21 @@ func (d *DB) ListWorkflowRuns(workflowID string) ([]WorkflowRun, error) {
 	return runs, nil
 }
 
-// UpdateWorkflowRun 回写运行态（status/steps/finished_at）
+// UpdateWorkflowRun writes back run state (status/steps/finished_at)
 func (d *DB) UpdateWorkflowRun(run *WorkflowRun) error {
 	return d.db.Model(run).Save(run).Error
 }
 
-// FinishWorkflowRun 条件终态回写（M2c）：仅当 run 仍 running 时生效，返回
-// 实际命中行数。取消（handleWorkflowRunCancel）与步骤自然终态竞态下先落
-// 者胜，后到的 failed/success 不得改写已落终态的 run（同 Job CancelJob 口径）
+// FinishWorkflowRun conditional terminal-state write-back (M2c): takes effect only while the run is still running, returns
+// the number of rows actually matched. When cancellation (handleWorkflowRunCancel) races with a step's natural terminal state, the first to land
+// wins; a later failed/success must not overwrite a run already in a terminal state (same convention as Job CancelJob)
 func (d *DB) FinishWorkflowRun(id, status string, finished time.Time) (int64, error) {
 	res := d.db.Model(&WorkflowRun{}).Where("id = ? AND status = ?", id, WorkflowRunStatusRunning).
 		Updates(map[string]interface{}{"status": status, "finished_at": finished})
 	return res.RowsAffected, res.Error
 }
 
-// ActiveWorkflowRun 返回该定义进行中的 run（无则 nil，不视为错误）
+// ActiveWorkflowRun returns the in-progress run for a definition (nil if none, not treated as an error)
 func (d *DB) ActiveWorkflowRun(workflowID string) (*WorkflowRun, error) {
 	var run WorkflowRun
 	err := d.db.Where("workflow_id = ? AND status = ?", workflowID, WorkflowRunStatusRunning).
@@ -150,7 +150,7 @@ func (d *DB) ActiveWorkflowRun(workflowID string) (*WorkflowRun, error) {
 	return &run, nil
 }
 
-// RunningWorkflowRuns 全部进行中的 run（server 重启孤儿清扫用，不按定义过滤）
+// RunningWorkflowRuns all in-progress runs (for orphan cleanup after server restart, not filtered by definition)
 func (d *DB) RunningWorkflowRuns() ([]WorkflowRun, error) {
 	var runs []WorkflowRun
 	if err := d.db.Where("status = ?", WorkflowRunStatusRunning).Find(&runs).Error; err != nil {
@@ -159,7 +159,7 @@ func (d *DB) RunningWorkflowRuns() ([]WorkflowRun, error) {
 	return runs, nil
 }
 
-// ListJobsFiltered 带过滤的 Job 台账（状态/目标/类型/所属 run；空值不过滤）
+// ListJobsFiltered Job ledger with filters (status/target/type/parent run; empty values do not filter)
 func (d *DB) ListJobsFiltered(status, target, jobType, runID string, limit int) ([]Job, error) {
 	if limit <= 0 {
 		limit = 50

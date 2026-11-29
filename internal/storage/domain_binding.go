@@ -6,28 +6,28 @@ import (
 	"gorm.io/gorm"
 )
 
-// DomainBinding 服务域名绑定（见 docs/guide/domain-binding-design.md D1/D2）：
-// 「域名 → agent 上的目标服务」的唯一事实源登记。apply 时按三个 auto
-// 开关各自独立联动：autoDNS 建 A 记录、autoProxy 下发反代站点、
-// autoCert 纳入证书监控（inventory Domain）。
+// DomainBinding Service domain binding (see docs/guide/domain-binding-design.md D1/D2):
+// The single source of truth for "domain -> target service on an agent". On apply, the three
+// auto switches act independently: autoDNS creates the A record, autoProxy deploys the
+// reverse-proxy site, autoCert adds the domain to certificate monitoring (inventory Domain).
 type DomainBinding struct {
 	ID        uint   `gorm:"primarykey" json:"id"`
 	Domain    string `gorm:"uniqueIndex;size:255" json:"domain"` // blog.example.com
 	AgentID   string `gorm:"index;size:64" json:"agentId"`
-	Target    string `gorm:"size:255" json:"target"` // host:port 或 docker://服务名
+	Target    string `gorm:"size:255" json:"target"` // host:port or docker://service-name
 	Enabled   bool   `json:"enabled"`
 	AutoDNS   bool   `json:"autoDns"`
 	AutoProxy bool   `json:"autoProxy"`
 	AutoCert  bool   `json:"autoCert"`
-	// 最近一次 apply 的结果快照（列表页展示与排障依据，漂移检查另算）
+	// Snapshot of the most recent apply result (shown on the list page, for troubleshooting; drift checking is computed separately)
 	LastApplyStatus string    `gorm:"size:16" json:"lastApplyStatus"` // never / ok / failed
 	LastError       string    `gorm:"size:512" json:"lastError"`
-	AppliedAt       int64     `json:"appliedAt"` // Unix 秒，0 = 从未
+	AppliedAt       int64     `json:"appliedAt"` // Unix seconds, 0 = never
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
-// ListDomainBindings 全部绑定（按域名排序）
+// ListDomainBindings lists all bindings (ordered by domain)
 func (d *DB) ListDomainBindings() ([]*DomainBinding, error) {
 	var list []*DomainBinding
 	if err := d.db.Order("domain").Find(&list).Error; err != nil {
@@ -36,7 +36,7 @@ func (d *DB) ListDomainBindings() ([]*DomainBinding, error) {
 	return list, nil
 }
 
-// ListDomainBindingsByAgent 某 agent 的绑定（agent 侧域名清单的数据源）
+// ListDomainBindingsByAgent lists bindings for an agent (data source for the agent-side domain list)
 func (d *DB) ListDomainBindingsByAgent(agentID string) ([]*DomainBinding, error) {
 	var list []*DomainBinding
 	if err := d.db.Where("agent_id = ?", agentID).Order("domain").Find(&list).Error; err != nil {
@@ -45,7 +45,7 @@ func (d *DB) ListDomainBindingsByAgent(agentID string) ([]*DomainBinding, error)
 	return list, nil
 }
 
-// GetDomainBinding 按域名取绑定（domain 唯一）
+// GetDomainBinding fetches a binding by domain (domain is unique)
 func (d *DB) GetDomainBinding(domain string) (*DomainBinding, error) {
 	var b DomainBinding
 	if err := d.db.Where("domain = ?", domain).First(&b).Error; err != nil {
@@ -54,9 +54,9 @@ func (d *DB) GetDomainBinding(domain string) (*DomainBinding, error) {
 	return &b, nil
 }
 
-// GetDomainBindingByAgentTarget 按 agent+target 取绑定（probe 引用解析用，
-// 见 domain-binding-design.md D7）。target 含 docker:// 形态（有斜杠），
-// 引用方按第一个斜杠切分 agentID 后整串传入。未命中返回 ErrNotFound。
+// GetDomainBindingByAgentTarget fetches a binding by agent+target (for resolving probe references,
+// see domain-binding-design.md D7). Targets may take the docker:// form (with slashes):
+// callers split the agentID at the first slash and pass the whole string. Returns ErrNotFound on a miss.
 func (d *DB) GetDomainBindingByAgentTarget(agentID, target string) (*DomainBinding, error) {
 	var b DomainBinding
 	err := d.db.Where("agent_id = ? AND target = ?", agentID, target).First(&b).Error
@@ -69,21 +69,21 @@ func (d *DB) GetDomainBindingByAgentTarget(agentID, target string) (*DomainBindi
 	return &b, nil
 }
 
-// SaveDomainBinding 登记/更新（POST 语义，domain 为唯一键 upsert）
+// SaveDomainBinding registers/updates a binding (POST semantics, upsert on the unique domain key)
 func (d *DB) SaveDomainBinding(b *DomainBinding) error {
 	existing, err := d.GetDomainBinding(b.Domain)
 	if err != nil {
 		return d.db.Create(b).Error
 	}
 	b.ID = existing.ID
-	// 保留最近一次 apply 快照：登记/更新不改历史 apply 状态
+	// Preserve the last apply snapshot: registration/update does not change historical apply state
 	b.LastApplyStatus = existing.LastApplyStatus
 	b.LastError = existing.LastError
 	b.AppliedAt = existing.AppliedAt
 	return d.db.Save(b).Error
 }
 
-// UpdateDomainBindingApply 回写 apply 结果快照
+// UpdateDomainBindingApply writes back the apply result snapshot
 func (d *DB) UpdateDomainBindingApply(domain, status, lastErr string, appliedAt int64) error {
 	return d.db.Model(&DomainBinding{}).Where("domain = ?", domain).
 		Updates(map[string]interface{}{
@@ -93,7 +93,7 @@ func (d *DB) UpdateDomainBindingApply(domain, status, lastErr string, appliedAt 
 		}).Error
 }
 
-// DeleteDomainBinding 删登记（D8：不动已下发的 DNS/站点/监控项）
+// DeleteDomainBinding removes the registration (D8: does not touch already-deployed DNS/sites/monitoring items)
 func (d *DB) DeleteDomainBinding(domain string) error {
 	return d.db.Where("domain = ?", domain).Delete(&DomainBinding{}).Error
 }

@@ -14,44 +14,44 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// ErrNotFound 记录不存在错误
+// ErrNotFound is the record-not-found error.
 var ErrNotFound = errors.New("record not found")
 
-// VacuumInto 在线备份数据库到目标文件（紧凑完整副本，SQLite 3.27+）。
-// 目标文件必须不存在；产物可直接改名替换回来恢复（见
-// docs/guide/server-backup-design.md）。
+// VacuumInto backs the database up online to a target file (compact complete copy, SQLite 3.27+).
+// The target file must not exist; the artifact can be renamed back into place to restore (see
+// docs/guide/server-backup-design.md).
 func (d *DB) VacuumInto(path string) error {
 	return d.db.Exec("VACUUM INTO ?", path).Error
 }
 
-// DB 数据库封装
+// DB wraps the database.
 type DB struct {
 	db *gorm.DB
 	mu sync.RWMutex
 }
 
-// Config 数据库配置
+// Config is the database configuration.
 type Config struct {
-	Path     string          // 数据库文件路径
-	LogLevel logger.LogLevel // 日志级别
+	Path     string          // database file path
+	LogLevel logger.LogLevel // log level
 }
 
-// Open 打开数据库连接
+// Open opens a database connection.
 func Open(cfg Config) (*DB, error) {
 	if cfg.Path == "" {
 		cfg.Path = "cockpit.db"
 	}
 
-	// 确保目录存在
+	// Ensure the directory exists
 	dir := filepath.Dir(cfg.Path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, fmt.Errorf("create directory: %w", err)
 	}
 
-	// 配置 GORM
+	// Configure GORM
 	logLevel := cfg.LogLevel
 	if logLevel == 0 {
-		logLevel = logger.Silent // 默认静默
+		logLevel = logger.Silent // silent by default
 	}
 
 	db, err := gorm.Open(sqlite.Open(cfg.Path), &gorm.Config{
@@ -64,7 +64,7 @@ func Open(cfg Config) (*DB, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	// 配置连接池（gorm.Open 成功后连接句柄必然就绪，db.DB() 无失败路径）
+	// Configure the connection pool (after gorm.Open succeeds the handle is certainly ready; db.DB() has no failure path)
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1) // SQLite
 	sqlDB.SetMaxIdleConns(1)
@@ -72,7 +72,7 @@ func Open(cfg Config) (*DB, error) {
 
 	d := &DB{db: db}
 
-	// 自动迁移
+	// Auto-migrate
 	if err := d.migrate(); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -80,7 +80,7 @@ func Open(cfg Config) (*DB, error) {
 	return d, nil
 }
 
-// Close 关闭数据库
+// Close closes the database.
 func (d *DB) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -92,13 +92,13 @@ func (d *DB) Close() error {
 	return sqlDB.Close()
 }
 
-// Gorm 暴露底层 gorm 句柄（vault 包经同一 sqlite 落 vault_entries 表，
-// vault-design.md V4；不绕过 mu 锁的既有语义，仅限初始化/只读路径使用）。
+// Gorm exposes the underlying gorm handle (the vault package writes its vault_entries table to the same
+// sqlite, vault-design.md V4; existing mu-lock semantics are not bypassed; initialization/read-only paths only).
 func (d *DB) Gorm() *gorm.DB {
 	return d.db
 }
 
-// migrate 执行数据库迁移
+// migrate runs database migrations.
 func (d *DB) migrate() error {
 	if err := d.db.AutoMigrate(
 		&User{},
@@ -145,29 +145,29 @@ func (d *DB) migrate() error {
 		return err
 	}
 
-	// ACME 单目标绑定 → 部署目标表一次性迁移（D-2026-10-12-3，幂等）
+	// One-time migration of ACME single-target bindings → deployment target table (D-2026-10-12-3, idempotent)
 	if err := backfillAcmeDeployTargets(d); err != nil {
 		return err
 	}
 
-	// 内置角色幂等 seed + D9 存量迁移（role=user → viewer），
-	// 见 docs/guide/rbac-design.md
+	// Idempotent seed of built-in roles + D9 legacy migration (role=user → viewer),
+	// see docs/guide/rbac-design.md
 	return d.SeedRoles()
 }
 
-// Session 创建新的会话
+// Session creates a new session.
 func (d *DB) Session() *gorm.DB {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.db.Session(&gorm.Session{})
 }
 
-// ============ Agent 操作 ============
+// ============ Agent operations ============
 
-// UpsertAgent 插入或更新 Agent。
-// 已存在时显式 Updates 非零字段：GORM 的 Assign(struct) 对已存在记录
-// 不落库（只在新建时生效），长期掩盖「重连更新」；零值字段跳过，
-// 调用方未构造的字段（FirstSeen/SecretHash 等）保留库内原值。
+// UpsertAgent inserts or updates an Agent.
+// Existing rows get non-zero fields via explicit Updates: GORM's Assign(struct) does not
+// persist to an existing record (it only applies on create), which long masked "reconnect updates"; zero
+// fields are skipped; caller-unconstructed fields (FirstSeen/SecretHash, etc.) keep stored values.
 func (d *DB) UpsertAgent(agent *Agent) error {
 	if _, err := d.GetAgent(agent.ID); err != nil {
 		return d.db.Create(agent).Error
@@ -184,11 +184,11 @@ func (d *DB) UpsertAgent(agent *Agent) error {
 		Updates(fields).Error
 }
 
-// agentUpdateFields 提取非零字段；SecretHash 仅在调用方显式提供时写入。
-// serializer 字段（Capabilities/Labels）不走 Updates(map) 的 schema
-// 序列化，需手动 JSON 后以 string 写入，否则驱动收到裸 struct 报错。
-// Capabilities 先经 encryptCapabilityConfigs 落密文（capability_crypto.go，
-// 与 Create 路径的 capconf 序列化器同一变换），失败上抛不静默跳过。
+// agentUpdateFields extracts non-zero fields; SecretHash is written only when the caller supplies it.
+// Serializer fields (Capabilities/Labels) skip Updates(map)'s schema serialization; they must be
+// JSON-marshaled manually and written as strings, else the driver errors on a raw struct.
+// Capabilities first go through encryptCapabilityConfigs (capability_crypto.go, the same transformation
+// as the Create path's capconf serializer); failures propagate, never silently skipped.
 func agentUpdateFields(a *Agent) (map[string]interface{}, error) {
 	u := map[string]interface{}{}
 	if a.Hostname != "" {
@@ -224,9 +224,9 @@ func agentUpdateFields(a *Agent) (map[string]interface{}, error) {
 	if !a.StartedAt.IsZero() {
 		u["started_at"] = a.StartedAt
 	}
-	// 服务面允许「全关」这一有意义的空集：agent 重探测发现 ssh/rdp/vnc
-	// 都没了会带空切片上报，此时必须把库里的旧项清掉（len>0 才写会让
-	// 已关闭的服务在列表里一直挂着）
+	// The service surface allows the meaningful empty set "all off": a re-probe finding
+	// ssh/rdp/vnc gone reports an empty slice and the stale rows must be cleared (writing
+	// only when len>0 would leave shut-down services hanging in the list forever)
 	if a.Services != nil {
 		if b, err := json.Marshal(a.Services); err == nil {
 			u["services"] = string(b)
@@ -259,7 +259,7 @@ func agentUpdateFields(a *Agent) (map[string]interface{}, error) {
 	return u, nil
 }
 
-// GetAgent 获取单个 Agent
+// GetAgent returns a single Agent.
 func (d *DB) GetAgent(id string) (*Agent, error) {
 	var agent Agent
 	err := d.db.First(&agent, "id = ?", id).Error
@@ -269,21 +269,21 @@ func (d *DB) GetAgent(id string) (*Agent, error) {
 	return &agent, err
 }
 
-// ListAgents 获取 Agent 列表
+// ListAgents returns the Agent list.
 func (d *DB) ListAgents() ([]*Agent, error) {
 	var agents []*Agent
 	err := d.db.Order("hostname").Find(&agents).Error
 	return agents, err
 }
 
-// ListAgentsByRegion 按地域获取 Agent
+// ListAgentsByRegion returns Agents by region.
 func (d *DB) ListAgentsByRegion(region string) ([]*Agent, error) {
 	var agents []*Agent
 	err := d.db.Where("region = ?", region).Order("zone, hostname").Find(&agents).Error
 	return agents, err
 }
 
-// DeleteAgent 删除 Agent（顺带清标签关联，避免关联行悬空）
+// DeleteAgent deletes an Agent (also clearing tag associations to avoid dangling rows).
 func (d *DB) DeleteAgent(id string) error {
 	if err := d.ClearAgentTags(id); err != nil {
 		return err
@@ -291,7 +291,7 @@ func (d *DB) DeleteAgent(id string) error {
 	return d.db.Delete(&Agent{}, "id = ?", id).Error
 }
 
-// UpdateAgentStatus 更新 Agent 状态
+// UpdateAgentStatus updates the Agent status.
 func (d *DB) UpdateAgentStatus(id string, status string, lastSeen time.Time) error {
 	return d.db.Model(&Agent{}).
 		Where("id = ?", id).
@@ -301,9 +301,9 @@ func (d *DB) UpdateAgentStatus(id string, status string, lastSeen time.Time) err
 		}).Error
 }
 
-// UpdateAgentPresence 刷新 agent 的启动时刻与服务面（心跳路径）。
-// startedAt 为零值时跳过（老 agent 不带该字段）；services 为 nil 时跳过，
-// 空切片则清空（服务全关掉是有意义的状态）。
+// UpdateAgentPresence refreshes the agent's start time and service surface (heartbeat path).
+// Zero startedAt is skipped (old agents lack the field); services is skipped when nil,
+// while an empty slice clears it (all services off is a meaningful state).
 func (d *DB) UpdateAgentPresence(id string, startedAt time.Time, services []AgentService) error {
 	updates := map[string]interface{}{}
 	if !startedAt.IsZero() {
@@ -320,17 +320,17 @@ func (d *DB) UpdateAgentPresence(id string, startedAt time.Time, services []Agen
 	return d.db.Model(&Agent{}).Where("id = ?", id).Updates(updates).Error
 }
 
-// TouchAgentLastSeen 心跳路径回写 DB last_seen。此前 last_seen 只在注册/
-// 断连时落库，服务端一旦非优雅重启，DB 行永远停在假在线——过期判定失去
-// 依据（D-2026-10-08-3 根因①）。30s 级单行 UPDATE，SQLite 量级无压力。
+// TouchAgentLastSeen writes DB last_seen back on the heartbeat path. last_seen used to be persisted only on
+// register/disconnect, so any non-graceful restart left the row fake-online, robbing staleness detection of its
+// basis (D-2026-10-08-3 root cause 1); a 30s single-row UPDATE is no load for SQLite.
 func (d *DB) TouchAgentLastSeen(id string, ts time.Time) error {
 	return d.db.Model(&Agent{}).Where("id = ?", id).
 		Update("last_seen", ts).Error
 }
 
-// MarkStaleAgentsOffline 把 last_seen 早于 cutoff 且仍标 online 的行批量改
-// offline（D-2026-10-08-3：服务端重启/非优雅断连留下的假在线行）。先查后改，
-// 返回被改的 ID 供调用方释放内存注册表资源并写日志；行已是 offline 则不动。
+// MarkStaleAgentsOffline batch-flips rows whose last_seen is older than cutoff and still marked online
+// to offline (D-2026-10-08-3: fake-online rows from restarts / non-graceful disconnects). Select first, then update,
+// returning the changed IDs so callers release in-memory registry resources and log; already-offline rows are untouched.
 func (d *DB) MarkStaleAgentsOffline(cutoff time.Time) ([]string, error) {
 	var ids []string
 	if err := d.db.Model(&Agent{}).
@@ -349,8 +349,8 @@ func (d *DB) MarkStaleAgentsOffline(cutoff time.Time) ([]string, error) {
 	return ids, nil
 }
 
-// ListSystemInfoSnapshotsByAgent 批量取系统信息快照（Agent 列表页要系统/架构列，
-// 避免每台机器一次查询）
+// ListSystemInfoSnapshotsByAgent fetches system info snapshots in bulk (the
+// Agent list page shows OS/arch columns; avoids one query per machine).
 func (d *DB) ListSystemInfoSnapshotsByAgent(agentIDs []string) (map[string]*SystemInfoSnapshot, error) {
 	result := make(map[string]*SystemInfoSnapshot, len(agentIDs))
 	if len(agentIDs) == 0 {
@@ -366,8 +366,8 @@ func (d *DB) ListSystemInfoSnapshotsByAgent(agentIDs []string) (map[string]*Syst
 	return result, nil
 }
 
-// DeleteAgents 批量删除 agent 记录，同时清掉其标签关联与投喂资源。
-// 返回实际删除的 ID。用于「离线 agent 一键清理」。
+// DeleteAgents batch-deletes agent records while clearing their tag associations and fed-in resources.
+// It returns the IDs actually deleted. Used by "one-click cleanup of offline agents".
 func (d *DB) DeleteAgents(ids []string) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -383,8 +383,8 @@ func (d *DB) DeleteAgents(ids []string) ([]string, error) {
 				}
 				return err
 			}
-			// 标签关联先摘：AgentTagAssignment 无外键约束，留悬空行会让
-			// 标签的服务器计数虚高（DeleteAgent 单条路径同样调用）
+			// Detach tag associations first: AgentTagAssignment has no foreign-key constraint,
+			// and leftover dangling rows inflate a tag's server count (the single-row DeleteAgent path does the same)
 			if err := tx.Where("agent_id = ?", id).Delete(&AgentTagAssignment{}).Error; err != nil {
 				return err
 			}
@@ -401,10 +401,10 @@ func (d *DB) DeleteAgents(ids []string) ([]string, error) {
 	return removed, nil
 }
 
-// CleanupOfflineAgents 清理离线 Agent。
-// timeout > 0：按 last_seen 超过 timeout 清（不叠加 status 条件——server 非优雅
-// 重启后 DB 会残留 status=online 的死行，last_seen 才是硬证据）；
-// timeout == 0：清理所有 status=offline 的 agent。
+// CleanupOfflineAgents cleans up offline Agents.
+// timeout > 0: clean agents whose last_seen is older than timeout (no status condition stacked on —
+// after a non-graceful restart the DB keeps dead status=online rows; last_seen is the hard evidence);
+// timeout == 0: clean every agent with status=offline.
 func (d *DB) CleanupOfflineAgents(timeout time.Duration) ([]string, error) {
 	query := d.db.Where("status = ?", "offline")
 	if timeout > 0 {
@@ -430,17 +430,17 @@ func (d *DB) CleanupOfflineAgents(timeout time.Duration) ([]string, error) {
 	return removed, nil
 }
 
-// UpdateAgentSecret 更新 Agent 密钥哈希
+// UpdateAgentSecret updates the Agent secret hash.
 func (d *DB) UpdateAgentSecret(agentID, secretHash string) error {
 	return d.db.Model(&Agent{}).
 		Where("id = ?", agentID).
 		Update("secret_hash", secretHash).Error
 }
 
-// hashAgentSecret 注入点：bcrypt 对合法输入不失败，错误分支仅供测试覆盖。
+// hashAgentSecret is an injection point: bcrypt does not fail on valid input, so the error branch exists only for test coverage.
 var hashAgentSecret = HashAgentSecret
 
-// RegenerateAgentSecret 重新生成 Agent 密钥（返回新明文密钥和哈希）
+// RegenerateAgentSecret regenerates the Agent secret (returns the new plaintext secret and its hash).
 func (d *DB) RegenerateAgentSecret(agentID string) (string, error) {
 	secret, err := GenerateAgentSecret()
 	if err != nil {
@@ -456,21 +456,21 @@ func (d *DB) RegenerateAgentSecret(agentID string) (string, error) {
 	return secret, nil
 }
 
-// ============ ComputeInstance 操作 ============
+// ============ ComputeInstance operations ============
 
-// UpsertComputeInstance 插入或更新计算实例
+// UpsertComputeInstance inserts or updates a compute instance.
 func (d *DB) UpsertComputeInstance(inst *ComputeInstance) error {
 	var existing ComputeInstance
 	if err := d.db.First(&existing, "id = ?", inst.ID).Error; err != nil {
-		// 不存在，创建
+		// Not found: create
 		return d.db.Create(inst).Error
 	}
-	// 存在，更新所有字段
+	// Found: update all fields
 	inst.CreatedAt = existing.CreatedAt
 	return d.db.Save(inst).Error
 }
 
-// GetComputeInstance 获取单个计算实例
+// GetComputeInstance returns a single compute instance.
 func (d *DB) GetComputeInstance(id string) (*ComputeInstance, error) {
 	var inst ComputeInstance
 	err := d.db.Preload("Agent").First(&inst, "id = ?", id).Error
@@ -480,7 +480,7 @@ func (d *DB) GetComputeInstance(id string) (*ComputeInstance, error) {
 	return &inst, err
 }
 
-// ListComputeInstances 获取计算实例列表
+// ListComputeInstances returns the compute instance list.
 func (d *DB) ListComputeInstances(filter *ComputeInstanceFilter) ([]*ComputeInstance, error) {
 	query := d.db.Model(&ComputeInstance{})
 
@@ -504,17 +504,17 @@ func (d *DB) ListComputeInstances(filter *ComputeInstanceFilter) ([]*ComputeInst
 	return instances, err
 }
 
-// DeleteComputeInstance 删除计算实例
+// DeleteComputeInstance deletes a compute instance.
 func (d *DB) DeleteComputeInstance(id string) error {
 	return d.db.Delete(&ComputeInstance{}, "id = ?", id).Error
 }
 
-// ============ Domain 操作 ============
+// ============ Domain operations ============
 
-// UpsertDomain 插入或更新域名（同 UpsertAgent：Assign(struct) 对已存在
-// 记录不落库，改显式 Updates 非零字段）。注意 bool 型 AutoRenew 无法
-// 区分「未设置」与 false——false 不写，保持库内原值；换绑 AgentID 走
-// UpdateDomainAgentID。
+// UpsertDomain inserts or updates a domain (same as UpsertAgent: Assign(struct) does not
+// persist to an existing record, so non-zero fields go through explicit Updates). Note that
+// the bool AutoRenew cannot distinguish "unset" from false — false is not written, keeping the
+// stored value; AgentID rebinding goes through UpdateDomainAgentID.
 func (d *DB) UpsertDomain(domain *Domain) error {
 	if _, err := d.GetDomain(domain.ID); err != nil {
 		return d.db.Create(domain).Error
@@ -528,7 +528,7 @@ func (d *DB) UpsertDomain(domain *Domain) error {
 		Updates(fields).Error
 }
 
-// domainUpdateFields 提取非零字段（serializer 字段同 agentUpdateFields 手动 JSON）
+// domainUpdateFields extracts non-zero fields (serializer fields use manual JSON, as in agentUpdateFields).
 func domainUpdateFields(dm *Domain) map[string]interface{} {
 	u := map[string]interface{}{}
 	if dm.Domain != "" {
@@ -559,21 +559,21 @@ func domainUpdateFields(dm *Domain) map[string]interface{} {
 	return u
 }
 
-// UpdateDomainAgentID 校准域名监控项归属（domain-binding D5 换绑用）。
-// 显式 Updates map：GORM 的 Assign(struct) 在记录已存在时不落库，
-// 不能承担换绑语义。
+// UpdateDomainAgentID corrects domain monitoring-item ownership (domain-binding D5 rebinding).
+// Explicit Updates map: GORM's Assign(struct) does not persist when the record already exists,
+// so it cannot carry rebinding semantics.
 func (d *DB) UpdateDomainAgentID(id, agentID string) error {
 	return d.db.Model(&Domain{}).
 		Where("id = ?", id).
 		Update("agent_id", agentID).Error
 }
 
-// UpdateDomainStatus 更新域名探测状态
+// UpdateDomainStatus updates the domain probe status.
 func (d *DB) UpdateDomainStatus(id, status string) error {
 	return d.db.Model(&Domain{}).Where("id = ?", id).Update("status", status).Error
 }
 
-// GetDomain 获取单个域名
+// GetDomain returns a single domain.
 func (d *DB) GetDomain(id string) (*Domain, error) {
 	var domain Domain
 	err := d.db.Preload("Agent").Preload("Certificates").First(&domain, "id = ?", id).Error
@@ -583,7 +583,7 @@ func (d *DB) GetDomain(id string) (*Domain, error) {
 	return &domain, err
 }
 
-// GetDomainByName 按域名获取
+// GetDomainByName returns a domain by name.
 func (d *DB) GetDomainByName(domain string) (*Domain, error) {
 	var dom Domain
 	err := d.db.Preload("Agent").First(&dom, "domain = ?", domain).Error
@@ -593,28 +593,28 @@ func (d *DB) GetDomainByName(domain string) (*Domain, error) {
 	return &dom, err
 }
 
-// ListDomains 获取域名列表
+// ListDomains returns the domain list.
 func (d *DB) ListDomains() ([]*Domain, error) {
 	var domains []*Domain
 	err := d.db.Preload("Certificates").Order("domain").Find(&domains).Error
 	return domains, err
 }
 
-// DeleteDomain 删除域名
+// DeleteDomain deletes a domain.
 func (d *DB) DeleteDomain(id string) error {
 	return d.db.Delete(&Domain{}, "id = ?", id).Error
 }
 
-// ============ Certificate 操作 ============
+// ============ Certificate operations ============
 
-// UpsertCertificate 插入或更新证书
+// UpsertCertificate inserts or updates a certificate.
 func (d *DB) UpsertCertificate(cert *Certificate) error {
 	return d.db.Where("id = ?", cert.ID).
 		Assign(cert).
 		FirstOrCreate(cert).Error
 }
 
-// UpdateCertificateStatus 更新证书探测状态
+// UpdateCertificateStatus updates the certificate probe status.
 func (d *DB) UpdateCertificateStatus(id, status string, expiresAt time.Time) error {
 	updates := map[string]interface{}{
 		"status": status,
@@ -625,7 +625,7 @@ func (d *DB) UpdateCertificateStatus(id, status string, expiresAt time.Time) err
 	return d.db.Model(&Certificate{}).Where("id = ?", id).Updates(updates).Error
 }
 
-// GetCertificate 获取单个证书
+// GetCertificate returns a single certificate.
 func (d *DB) GetCertificate(id string) (*Certificate, error) {
 	var cert Certificate
 	err := d.db.Preload("Domain").Preload("Agent").First(&cert, "id = ?", id).Error
@@ -635,14 +635,14 @@ func (d *DB) GetCertificate(id string) (*Certificate, error) {
 	return &cert, err
 }
 
-// ListCertificates 获取证书列表
+// ListCertificates returns the certificate list.
 func (d *DB) ListCertificates() ([]*Certificate, error) {
 	var certs []*Certificate
 	err := d.db.Preload("Domain").Order("expires_at").Find(&certs).Error
 	return certs, err
 }
 
-// ListExpiringCertificates 获取即将过期的证书
+// ListExpiringCertificates returns certificates that are about to expire.
 func (d *DB) ListExpiringCertificates(within time.Duration) ([]*Certificate, error) {
 	var certs []*Certificate
 	cutoff := time.Now().Add(within)
@@ -653,21 +653,21 @@ func (d *DB) ListExpiringCertificates(within time.Duration) ([]*Certificate, err
 	return certs, err
 }
 
-// DeleteCertificate 删除证书
+// DeleteCertificate deletes a certificate.
 func (d *DB) DeleteCertificate(id string) error {
 	return d.db.Delete(&Certificate{}, "id = ?", id).Error
 }
 
-// ============ Service 操作 ============
+// ============ Service operations ============
 
-// UpsertService 插入或更新服务
+// UpsertService inserts or updates a service.
 func (d *DB) UpsertService(service *Service) error {
 	return d.db.Where("id = ?", service.ID).
 		Assign(service).
 		FirstOrCreate(service).Error
 }
 
-// UpdateServiceStatus 更新服务探测状态
+// UpdateServiceStatus updates the service probe status.
 func (d *DB) UpdateServiceStatus(id, status string, responseTimeMs int, lastCheck time.Time) error {
 	return d.db.Model(&Service{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"status":           status,
@@ -676,7 +676,7 @@ func (d *DB) UpdateServiceStatus(id, status string, responseTimeMs int, lastChec
 	}).Error
 }
 
-// GetService 获取单个服务
+// GetService returns a single service.
 func (d *DB) GetService(id string) (*Service, error) {
 	var service Service
 	err := d.db.Preload("Agent").First(&service, "id = ?", id).Error
@@ -686,23 +686,23 @@ func (d *DB) GetService(id string) (*Service, error) {
 	return &service, err
 }
 
-// ListServices 获取服务列表
+// ListServices returns the service list.
 func (d *DB) ListServices() ([]*Service, error) {
 	var services []*Service
 	err := d.db.Preload("Agent").Order("name").Find(&services).Error
 	return services, err
 }
 
-// DeleteService 删除服务
+// DeleteService deletes a service.
 func (d *DB) DeleteService(id string) error {
 	return d.db.Delete(&Service{}, "id = ?", id).Error
 }
 
-// UpsertServiceTarget 同步服务条目的寻址字段（名称/归属/类型/URL/标签）。
-// 探测状态字段（status/responseTimeMs/lastCheck）由 probe 独占维护，这里
-// 永不触碰。labels 无法经此清空（struct Updates 跳零值），删行走 DeleteService。
-// 先 Updates 后 create：UpsertService 的 FirstOrCreate 会用库内值回填入参，
-// 顺序颠倒会让 Updates 拿到回填后的旧值写个寂寞。
+// UpsertServiceTarget synchronizes a service entry's addressing fields (name/ownership/type/URL/labels).
+// Probe status fields (status/responseTimeMs/lastCheck) are maintained exclusively by probe and
+// are never touched here. labels cannot be cleared through this path (struct Updates skips zero
+// values); removal goes through DeleteService. Updates before create: UpsertService's FirstOrCreate
+// backfills the input with stored values, so reversing the order makes Updates write stale backfilled values to no effect.
 func (d *DB) UpsertServiceTarget(service *Service) error {
 	if err := d.db.Model(&Service{}).Where("id = ?", service.ID).Updates(service).Error; err != nil {
 		return err
@@ -711,16 +711,16 @@ func (d *DB) UpsertServiceTarget(service *Service) error {
 	return d.UpsertService(&cp)
 }
 
-// ============ Gateway 操作 ============
+// ============ Gateway operations ============
 
-// UpsertGateway 插入或更新网关
+// UpsertGateway inserts or updates a gateway.
 func (d *DB) UpsertGateway(gateway *Gateway) error {
 	return d.db.Where("id = ?", gateway.ID).
 		Assign(gateway).
 		FirstOrCreate(gateway).Error
 }
 
-// GetGateway 获取单个网关
+// GetGateway returns a single gateway.
 func (d *DB) GetGateway(id string) (*Gateway, error) {
 	var gateway Gateway
 	err := d.db.Preload("Agent").First(&gateway, "id = ?", id).Error
@@ -730,28 +730,28 @@ func (d *DB) GetGateway(id string) (*Gateway, error) {
 	return &gateway, err
 }
 
-// ListGateways 获取网关列表
+// ListGateways returns the gateway list.
 func (d *DB) ListGateways() ([]*Gateway, error) {
 	var gateways []*Gateway
 	err := d.db.Preload("Agent").Order("name").Find(&gateways).Error
 	return gateways, err
 }
 
-// DeleteGateway 删除网关
+// DeleteGateway deletes a gateway.
 func (d *DB) DeleteGateway(id string) error {
 	return d.db.Delete(&Gateway{}, "id = ?", id).Error
 }
 
-// ============ Storage 操作 ============
+// ============ Storage operations ============
 
-// UpsertStorage 插入或更新存储
+// UpsertStorage inserts or updates a storage.
 func (d *DB) UpsertStorage(storage *Storage) error {
 	return d.db.Where("id = ?", storage.ID).
 		Assign(storage).
 		FirstOrCreate(storage).Error
 }
 
-// GetStorage 获取单个存储
+// GetStorage returns a single storage.
 func (d *DB) GetStorage(id string) (*Storage, error) {
 	var storage Storage
 	err := d.db.Preload("Agent").First(&storage, "id = ?", id).Error
@@ -761,21 +761,21 @@ func (d *DB) GetStorage(id string) (*Storage, error) {
 	return &storage, err
 }
 
-// ListStorages 获取存储列表
+// ListStorages returns the storage list.
 func (d *DB) ListStorages() ([]*Storage, error) {
 	var storages []*Storage
 	err := d.db.Preload("Agent").Order("name").Find(&storages).Error
 	return storages, err
 }
 
-// DeleteStorage 删除存储
+// DeleteStorage deletes a storage.
 func (d *DB) DeleteStorage(id string) error {
 	return d.db.Delete(&Storage{}, "id = ?", id).Error
 }
 
-// ============ 统计操作 ============
+// ============ Statistics operations ============
 
-// Stats 统计信息
+// Stats holds aggregate statistics.
 type Stats struct {
 	// Agents
 	AgentsOnline int64 `json:"agentsOnline"`
@@ -797,47 +797,47 @@ type Stats struct {
 	ServicesDown int64 `json:"servicesDown"`
 }
 
-// GetStats 获取统计信息（各 Count 的错误被忽略，永远返回已填充部分，无可失败路径）
+// GetStats collects statistics (each Count's error is ignored; it always returns the partially filled result and has no failing path).
 func (d *DB) GetStats() *Stats {
 	stats := &Stats{}
 
-	// Agent 统计
+	// Agent statistics
 	d.db.Model(&Agent{}).Where("status = ?", "online").Count(&stats.AgentsOnline)
 	d.db.Model(&Agent{}).Count(&stats.AgentsTotal)
 
-	// 计算实例统计
+	// Compute instance statistics
 	d.db.Model(&ComputeInstance{}).Where("status = ?", "running").Count(&stats.ComputeInstancesRunning)
 	d.db.Model(&ComputeInstance{}).Count(&stats.ComputeInstancesTotal)
 
-	// 域名统计
+	// Domain statistics
 	d.db.Model(&Domain{}).Where("status = ?", "active").Count(&stats.DomainsActive)
 
-	// 证书统计
+	// Certificate statistics
 	d.db.Model(&Certificate{}).Where("status = ? AND expires_at > ?", "valid", time.Now().Add(30*24*time.Hour)).Count(&stats.CertificatesValid)
 	d.db.Model(&Certificate{}).Where("expires_at <= ? AND expires_at > ?", time.Now().Add(30*24*time.Hour), time.Now()).Count(&stats.CertificatesExpiring)
 
-	// 服务统计
+	// Service statistics
 	d.db.Model(&Service{}).Where("status = ?", "up").Count(&stats.ServicesUp)
 	d.db.Model(&Service{}).Where("status = ?", "down").Count(&stats.ServicesDown)
 
 	return stats
 }
 
-// ============ 系统指标操作 ============
+// ============ System metric operations ============
 
-// SaveSystemMetric 保存系统指标
+// SaveSystemMetric saves a system metric.
 func (d *DB) SaveSystemMetric(metric *SystemMetric) error {
 	return d.db.Create(metric).Error
 }
 
-// UpdateSystemInfoSnapshot 更新系统信息快照
+// UpdateSystemInfoSnapshot updates the system info snapshot.
 func (d *DB) UpdateSystemInfoSnapshot(snapshot *SystemInfoSnapshot) error {
 	return d.db.Where("agent_id = ?", snapshot.AgentID).
 		Assign(snapshot).
 		FirstOrCreate(snapshot).Error
 }
 
-// GetSystemInfoSnapshot 获取系统信息快照
+// GetSystemInfoSnapshot returns the system info snapshot.
 func (d *DB) GetSystemInfoSnapshot(agentID string) (*SystemInfoSnapshot, error) {
 	var snapshot SystemInfoSnapshot
 	err := d.db.Where("agent_id = ?", agentID).First(&snapshot).Error
@@ -847,14 +847,14 @@ func (d *DB) GetSystemInfoSnapshot(agentID string) (*SystemInfoSnapshot, error) 
 	return &snapshot, err
 }
 
-// ListSystemInfoSnapshots 获取所有系统信息快照
+// ListSystemInfoSnapshots returns all system info snapshots.
 func (d *DB) ListSystemInfoSnapshots() ([]*SystemInfoSnapshot, error) {
 	var snapshots []*SystemInfoSnapshot
 	err := d.db.Find(&snapshots).Error
 	return snapshots, err
 }
 
-// GetSystemMetrics 获取系统指标历史
+// GetSystemMetrics returns the system metric history.
 func (d *DB) GetSystemMetrics(agentID string, limit int, offset int) ([]*SystemMetric, error) {
 	var metrics []*SystemMetric
 	query := d.db.Where("agent_id = ?", agentID).Order("timestamp DESC")
@@ -868,7 +868,7 @@ func (d *DB) GetSystemMetrics(agentID string, limit int, offset int) ([]*SystemM
 	return metrics, err
 }
 
-// GetSystemMetricsByTimeRange 获取指定时间范围的系统指标
+// GetSystemMetricsByTimeRange returns system metrics in the given time range.
 func (d *DB) GetSystemMetricsByTimeRange(agentID string, start, end time.Time) ([]*SystemMetric, error) {
 	var metrics []*SystemMetric
 	err := d.db.Where("agent_id = ? AND timestamp BETWEEN ? AND ?", agentID, start, end).
@@ -877,16 +877,16 @@ func (d *DB) GetSystemMetricsByTimeRange(agentID string, start, end time.Time) (
 	return metrics, err
 }
 
-// CleanupOldMetrics 清理旧的系统指标记录
+// CleanupOldMetrics cleans up old system metric records.
 func (d *DB) CleanupOldMetrics(retention time.Duration) (int64, error) {
 	cutoff := time.Now().Add(-retention)
 	result := d.db.Where("timestamp < ?", cutoff).Delete(&SystemMetric{})
 	return result.RowsAffected, result.Error
 }
 
-// ============ 事务支持 ============
+// ============ Transaction support ============
 
-// Transaction 执行事务
+// Transaction runs a transaction.
 func (d *DB) Transaction(fn func(*DB) error) error {
 	return d.db.Transaction(func(tx *gorm.DB) error {
 		return fn(&DB{db: tx})

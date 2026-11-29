@@ -9,14 +9,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// 服务器标签（2026-10-02）：服务端持久化、跨设备一致的分类维度。
+// Server tags (2026-10-02): a server-side persisted, cross-device consistent classification dimension.
 //
-// 与 Agent.Labels（agent 自报的 key-value，如 env=prod）的区别：标签是
-// 人在控制台打的分类（可命名/改色/删除），与 agent 实现无关；前者随注册
-// 覆盖，后者独立于 agent 生命周期（删标签不删服务器）。
+// Difference from Agent.Labels (agent self-reported key-value, e.g. env=prod): tags are
+// classifications applied by a human in the console (nameable/recolorable/deletable), unrelated to the agent implementation; the former is
+// overwritten on registration, while the latter is independent of the agent lifecycle (deleting a tag does not delete the server).
 //
-// 关联用显式中间表 AgentTagAssignment 而非 GORM many2many：读写两侧都
-// 要按 tag 反查 agent（列表打标签数、按标签筛机器），显式表可直查。
+// The association uses an explicit join table AgentTagAssignment instead of GORM many2many: both the read and write sides
+// need reverse lookup from tag to agent (tag counts in lists, filtering machines by tag), which the explicit table supports directly.
 type AgentTag struct {
 	ID        string    `gorm:"primaryKey" json:"id"`
 	Name      string    `gorm:"uniqueIndex;size:64;not null" json:"name"`
@@ -25,21 +25,21 @@ type AgentTag struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// AgentTagAssignment 标签与服务器的关联行（复合主键 = 一台机器一个标签至多一行）
+// AgentTagAssignment association row between a tag and a server (composite primary key = at most one row per tag per machine)
 type AgentTagAssignment struct {
-	AgentID string    `gorm:"primaryKey" json:"agentId"`
-	TagID   string    `gorm:"primaryKey;index" json:"tagId"`
-	// TaggedAt 打标签时刻
+	AgentID string `gorm:"primaryKey" json:"agentId"`
+	TagID   string `gorm:"primaryKey;index" json:"tagId"`
+	// TaggedAt the moment the tag was applied
 	TaggedAt time.Time `json:"taggedAt"`
 }
 
-// ErrTagNotFound 标签不存在
+// ErrTagNotFound tag does not exist
 var ErrTagNotFound = errors.New("tag not found")
 
-// ErrTagNameTaken 标签名重复（Name 唯一索引）
+// ErrTagNameTaken tag name already taken (Name unique index)
 var ErrTagNameTaken = errors.New("tag name already exists")
 
-// newTagID 生成标签 ID（16 字节 hex）。复用 remote_credential.go 的 randRead 注入点。
+// newTagID generates a tag ID (16 bytes hex). Reuses the randRead injection point from remote_credential.go.
 func newTagID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := randRead(b); err != nil {
@@ -48,7 +48,7 @@ func newTagID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// NormalizeTagName 标签名归一：去首尾空白并压到 64 字符（与列宽一致）。
+// NormalizeTagName normalizes a tag name: trims surrounding whitespace and clamps to 64 characters (matching the column width).
 func NormalizeTagName(name string) string {
 	name = strings.TrimSpace(name)
 	if len(name) > 64 {
@@ -57,14 +57,14 @@ func NormalizeTagName(name string) string {
 	return name
 }
 
-// CreateTag 新建标签。名称重复返回 ErrTagNameTaken（供 handler 转 409）。
+// CreateTag creates a new tag. A duplicate name returns ErrTagNameTaken (for the handler to map to 409).
 func (d *DB) CreateTag(name, color string) (*AgentTag, error) {
 	name = NormalizeTagName(name)
 	if name == "" {
 		return nil, errors.New("tag name is required")
 	}
 
-	// 先查重给出可辨识错误；并发下仍可能撞唯一索引，调用方按错误文本兜底
+	// Check for duplicates first to give a recognizable error; under concurrency the unique index may still be hit, callers fall back to matching the error text
 	var existing AgentTag
 	if err := d.db.First(&existing, "name = ?", name).Error; err == nil {
 		return nil, ErrTagNameTaken
@@ -87,7 +87,7 @@ func (d *DB) CreateTag(name, color string) (*AgentTag, error) {
 	return tag, nil
 }
 
-// UpdateTag 重命名/改色。两者都可选（空串表示不改）。
+// UpdateTag renames and/or recolors. Both are optional (empty string means no change).
 func (d *DB) UpdateTag(id, name, color string) error {
 	tag, err := d.GetTag(id)
 	if err != nil {
@@ -110,7 +110,7 @@ func (d *DB) UpdateTag(id, name, color string) error {
 	return d.db.Save(tag).Error
 }
 
-// GetTag 取单个标签
+// GetTag gets a single tag
 func (d *DB) GetTag(id string) (*AgentTag, error) {
 	var tag AgentTag
 	err := d.db.First(&tag, "id = ?", id).Error
@@ -120,7 +120,7 @@ func (d *DB) GetTag(id string) (*AgentTag, error) {
 	return &tag, err
 }
 
-// DeleteTag 删标签及其关联行。服务器本身不受影响（只摘关联）。
+// DeleteTag deletes a tag and its association rows. Servers themselves are unaffected (only associations are removed).
 func (d *DB) DeleteTag(id string) error {
 	if _, err := d.GetTag(id); err != nil {
 		return err
@@ -133,7 +133,7 @@ func (d *DB) DeleteTag(id string) error {
 	})
 }
 
-// ListTags 标签列表（按创建时间），附带每标签挂载的服务器数。
+// ListTags lists tags (by creation time), along with the number of servers each tag is attached to.
 func (d *DB) ListTags() ([]*AgentTag, error) {
 	var tags []*AgentTag
 	if err := d.db.Order("created_at").Find(&tags).Error; err != nil {
@@ -142,7 +142,7 @@ func (d *DB) ListTags() ([]*AgentTag, error) {
 	return tags, nil
 }
 
-// TagCounts 标签 → 挂载服务器数
+// TagCounts maps tag → number of attached servers
 func (d *DB) TagCounts() (map[string]int, error) {
 	type row struct {
 		TagID string
@@ -162,7 +162,7 @@ func (d *DB) TagCounts() (map[string]int, error) {
 	return counts, nil
 }
 
-// AgentTagCounts 按 agent 统计标签数（AgentID → 标签数）
+// AgentTagCounts counts tags per agent (AgentID → tag count)
 func (d *DB) AgentTagCounts(agentIDs []string) (map[string]int, error) {
 	if len(agentIDs) == 0 {
 		return map[string]int{}, nil
@@ -186,7 +186,7 @@ func (d *DB) AgentTagCounts(agentIDs []string) (map[string]int, error) {
 	return counts, nil
 }
 
-// AgentTags 取一台服务器的标签
+// AgentTags gets the tags of a single server
 func (d *DB) AgentTags(agentID string) ([]*AgentTag, error) {
 	var tags []*AgentTag
 	err := d.db.Model(&AgentTag{}).
@@ -197,8 +197,8 @@ func (d *DB) AgentTags(agentID string) ([]*AgentTag, error) {
 	return tags, err
 }
 
-// TagsForAgents 批量取多台服务器的标签（agentID → 标签列表）。
-// Agent 列表接口用它避免 N+1 查询。
+// TagsForAgents batch-loads the tags of multiple servers (agentID → tag list).
+// The agent list endpoint uses it to avoid N+1 queries.
 func (d *DB) TagsForAgents(agentIDs []string) (map[string][]*AgentTag, error) {
 	result := make(map[string][]*AgentTag, len(agentIDs))
 	if len(agentIDs) == 0 {
@@ -227,7 +227,7 @@ func (d *DB) TagsForAgents(agentIDs []string) (map[string][]*AgentTag, error) {
 	return result, nil
 }
 
-// AgentIDsByTag 按标签取服务器 ID（标签筛选的存储侧支撑）
+// AgentIDsByTag gets server IDs by tag (storage-side support for tag filtering)
 func (d *DB) AgentIDsByTag(tagID string) ([]string, error) {
 	var ids []string
 	err := d.db.Model(&AgentTagAssignment{}).
@@ -236,8 +236,8 @@ func (d *DB) AgentIDsByTag(tagID string) ([]string, error) {
 	return ids, err
 }
 
-// SetAgentTags 覆盖式设置一台服务器的标签集合（幂等：重复调用同集合无副作用）。
-// 不存在的 tagID 返回 ErrTagNotFound，避免静默写出悬空关联。
+// SetAgentTags overwrites the tag set of a single server (idempotent: repeated calls with the same set have no side effects).
+// A nonexistent tagID returns ErrTagNotFound, avoiding silently writing dangling associations.
 func (d *DB) SetAgentTags(agentID string, tagIDs []string) error {
 	if _, err := d.GetAgent(agentID); err != nil {
 		return err
@@ -280,8 +280,8 @@ func (d *DB) SetAgentTags(agentID string, tagIDs []string) error {
 	})
 }
 
-// ClearAgentTags 摘掉某台服务器的全部标签（agent 删除时调用，
-// 避免标签行随服务器消失而悬空）
+// ClearAgentTags removes all tags from a server (called when an agent is deleted,
+// to avoid tag rows being left dangling when the server disappears)
 func (d *DB) ClearAgentTags(agentID string) error {
 	return d.db.Where("agent_id = ?", agentID).Delete(&AgentTagAssignment{}).Error
 }
