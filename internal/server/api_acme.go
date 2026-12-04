@@ -19,25 +19,25 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// ACME 证书签发 API（设计见 docs/guide/acme-design.md D9/D10/D12）。
+// ACME certificate issuance API (design in docs/guide/acme-design.md D9/D10/D12).
 //
-//	GET    /api/acme/certs                      列表（元数据，PEM 不出响应）
-//	POST   /api/acme/certs                      创建（审计 acme_create）
-//	PUT    /api/acme/certs/{id}                 更新（审计 acme_update）
-//	DELETE /api/acme/certs/{id}                 删除（审计 acme_delete；不吊销）
-//	POST   /api/acme/certs/{id}/issue           立即签发/重签（审计 acme_issue）
-//	POST   /api/acme/certs/{id}/deploy          立即部署到绑定 agent（审计 acme_deploy，D14）
-//	GET    /api/acme/certs/{id}/download?part=  下载 PEM（part=key 强制记审计）
-//	GET    /api/acme/account                    账户信息（email/注册状态）
-//	PUT    /api/acme/account                    设置 email（审计 acme_update）
-//	GET/PUT /api/acme/config                    全局续期巡检间隔（0 = 关闭）
+//	GET    /api/acme/certs                      list (metadata; PEM never appears in the response)
+//	POST   /api/acme/certs                      create (audit acme_create)
+//	PUT    /api/acme/certs/{id}                 update (audit acme_update)
+//	DELETE /api/acme/certs/{id}                 delete (audit acme_delete; does not revoke)
+//	POST   /api/acme/certs/{id}/issue           issue/re-issue immediately (audit acme_issue)
+//	POST   /api/acme/certs/{id}/deploy          deploy immediately to bound agents (audit acme_deploy, D14)
+//	GET    /api/acme/certs/{id}/download?part=  download PEM (part=key always audited)
+//	GET    /api/acme/account                    account info (email/registration status)
+//	PUT    /api/acme/account                    set email (audit acme_update)
+//	GET/PUT /api/acme/config                    global renewal patrol interval (0 = disabled)
 
-// handleACME 分发 /api/acme[...]
+// handleACME dispatches /api/acme[...]
 func (s *Server) handleACME(w http.ResponseWriter, r *http.Request) {
-	// r.URL.Path 是完整路径（/api/acme/...）——剥前缀必须带 /api。
-	// 此前剥 "/acme" 导致真实请求永远匹配不上、全部子路径 404，
-	// 而单测直接用 "/acme/certs" 构造请求测不出来（真机 2026-10-02 发现，
-	// 与 api_recordings.go 2026-09-30 修复的同款 bug）
+	// r.URL.Path is the full path (/api/acme/...) -- stripping the prefix must include /api.
+	// Previously stripping "/acme" meant real requests never matched and all sub-paths returned 404,
+	// while unit tests constructed requests directly with "/acme/certs" and could not catch it (found on a real machine 2026-10-02,
+	// the same bug fixed in api_recordings.go on 2026-09-30)
 	sub := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/acme"), "/")
 	switch {
 	case sub == "config":
@@ -61,7 +61,7 @@ func (s *Server) handleACME(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAcmeCertSub 分发 /api/acme/certs/{id}[/{action}]
+// handleAcmeCertSub dispatches /api/acme/certs/{id}[/{action}]
 func (s *Server) handleAcmeCertSub(w http.ResponseWriter, r *http.Request, rest string) {
 	switch {
 	case strings.HasSuffix(rest, "/issue"):
@@ -90,18 +90,18 @@ func (s *Server) handleAcmeCertSub(w http.ResponseWriter, r *http.Request, rest 
 	}
 }
 
-// acmeCertInput 创建/更新请求体
+// acmeCertInput is the create/update request body
 type acmeCertInput struct {
 	Domains         []string `json:"domains"`
 	CADirectory     string   `json:"caDirectory"`
 	AutoRenew       bool     `json:"autoRenew"`
-	RenewBeforeDays *int     `json:"renewBeforeDays"` // 指针：缺省（nil）用默认 30，显式 0 视为非法
-	// 部署目标（D14 多目标，D-2026-10-12-3）：空数组 = 未绑定；每个目标
-	// agentID + 两绝对路径必填，同证书同 agent 至多一条
+	RenewBeforeDays *int     `json:"renewBeforeDays"` // pointer: nil uses the default 30; explicit 0 is invalid
+	// Deploy targets (D14 multi-target, D-2026-10-12-3): empty array = unbound; each target
+	// requires agentID + both absolute paths, at most one per certificate per agent
 	DeployTargets []acmeDeployTargetInput `json:"deployTargets,omitempty"`
 }
 
-// acmeDeployTargetInput 单个部署目标入参
+// acmeDeployTargetInput is a single deploy target input
 type acmeDeployTargetInput struct {
 	AgentID  string `json:"agentId"`
 	CertPath string `json:"certPath"`
@@ -110,9 +110,9 @@ type acmeDeployTargetInput struct {
 
 var acmeDomainRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*\.)+[a-zA-Z]{2,}$`)
 
-// validateAcmeDomains 校验域名列表（D12）：非空；泛域名剥 `*.` 前缀后
-// 过 DNS 记录名同款正则（前端同规则双端校验）。返回归一化列表
-// （trim、去 `*.` 前缀内的空格）。
+// validateAcmeDomains validates the domain list (D12): non-empty; wildcard domains have the `*.` prefix stripped
+// then pass the same regex as DNS record names (frontend uses the same rule for double-ended validation). Returns the normalized list
+// (trim, remove spaces before the `*.` prefix).
 func validateAcmeDomains(domains []string) ([]string, error) {
 	if len(domains) == 0 {
 		return nil, errString("at least one domain is required")
@@ -135,7 +135,7 @@ func validateAcmeDomains(domains []string) ([]string, error) {
 	return out, nil
 }
 
-// validateAcmeInput 完整校验，返回（归一化 domains, 归一化 CA 目录, renewBeforeDays, 错误）
+// validateAcmeInput is full validation, returns (normalized domains, normalized CA directory, renewBeforeDays, error)
 func validateAcmeInput(in acmeCertInput) ([]string, string, int, error) {
 	domains, err := validateAcmeDomains(in.Domains)
 	if err != nil {
@@ -143,7 +143,7 @@ func validateAcmeInput(in acmeCertInput) ([]string, string, int, error) {
 	}
 	ca := strings.ToLower(strings.TrimSpace(in.CADirectory))
 	if ca == "" {
-		ca = AcmeCADirectoryStaging // 默认 staging 防误触生产限频（D4）
+		ca = AcmeCADirectoryStaging // default staging avoids accidentally triggering production rate limits (D4)
 	}
 	if ca != AcmeCADirectoryStaging && ca != AcmeCADirectoryProduction {
 		return nil, "", 0, errString("caDirectory must be staging or production")
@@ -158,9 +158,9 @@ func validateAcmeInput(in acmeCertInput) ([]string, string, int, error) {
 	return domains, ca, days, nil
 }
 
-// validateAcmeDeployTargets 校验部署目标列表（D14 多目标，D-2026-10-12-3）：
-// ≤8 条（WorkflowMaxSteps 同量级 sanity 闸）；每条 agentID 必填且两路径
-// 为绝对路径（与 file 通道同语义）；同证书同 agent 重复报 400。
+// validateAcmeDeployTargets validates the deploy target list (D14 multi-target, D-2026-10-12-3):
+// ≤8 entries (the same order of magnitude as WorkflowMaxSteps as a sanity gate); each agentID is required and both paths
+// must be absolute (same semantics as the file channel); a duplicate certificate+agent reports 400.
 func validateAcmeDeployTargets(in acmeCertInput) ([]storage.AcmeDeployTarget, error) {
 	if len(in.DeployTargets) > 8 {
 		return nil, errString("at most 8 deploy targets are allowed")
@@ -189,7 +189,7 @@ func validateAcmeDeployTargets(in acmeCertInput) ([]storage.AcmeDeployTarget, er
 	return out, nil
 }
 
-// acmeCertView 响应视图（白名单字段；三段 PEM 绝不出响应，D9）
+// acmeCertView is the response view (whitelisted fields; the three PEM segments never appear in the response, D9)
 type acmeCertView struct {
 	ID              uint      `json:"id"`
 	Domains         []string  `json:"domains"`
@@ -204,7 +204,7 @@ type acmeCertView struct {
 	LastStatus      string    `json:"lastStatus"`
 	LastError       string    `json:"lastError"`
 	CheckedAt       int64     `json:"checkedAt"`
-	// 部署目标与状态（D14 多目标，D-2026-10-12-3）
+	// Deploy targets and status (D14 multi-target, D-2026-10-12-3)
 	DeployTargets []storage.AcmeDeployTarget `json:"deployTargets"`
 
 	CreatedAt time.Time `json:"createdAt"`
@@ -232,7 +232,7 @@ func toAcmeCertView(c *storage.AcmeCert, targets []storage.AcmeDeployTarget) acm
 	}
 }
 
-// auditAcme 记审计（resourceType=acme_cert，resourceID=主域名/{id}）
+// auditAcme records an audit (resourceType=acme_cert, resourceID=primary domain/{id})
 func (s *Server) auditAcme(r *http.Request, action, resourceID string, details interface{}) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -318,7 +318,7 @@ func (s *Server) handleAcmeUpdate(w http.ResponseWriter, r *http.Request, id uin
 		s.handleError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	// 域名/CA 变更后旧产物不再对应，重置为待签发
+	// After domain/CA changes the old output no longer corresponds; reset to pending issuance
 	if !equalDomains(cert.Domains, domains) || cert.CADirectory != ca {
 		cert.Status = "pending"
 		cert.CertificatePEM, cert.IssuerPEM, cert.PrivateKeyPEM = "", "", ""
@@ -361,7 +361,7 @@ func (s *Server) handleAcmeDelete(w http.ResponseWriter, r *http.Request, id uin
 		s.handleError(w, r, http.StatusNotFound, "ACME certificate not found")
 		return
 	}
-	// 仅删本地记录，不向 CA 吊销（D9）
+	// Delete local records only, do not revoke with the CA (D9)
 	if err := s.db.DeleteAcmeCert(id); err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "failed to delete ACME certificate")
 		return
@@ -370,8 +370,8 @@ func (s *Server) handleAcmeDelete(w http.ResponseWriter, r *http.Request, id uin
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// handleAcmeIssue 立即签发/重签（同步）：token 未配置 503（D12），
-// 其余签发失败原样 400 返回 lego 错误（前端展示传播超时等细节）
+// handleAcmeIssue issues/re-issues immediately (synchronous): 503 if token is not configured (D12),
+// other issuance failures are returned as-is with 400 carrying the lego error (the frontend shows details such as propagation timeout)
 func (s *Server) handleAcmeIssue(w http.ResponseWriter, r *http.Request, idStr string) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -391,8 +391,8 @@ func (s *Server) handleAcmeIssue(w http.ResponseWriter, r *http.Request, idStr s
 		s.handleError(w, r, http.StatusServiceUnavailable, "ACME issuer not configured")
 		return
 	}
-	// DNS 凭据就绪判定按 ACME provider 分派（D13，与 DNS 管理页的
-	// Cloudflare 判定语义分叉），错误文案报缺哪个键
+	// DNS credential readiness is dispatched per ACME provider (D13, diverging semantically from the
+	// Cloudflare check on the DNS management page); the error message reports which key is missing
 	if ok, msg := s.acmeDNS().Ready(); !ok {
 		s.handleError(w, r, http.StatusServiceUnavailable, msg)
 		return
@@ -410,16 +410,16 @@ func (s *Server) handleAcmeIssue(w http.ResponseWriter, r *http.Request, idStr s
 		"caDirectory": cert.CADirectory,
 		"domains":     cert.Domains,
 	})
-	// targets 是视图附属信息：读取失败降级为空列表（列表端点才报 500）
+	// targets is auxiliary view information: read failure degrades to an empty list (only the list endpoint reports 500)
 	targets, _ := s.db.ListAcmeDeployTargets(cert.ID)
 	s.writeJSON(w, http.StatusOK, toAcmeCertView(cert, targets))
 }
 
-// deployAcmeCert 把已签发 PEM 推到全部绑定目标（D14 多目标，
-// D-2026-10-12-3）：每目标两次 file.write（cert 0644 / key 0600，
-// truncate 覆盖写），部署状态逐目标回写。单目标失败不挡其他目标；
-// 全部失败才返回首个错误（手动端点透传），签发后的自动触发侧只落
-// 每目标 LastDeployError。
+// deployAcmeCert pushes the issued PEM to all bound targets (D14 multi-target,
+// D-2026-10-12-3): two file.write per target (cert 0644 / key 0600,
+// truncate overwrite), and deploy status is written back per target. A single target failure does not block other targets;
+// only when all fail does it return the first error (the manual endpoint propagates it); the auto-trigger side after issuance only records
+// each target's LastDeployError.
 func (s *Server) deployAcmeCert(cert *storage.AcmeCert) error {
 	targets, err := s.db.ListAcmeDeployTargets(cert.ID)
 	if err != nil {
@@ -442,15 +442,15 @@ func (s *Server) deployAcmeCert(cert *storage.AcmeCert) error {
 			}
 		}
 	}
-	// 全部失败才对外报错（手动端点 502 透传首个错误）；部分成功视为
-	// 部署完成，失败目标的状态行随响应/页面可见
+	// Only report an error externally when all fail (the manual endpoint propagates the first error with 502); partial success is treated as
+	// deploy complete, and failed targets' status rows are visible in the response/page
 	if failed == len(targets) {
 		return firstErr
 	}
 	return nil
 }
 
-// deployAcmeTarget 推送单个目标并回写该行部署状态
+// deployAcmeTarget pushes a single target and writes back that row's deploy status
 func (s *Server) deployAcmeTarget(cert *storage.AcmeCert, t *storage.AcmeDeployTarget, now int64) error {
 	write := func(path, data string, mode float64) error {
 		resp, err := s.CallAgent(t.AgentID, "file.write", map[string]interface{}{
@@ -482,9 +482,9 @@ func (s *Server) deployAcmeTarget(cert *storage.AcmeCert, t *storage.AcmeDeployT
 	return err
 }
 
-// maybeDeployAcmeCert 签发成功后的自动部署触发（D14）：有绑定目标才推；
-// 失败只落每目标 LastDeployError（web 红标可见），不回滚签发状态、不产
-// 告警——巡检场景避免告警风暴。
+// maybeDeployAcmeCert is the automatic deploy trigger after a successful issuance (D14): push only if targets are bound;
+// on failure only record each target's LastDeployError (visible as a red mark in web), do not roll back issuance status, do not produce
+// alerts -- avoiding alert storms in patrol scenarios.
 func (s *Server) maybeDeployAcmeCert(cert *storage.AcmeCert) {
 	targets, err := s.db.ListAcmeDeployTargets(cert.ID)
 	if err != nil || len(targets) == 0 {
@@ -495,10 +495,10 @@ func (s *Server) maybeDeployAcmeCert(cert *storage.AcmeCert) {
 	}
 }
 
-// handleAcmeDeploy 手动立即部署（D14 多目标）：未绑定 400、全部目标
-// agent 离线 503；单目标失败不挡其他目标，全部失败 502 透传首个错误。
-// 成功（含部分成功）审计 acme_deploy（details 含各目标 agentID 与路径，
-// 不含 PEM）。
+// handleAcmeDeploy is manual immediate deploy (D14 multi-target): 400 if unbound, 503 if all target
+// agents are offline; a single target failure does not block other targets, and all failures propagate the first error with 502.
+// On success (including partial success) audit acme_deploy (details contains each target's agentID and path,
+// without PEM).
 func (s *Server) handleAcmeDeploy(w http.ResponseWriter, r *http.Request, idStr string) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -556,8 +556,8 @@ func (s *Server) handleAcmeDeploy(w http.ResponseWriter, r *http.Request, idStr 
 	s.writeJSON(w, http.StatusOK, toAcmeCertView(cert, updated))
 }
 
-// handleAcmeDownload 下载 PEM（D9）：part=cert|issuer|key；
-// key 强制记审计（私钥出库），cert/issuer 不记。
+// handleAcmeDownload downloads PEM (D9): part=cert|issuer|key;
+// key is always audited (private key leaves the store), cert/issuer are not.
 func (s *Server) handleAcmeDownload(w http.ResponseWriter, r *http.Request, idStr string) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -599,14 +599,14 @@ func (s *Server) handleAcmeDownload(w http.ResponseWriter, r *http.Request, idSt
 	_, _ = w.Write([]byte(body))
 }
 
-// handleAcmeAccountAPI 账户：GET 返回注册状态与 email（私钥不出）；
-// PUT 设置 email（审计 acme_update；生效于下次签发时的注册/更新）
+// handleAcmeAccountAPI account: GET returns registration status and email (private key not included);
+// PUT sets email (audit acme_update; takes effect at registration/update on the next issuance)
 func (s *Server) handleAcmeAccountAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		acc, err := s.db.GetAcmeAccount()
 		if err != nil {
-			// 未注册返回空账户视图（不是错误——引导用户设置 email）
+			// Unregistered returns an empty account view (not an error -- guides the user to set email)
 			s.writeJSON(w, http.StatusOK, map[string]interface{}{"registered": false})
 			return
 		}
@@ -647,13 +647,13 @@ func (s *Server) handleAcmeAccountAPI(w http.ResponseWriter, r *http.Request) {
 
 var acmeEmailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 
-// handleAcmeConfigAPI 全局续期巡检配置：GET 返回当前间隔与范围；
-// PUT 校验后写入 Setting（0 = 关闭）——与 /api/ddns/config 同构
+// handleAcmeConfigAPI global renewal patrol config: GET returns the current interval and range;
+// PUT validates then writes the Setting (0 = disabled) -- same shape as /api/ddns/config
 func (s *Server) handleAcmeConfigAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		// dns 字段是 ACME 视角的 provider 与凭据就绪判定（D13，
-		// 与 DNS 管理页 /api/dns/status 的 Cloudflare 专属语义分叉）
+		// the dns field is the ACME-perspective provider and credential readiness determination (D13,
+		// diverging semantically from the Cloudflare-specific check at /api/dns/status on the DNS management page)
 		dnsCfg := s.acmeDNS()
 		provider := dnsCfg.Provider
 		if provider == "" {

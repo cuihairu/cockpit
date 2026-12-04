@@ -5,14 +5,14 @@ import (
 	"strings"
 )
 
-// handleResources 处理资源请求
+// handleResources handles resource requests
 func (s *Server) handleResources(w http.ResponseWriter, r *http.Request, resourcePath string) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 
-	// 解析资源类型和可能的 ID
+	// parse the resource type and a possible ID
 	parts := strings.Split(resourcePath, "/")
 	resourceType := parts[0]
 
@@ -58,7 +58,7 @@ func (s *Server) handleResources(w http.ResponseWriter, r *http.Request, resourc
 	}
 }
 
-// handleComputeInstancesList 计算实例列表
+// handleComputeInstancesList compute instance list
 func (s *Server) handleComputeInstancesList(w http.ResponseWriter, r *http.Request) {
 	instances, err := s.db.ListComputeInstances(nil)
 	if err != nil {
@@ -68,7 +68,7 @@ func (s *Server) handleComputeInstancesList(w http.ResponseWriter, r *http.Reque
 	s.writeList(w, instances, len(instances))
 }
 
-// handleComputeInstanceGet 获取单个计算实例
+// handleComputeInstanceGet fetch a single compute instance
 func (s *Server) handleComputeInstanceGet(w http.ResponseWriter, r *http.Request, id string) {
 	instance, err := s.db.GetComputeInstance(id)
 	if err != nil {
@@ -78,7 +78,7 @@ func (s *Server) handleComputeInstanceGet(w http.ResponseWriter, r *http.Request
 	s.writeJSON(w, http.StatusOK, instance)
 }
 
-// handleDomainsList 域名列表
+// handleDomainsList domain list
 func (s *Server) handleDomainsList(w http.ResponseWriter, r *http.Request) {
 	domains, err := s.db.ListDomains()
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Server) handleDomainsList(w http.ResponseWriter, r *http.Request) {
 	s.writeList(w, domains, len(domains))
 }
 
-// handleDomainGet 获取单个域名
+// handleDomainGet fetch a single domain
 func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request, id string) {
 	domain, err := s.db.GetDomain(id)
 	if err != nil {
@@ -98,7 +98,7 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request, id stri
 	s.writeJSON(w, http.StatusOK, domain)
 }
 
-// handleCertificatesList 证书列表
+// handleCertificatesList certificate list
 func (s *Server) handleCertificatesList(w http.ResponseWriter, r *http.Request) {
 	certificates, err := s.db.ListCertificates()
 	if err != nil {
@@ -108,7 +108,7 @@ func (s *Server) handleCertificatesList(w http.ResponseWriter, r *http.Request) 
 	s.writeList(w, certificates, len(certificates))
 }
 
-// handleCertificateGet 获取单个证书
+// handleCertificateGet fetch a single certificate
 func (s *Server) handleCertificateGet(w http.ResponseWriter, r *http.Request, id string) {
 	cert, err := s.db.GetCertificate(id)
 	if err != nil {
@@ -118,7 +118,7 @@ func (s *Server) handleCertificateGet(w http.ResponseWriter, r *http.Request, id
 	s.writeJSON(w, http.StatusOK, cert)
 }
 
-// handleServicesList 服务列表
+// handleServicesList service list
 func (s *Server) handleServicesList(w http.ResponseWriter, r *http.Request) {
 	services, err := s.db.ListServices()
 	if err != nil {
@@ -128,7 +128,7 @@ func (s *Server) handleServicesList(w http.ResponseWriter, r *http.Request) {
 	s.writeList(w, services, len(services))
 }
 
-// handleServiceGet 获取单个服务
+// handleServiceGet fetch a single service
 func (s *Server) handleServiceGet(w http.ResponseWriter, r *http.Request, id string) {
 	svc, err := s.db.GetService(id)
 	if err != nil {
@@ -138,7 +138,7 @@ func (s *Server) handleServiceGet(w http.ResponseWriter, r *http.Request, id str
 	s.writeJSON(w, http.StatusOK, svc)
 }
 
-// handleGatewaysList 网关列表
+// handleGatewaysList gateway list
 func (s *Server) handleGatewaysList(w http.ResponseWriter, r *http.Request) {
 	gateways, err := s.db.ListGateways()
 	if err != nil {
@@ -148,7 +148,7 @@ func (s *Server) handleGatewaysList(w http.ResponseWriter, r *http.Request) {
 	s.writeList(w, gateways, len(gateways))
 }
 
-// handleGatewayGet 获取单个网关
+// handleGatewayGet fetch a single gateway
 func (s *Server) handleGatewayGet(w http.ResponseWriter, r *http.Request, id string) {
 	gw, err := s.db.GetGateway(id)
 	if err != nil {
@@ -158,7 +158,7 @@ func (s *Server) handleGatewayGet(w http.ResponseWriter, r *http.Request, id str
 	s.writeJSON(w, http.StatusOK, gw)
 }
 
-// handleStoragesList 存储列表
+// handleStoragesList storage list
 func (s *Server) handleStoragesList(w http.ResponseWriter, r *http.Request) {
 	storages, err := s.db.ListStorages()
 	if err != nil {
@@ -168,7 +168,7 @@ func (s *Server) handleStoragesList(w http.ResponseWriter, r *http.Request) {
 	s.writeList(w, storages, len(storages))
 }
 
-// handleStorageGet 获取单个存储
+// handleStorageGet fetch a single storage
 func (s *Server) handleStorageGet(w http.ResponseWriter, r *http.Request, id string) {
 	st, err := s.db.GetStorage(id)
 	if err != nil {

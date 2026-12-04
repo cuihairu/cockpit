@@ -8,7 +8,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleCurrentUser 获取当前用户信息
+// handleCurrentUser gets the current user's info
 func (s *Server) handleCurrentUser(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
@@ -27,9 +27,9 @@ func (s *Server) handleCurrentUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 返回用户信息（不包含密码）。permissions 查角色表展开（P1 笔 5：
-	// 前端菜单裁剪与按钮显隐的数据源）；幽灵角色/库故障 → 空清单，
-	// 与判定层 fail-closed 语义一致（前端全裁剪，不会多显示出入口）
+	// return user info (password excluded). permissions expands the role table (P1 note 5:
+	// the data source for the frontend's menu pruning and button show/hide); ghost roles / DB failure → empty list,
+	// consistent with the decision layer's fail-closed semantics (everything is pruned in the frontend, nothing extra is exposed)
 	permissions := make([]string, 0)
 	if role, err := s.db.GetRole(user.Role); err == nil && len(role.Permissions) > 0 {
 		permissions = role.Permissions
@@ -52,7 +52,7 @@ func (s *Server) handleCurrentUser(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, response)
 }
 
-// handleCurrentUserPassword 修改当前用户密码
+// handleCurrentUserPassword changes the current user's password
 func (s *Server) handleCurrentUserPassword(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
@@ -71,7 +71,7 @@ func (s *Server) handleCurrentUserPassword(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// 支持两种字段命名（前端使用 currentPassword/newPassword）
+	// supports both field namings (the frontend uses currentPassword/newPassword)
 	type ChangePasswordRequestAlt struct {
 		CurrentPassword string `json:"currentPassword"`
 		NewPassword     string `json:"newPassword"`
@@ -89,7 +89,7 @@ func (s *Server) handleCurrentUserPassword(w http.ResponseWriter, r *http.Reques
 		oldPassword = req.CurrentPassword
 	}
 
-	// 验证新密码
+	// validate the new password
 	if req.NewPassword == "" {
 		s.handleError(w, r, http.StatusBadRequest, "New password is required")
 		return
@@ -100,21 +100,21 @@ func (s *Server) handleCurrentUserPassword(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// 验证旧密码
+	// validate the old password
 	_, err = s.db.VerifyPassword(user.Username, oldPassword)
 	if err != nil {
 		s.handleError(w, r, http.StatusUnauthorized, "Invalid current password")
 		return
 	}
 
-	// 哈希新密码
+	// hash the new password
 	hashedPassword, err := storage.HashPassword(req.NewPassword)
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to hash password")
 		return
 	}
 
-	// 更新密码
+	// update the password
 	if err := s.db.UpdatePassword(userInfo.UserID, hashedPassword); err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to update password")
 		return
@@ -123,9 +123,9 @@ func (s *Server) handleCurrentUserPassword(w http.ResponseWriter, r *http.Reques
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"message": "Password updated successfully"})
 }
 
-// handleCurrentUserProfile 更新当前用户信息（email/phone/department）
+// handleCurrentUserProfile updates the current user's info (email/phone/department)
 //
-// 对应前端 PUT /api/me/profile。
+// corresponds to the frontend's PUT /api/me/profile.
 func (s *Server) handleCurrentUserProfile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut && r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
@@ -154,7 +154,7 @@ func (s *Server) handleCurrentUserProfile(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// 使用指针区分“字段未传”和“显式清空”。
+	// use pointers to distinguish "field not passed" from "explicitly cleared".
 	if req.Email != nil {
 		user.Email = *req.Email
 	}
@@ -180,18 +180,18 @@ func (s *Server) handleCurrentUserProfile(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// handleSettings 保存前端 UI 偏好设置
+// handleSettings saves the frontend UI preference settings
 //
-// 对应前端 PUT /api/settings。
-// 本轮设计：前端 UI 偏好实际持久化在前端 localStorage，
-// 后端仅返回 success 以兼容前端调用；预留扩展点供未来服务端持久化。
+// corresponds to the frontend's PUT /api/settings.
+// This round's design: the frontend UI preferences are actually persisted in the frontend's localStorage,
+// the backend only returns success for frontend-call compatibility; an extension point is reserved for future server-side persistence.
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut && r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 
-	// 解析 body 验证格式合法
+	// parse the body to verify the format is valid
 	var req map[string]interface{}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.handleError(w, r, http.StatusBadRequest, "Invalid request body")

@@ -10,20 +10,20 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 带外兜底动作面 API（见 docs/design/oob-openwrt-bootstrap.md 片A/片B）。
+// Out-of-band fallback action surface API (see docs/design/oob-openwrt-bootstrap.md parts A/B).
 //
-//	POST /api/oob/wol      唤醒局域网目标机（agent 侧发 WOL 魔术包，审计留痕）
-//	POST /api/oob/probe    按需三源探活（agent 侧 ARP/ICMP/TCP 独立三态判定，审计留痕）
-//	POST /api/oob/discover 多 Provider 只读发现协商（三态能力仲裁可溯源）
-//	GET  /api/oob/liveness 读周期探活最新态（agent 推送，内存态，带 stale 标记）
-//	POST /api/oob/redirect 下发兜底转发规则（双确认 + 审计，凭据走 vault oob/）
-//	POST /api/oob/redirect/remove 拆除转发规则（双确认 + 审计）
-//	POST /api/oob/redirect/sweep 清扫已过期的 cockpit 规则（双确认 + 审计）
-//	GET  /api/oob/redirect 读设备当前全部转发规则
+//	POST /api/oob/wol      Wake a LAN target machine (agent side sends the WOL magic packet, audit trail kept)
+//	POST /api/oob/probe    On-demand three-source liveness probe (agent-side independent ARP/ICMP/TCP three-state verdicts, audit trail kept)
+//	POST /api/oob/discover Multi-provider read-only discovery negotiation (three-state capability arbitration is traceable)
+//	GET  /api/oob/liveness Read the latest state of the periodic liveness probe (agent-pushed, in-memory state, with stale marker)
+//	POST /api/oob/redirect Deploy fallback forwarding rules (dual confirmation + audit, credentials via vault oob/)
+//	POST /api/oob/redirect/remove  Tear down forwarding rules (dual confirmation + audit)
+//	POST /api/oob/redirect/sweep  Sweep already-expired cockpit rules (dual confirmation + audit)
+//	GET  /api/oob/redirect Read the device's current full set of forwarding rules
 //
-// 边界：端点只做校验/转发/审计；MAC 解析、广播地址推导、UDP 发送与三源
-// 探测全部在 agent 侧（internal/agent/rpc/oob_provider.go），server 不解析
-// MAC、不推导网段、不发包——agent 返回的实际发送目标回填进审计与响应。
+// Boundary: endpoints only validate/forward/audit; MAC parsing, broadcast address derivation,
+// UDP sending and the three-source probing all live on the agent side
+// (internal/agent/rpc/oob_provider.go) — the server parses no MACs, derives no subnets, sends no packets; the actual send target returned by the agent is back-filled into the audit record and the response.
 const oobAPIPrefix = "/api/oob/"
 
 func (s *Server) registerOobAPI(mux *http.ServeMux) {
@@ -56,8 +56,8 @@ func (s *Server) handleOobAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// oobWakeRequest WOL 请求：agent_id 与 mac 必需；target/iface/port 可选
-// （缺省时 agent 按其本机首个可广播非回环网段推导广播地址）。
+// oobWakeRequest WOL request: agent_id and mac are required; target/iface/port are optional
+// (when absent, the agent derives the broadcast address from its own first broadcastable non-loopback subnet).
 type oobWakeRequest struct {
 	AgentID string      `json:"agent_id"`
 	MAC     string      `json:"mac"`
@@ -66,7 +66,7 @@ type oobWakeRequest struct {
 	Port    interface{} `json:"port"`
 }
 
-// handleOobWake 转发 WOL 到 agent（agent 侧 oob provider 执行发送）。
+// handleOobWake forwards WOL to the agent (the agent-side oob provider performs the send).
 func (s *Server) handleOobWake(w http.ResponseWriter, r *http.Request) {
 	var req oobWakeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -117,7 +117,7 @@ func (s *Server) handleOobWake(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// auditOobWake WOL 审计：目标 MAC 与实际发送目标/字节数（agent 回填）。
+// auditOobWake WOL audit: target MAC and the actual send target/byte count (back-filled by agent).
 func (s *Server) auditOobWake(r *http.Request, req oobWakeRequest, data map[string]interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -134,7 +134,7 @@ func (s *Server) auditOobWake(r *http.Request, req oobWakeRequest, data map[stri
 		details, s.getClientIP(r), r.UserAgent())
 }
 
-// oobProbeRequest 探活请求：agent_id 与 ip 必需；ports/timeout（秒）可选。
+// oobProbeRequest liveness probe request: agent_id and ip are required; ports/timeout (seconds) are optional.
 type oobProbeRequest struct {
 	AgentID string        `json:"agent_id"`
 	IP      string        `json:"ip"`
@@ -142,8 +142,8 @@ type oobProbeRequest struct {
 	Timeout interface{}   `json:"timeout"`
 }
 
-// handleOobProbe 转发三源探活到 agent（三态判定在 agent 侧产生，server 只
-// 校验/转发/审计）。
+// handleOobProbe forwards the three-source liveness probe to the agent (the three-state
+// verdict is produced on the agent side; the server only validates/forwards/audits).
 func (s *Server) handleOobProbe(w http.ResponseWriter, r *http.Request) {
 	var req oobProbeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -190,8 +190,8 @@ func (s *Server) handleOobProbe(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// auditOobProbe 探活审计：目标 IP 与端口清单；三态判定结果不落审计
-// （以响应返回，探测动作本身可重复）。
+// auditOobProbe liveness probe audit: target IP and port list; the three-state verdict is not
+// written to the audit log (it is returned in the response, and the probe action itself is repeatable).
 func (s *Server) auditOobProbe(r *http.Request, req oobProbeRequest) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

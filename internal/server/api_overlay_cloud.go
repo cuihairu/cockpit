@@ -13,24 +13,24 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Overlay 云管理面 API（见 docs/guide/overlay-design.md M2，D11-D19）。
-// server 直连 ZeroTier Central / Tailscale 控制面，agent 不参与；
-// 云端成员/设备与 registry 内 agent 上报身份对照出 managed 标注（D17/D18）。
+// Overlay cloud management API (see docs/guide/overlay-design.md M2, D11-D19).
+// The server connects directly to the ZeroTier Central / Tailscale control planes; the agent is not involved;
+// cloud members/devices are matched against agent-reported identities in the registry to produce the managed flag (D17/D18).
 //
-//	GET    /api/overlay/cloud                                          列表+对照（浏览不审计）
-//	POST   /api/overlay/cloud/zerotier/networks/{nwid}/members/{mid}   授权/取消（审计 overlay_authz）
-//	DELETE /api/overlay/cloud/zerotier/networks/{nwid}/members/{mid}   除名（审计 overlay_remove）
-//	POST   /api/overlay/cloud/tailscale/devices/{devid}/authorize      授权（审计 overlay_authz）
-//	DELETE /api/overlay/cloud/tailscale/devices/{devid}                除名（审计 overlay_remove）
+//	GET    /api/overlay/cloud                                          list + cross-check (browsing, not audited)
+//	POST   /api/overlay/cloud/zerotier/networks/{nwid}/members/{mid}   authorize/revoke (audited as overlay_authz)
+//	DELETE /api/overlay/cloud/zerotier/networks/{nwid}/members/{mid}   remove (audited as overlay_remove)
+//	POST   /api/overlay/cloud/tailscale/devices/{devid}/authorize      authorize (audited as overlay_authz)
+//	DELETE /api/overlay/cloud/tailscale/devices/{devid}                remove (audited as overlay_remove)
 
-// D19 ID 白名单（云 API 是出站调用，不校验会被当作请求路径注入）
+// D19 ID whitelist (the cloud API makes outbound calls; without validation IDs would be injected as request paths)
 var (
 	ztNetworkIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	ztMemberIDRe  = regexp.MustCompile(`^[0-9a-f]{10}$`)
 	tsDeviceIDRe  = regexp.MustCompile(`^[0-9]{1,20}$`)
 )
 
-// overlayCloudMemberOut / 设备行 = 云客户端白名单结构 + managed 标注
+// overlayCloudMemberOut / device rows = cloud client whitelisted structs + managed flag
 type overlayCloudMemberOut struct {
 	overlay.ZeroTierMember
 	Managed bool `json:"managed"`
@@ -41,7 +41,7 @@ type overlayCloudDeviceOut struct {
 	Managed bool `json:"managed"`
 }
 
-// handleOverlayCloud 分发 /api/overlay/cloud 及子路径
+// handleOverlayCloud dispatches /api/overlay/cloud and its subpaths
 func (s *Server) handleOverlayCloud(w http.ResponseWriter, r *http.Request) {
 	sub := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/overlay/cloud"), "/")
 	switch {
@@ -60,8 +60,8 @@ func (s *Server) handleOverlayCloud(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleOverlayCloudList GET /api/overlay/cloud——两 provider 一次拉齐，
-// 未配置段 configured:false，单 provider 失败降级不整体 5xx（D13）
+// handleOverlayCloudList GET /api/overlay/cloud — both providers fetched in one pass; an
+// unconfigured segment reports configured:false, and a single provider's failure degrades instead of a wholesale 5xx (D13)
 func (s *Server) handleOverlayCloudList(w http.ResponseWriter, r *http.Request) {
 	ztIDs, tsIDs := s.overlayIdentitySets()
 
@@ -111,7 +111,7 @@ func (s *Server) handleOverlayCloudList(w http.ResponseWriter, r *http.Request) 
 
 // handleOverlayZTMember /zerotier/networks/{nwid}/members/{mid}
 func (s *Server) handleOverlayZTMember(w http.ResponseWriter, r *http.Request, sub string) {
-	// sub 形态：{nwid}/members/{mid}
+	// sub shape: {nwid}/members/{mid}
 	parts := strings.Split(strings.Trim(sub, "/"), "/")
 	if len(parts) != 3 || parts[0] == "" || parts[1] != "members" || parts[2] == "" {
 		s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
@@ -206,9 +206,9 @@ func (s *Server) handleOverlayTSDevice(w http.ResponseWriter, r *http.Request, s
 	}
 }
 
-// overlayIdentitySets 从 registry 内全部 agent 的 overlay capability metadata
-// 收集虚拟网身份，作为 CMDB 对照匹配键（D17/D18）。metadata 经 JSON 反序列化，
-// 逐层防御性断言，形状不符一律忽略。
+// overlayIdentitySets collects overlay network identities from the overlay capability metadata
+// of every agent in the registry, to serve as CMDB cross-check match keys (D17/D18). The metadata comes
+// from JSON deserialization, with defensive assertions at each level; any shape mismatch is ignored.
 func (s *Server) overlayIdentitySets() (ztNodeIDs, tsDeviceIDs map[string]bool) {
 	ztNodeIDs = map[string]bool{}
 	tsDeviceIDs = map[string]bool{}
@@ -227,8 +227,8 @@ func (s *Server) overlayIdentitySets() (ztNodeIDs, tsDeviceIDs map[string]bool) 
 	return ztNodeIDs, tsDeviceIDs
 }
 
-// overlayIdentityFromCapabilities 提取单 agent 的 zerotier nodeId 与
-// tailscale device id（D15 identity 结构，缺失/畸形返回空串）
+// overlayIdentityFromCapabilities extracts a single agent's zerotier nodeId and
+// tailscale device id (D15 identity structure; missing/malformed returns empty strings)
 func overlayIdentityFromCapabilities(caps []protocol.Capability) (nodeID, deviceID string) {
 	for _, c := range caps {
 		if c.Type != "overlay" {
@@ -248,8 +248,8 @@ func overlayIdentityFromCapabilities(caps []protocol.Capability) (nodeID, device
 	return nodeID, deviceID
 }
 
-// overlayCloudNotConfigured 变更操作在 provider 未配置时统一 503 + 引导
-// （指名缺哪个键，不含凭据值，D12）
+// overlayCloudNotConfigured mutation ops get a uniform 503 + guidance when the provider is
+// unconfigured (names the missing key, never the credential value, D12)
 func (s *Server) overlayCloudNotConfigured(w http.ResponseWriter, r *http.Request, provider string) {
 	var msg string
 	if provider == "zerotier" {
@@ -260,19 +260,19 @@ func (s *Server) overlayCloudNotConfigured(w http.ResponseWriter, r *http.Reques
 	s.handleError(w, r, http.StatusServiceUnavailable, msg)
 }
 
-// overlayCloudErrSummary 云端错误的展示摘要（UpstreamError 已截断 body，
-// token 在请求头不回显，D12）
+// overlayCloudErrSummary display summary of a cloud error (UpstreamError already truncates the body,
+// and the token lives in request headers so it is never echoed, D12)
 func overlayCloudErrSummary(err error) string {
 	return err.Error()
 }
 
-// handleOverlayCloudUpstream 云端错误映射为网关错误（同 DNS 502 口径），
-// 摘要不含请求上下文
+// handleOverlayCloudUpstream maps cloud errors to gateway errors (same 502 convention as DNS),
+// and the summary carries no request context
 func (s *Server) handleOverlayCloudUpstream(w http.ResponseWriter, r *http.Request, err error) {
 	s.handleError(w, r, http.StatusBadGateway, overlayCloudErrSummary(err))
 }
 
-// auditOverlayCloud 云管理面变更审计（D14；details 只记布尔/名称，绝无 token）
+// auditOverlayCloud audit of cloud management mutations (D14; details record only booleans/names, never tokens)
 func (s *Server) auditOverlayCloud(r *http.Request, action, resourceID string, details interface{}) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

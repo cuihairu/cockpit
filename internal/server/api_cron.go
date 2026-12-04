@@ -13,28 +13,28 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 定时任务管理 API（设计见 docs/guide/cron-design.md）。
-// 挂在 /api/agents/{id}/cron/... 下（serveAPI 的 /agents/ 分支转发到这里）。
+// Scheduled task management API (see docs/guide/cron-design.md for the design).
+// Mounted under /api/agents/{id}/cron/... (the /agents/ branch of serveAPI forwards here).
 //
-//	GET    /api/agents/{id}/cron/status        概览（运行用户 + 条目计数）
-//	GET    /api/agents/{id}/cron/jobs          cockpit 名下任务 + 外部条目原文
-//	GET    /api/agents/{id}/cron/users         系统用户枚举（cron-design M4）
-//	GET    /api/agents/{id}/cron/timers        systemd timer 只读列表（cron-design M3）
-//	PUT    /api/agents/{id}/cron/jobs/{name}   应用任务（审计 cron_apply）
-//	DELETE /api/agents/{id}/cron/jobs/{name}   删除任务（审计 cron_delete）
+//	GET    /api/agents/{id}/cron/status        overview (running user + entry counts)
+//	GET    /api/agents/{id}/cron/jobs          cockpit-owned jobs + external entries verbatim
+//	GET    /api/agents/{id}/cron/users         system user enumeration (cron-design M4)
+//	GET    /api/agents/{id}/cron/timers        systemd timer read-only list (cron-design M3)
+//	PUT    /api/agents/{id}/cron/jobs/{name}   apply a job (audited as cron_apply)
+//	DELETE /api/agents/{id}/cron/jobs/{name}   delete a job (audited as cron_delete)
 //
-// 除 timers/users 外均支持可选 ?user= 多用户视角（M4 D21-D23）。
+// All endpoints except timers/users support an optional ?user= multi-user view (M4 D21-D23).
 //
-// server 纯转发不落库（D9）：crontab 为唯一事实源。参数校验与 agent
-// 同规则（双端防御）；agent 侧错误原样透传。
+// The server purely forwards without persisting (D9): crontab is the single source of truth. Parameter validation
+// follows the same rules as the agent (defense on both ends); agent-side errors are passed through verbatim.
 
-// 与 agent 侧 CronJob.validate 完全一致的校验规则（双端同规则）
+// Validation rules exactly matching agent-side CronJob.validate (same rules on both ends)
 var cronJobNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
-// cronUserRe 多用户 crontab 的用户名白名单（M4 D21，与 agent cronUserRe 同规则）
+// cronUserRe is the username whitelist for multi-user crontabs (M4 D21, same rules as agent cronUserRe)
 var cronUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// cronUserQuery 提取可选 ?user= 查询参数并校验；空 = 当前运行用户（缺省）
+// cronUserQuery extracts and validates the optional ?user= query parameter; empty = the current running user (default)
 func cronUserQuery(r *http.Request) (string, error) {
 	user := strings.TrimSpace(r.URL.Query().Get("user"))
 	if user == "" {
@@ -46,7 +46,7 @@ func cronUserQuery(r *http.Request) (string, error) {
 	return user, nil
 }
 
-// userParams 组装 RPC params：user 非空时才携带（缺省语义走 agent 侧空值）
+// userParams assembles RPC params: user is included only when non-empty (default semantics go through the agent-side empty value)
 func userParams(user string) map[string]interface{} {
 	if user == "" {
 		return nil
@@ -54,7 +54,7 @@ func userParams(user string) map[string]interface{} {
 	return map[string]interface{}{"user": user}
 }
 
-// cronPayload 应用任务的请求体
+// cronPayload is the request body for applying a job
 type cronPayload struct {
 	Name     string `json:"name"`
 	Schedule string `json:"schedule"`
@@ -62,7 +62,7 @@ type cronPayload struct {
 	Enabled  bool   `json:"enabled"`
 }
 
-// validateCronExpr server 侧 cron 表达式校验（与 agent validateCronExpr 同规则）
+// validateCronExpr is the server-side cron expression validation (same rules as agent validateCronExpr)
 func validateCronExpr(expr string) error {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -113,10 +113,10 @@ func validateCronExpr(expr string) error {
 	return nil
 }
 
-// cronFieldPattern 单字段：数字/星号 + 可选范围与步长（与 agent cronFieldRe 同款）
+// cronFieldPattern matches a single field: digits/asterisk + optional range and step (same as agent cronFieldRe)
 var cronFieldPattern = regexp.MustCompile(`^(\*|[0-9]+)(-[0-9]+)?(/[0-9]+)?$`)
 
-// validateCronJob 任务参数校验（与 agent 同规则）
+// validateCronJob validates job parameters (same rules as the agent)
 func validateCronJob(j *cronPayload) error {
 	if !cronJobNameRe.MatchString(j.Name) {
 		return fmt.Errorf("invalid job name %q", j.Name)
@@ -136,8 +136,8 @@ func validateCronJob(j *cronPayload) error {
 	return nil
 }
 
-// handleAgentCronAPI 分发 /api/agents/{id}/cron/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/cron/jobs"）
+// handleAgentCronAPI dispatches /api/agents/{id}/cron/{sub}
+// rest is the part after "/agents/" (of the form "{agentID}/cron/jobs")
 func (s *Server) handleAgentCronAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/cron/"
 	idx := strings.Index(rest, suffix)
@@ -168,10 +168,10 @@ func (s *Server) handleAgentCronAPI(w http.ResponseWriter, r *http.Request, rest
 	case sub == "jobs" && r.Method == http.MethodGet:
 		s.forwardCronRPC(w, r, agentID, "cron.jobs", userParams(user), "", nil)
 	case sub == "users" && r.Method == http.MethodGet:
-		// 系统用户枚举（M4 D22/D23）：纯转发不审计，同 timers 口径
+		// System user enumeration (M4 D22/D23): pure forwarding without audit, same policy as timers
 		s.forwardCronRPC(w, r, agentID, "cron.users", nil, "", nil)
 	case sub == "timers" && r.Method == http.MethodGet:
-		// systemd timer 只读列表（M3 D20）：纯转发，只读不审计
+		// systemd timer read-only list (M3 D20): pure forwarding, read-only without audit
 		s.forwardCronRPC(w, r, agentID, "cron.timers", nil, "", nil)
 	case sub == "jobs/" || strings.HasPrefix(sub, "jobs/"):
 		name := strings.TrimPrefix(sub, "jobs/")
@@ -181,7 +181,7 @@ func (s *Server) handleAgentCronAPI(w http.ResponseWriter, r *http.Request, rest
 	}
 }
 
-// handleCronJob 处理 jobs/{name} 两个端点（user 为已校验的可选目标用户）
+// handleCronJob handles the two jobs/{name} endpoints (user is the already-validated optional target user)
 func (s *Server) handleCronJob(w http.ResponseWriter, r *http.Request, agentID, name, user string) {
 	if !cronJobNameRe.MatchString(name) {
 		s.handleError(w, r, http.StatusBadRequest, "invalid job name")
@@ -194,7 +194,7 @@ func (s *Server) handleCronJob(w http.ResponseWriter, r *http.Request, agentID, 
 			s.handleError(w, r, http.StatusBadRequest, "Invalid request body")
 			return
 		}
-		// URL 与 body 的 name 必须一致
+		// The name in the URL and body must match
 		if payload.Name != name {
 			s.handleError(w, r, http.StatusBadRequest, "job name in URL and body must match")
 			return
@@ -209,7 +209,7 @@ func (s *Server) handleCronJob(w http.ResponseWriter, r *http.Request, agentID, 
 			"enabled":  payload.Enabled,
 		}
 		if user != "" {
-			// 审计记目标用户（D23：仅显式指定时，缺省留空保历史语义）
+			// Record the target user in the audit (D23: only when explicitly specified; the default leaves it empty to preserve historical semantics)
 			details["user"] = user
 		}
 		params := map[string]interface{}{"job": payload}
@@ -230,7 +230,7 @@ func (s *Server) handleCronJob(w http.ResponseWriter, r *http.Request, agentID, 
 	}
 }
 
-// forwardCronRPC 转发 RPC 并透传结果
+// forwardCronRPC forwards the RPC and passes the result through
 func (s *Server) forwardCronRPC(w http.ResponseWriter, r *http.Request, agentID, method string,
 	params map[string]interface{}, jobName string, details map[string]interface{}) {
 
@@ -245,7 +245,7 @@ func (s *Server) forwardCronRPC(w http.ResponseWriter, r *http.Request, agentID,
 		return
 	}
 	if rpcResp.Status == "error" {
-		// agent 错误原样透传（如外部条目自检失败的详情）
+		// Agent errors are passed through verbatim (e.g. details of external-entry self-check failures)
 		msg := rpcResp.Error
 		if msg == "" {
 			msg = "agent rejected the operation"

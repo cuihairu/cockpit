@@ -16,22 +16,22 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 服务域名绑定 API（设计见 docs/guide/domain-binding-design.md）。
-// DomainBinding 一等资源：登记「域名 → agent 目标服务」唯一事实源，
-// apply 按三个 auto 开关各自独立联动（幂等，可重复执行）。
+// Service domain binding API (see docs/guide/domain-binding-design.md for the design).
+// DomainBinding is a first-class resource: registers the single source of truth for "domain -> agent target service",
+// apply links each of the three auto switches independently (idempotent, repeatable).
 //
-//	GET    /api/domains?agent=xxx       列表
-//	GET    /api/domains/drift?agent=xxx 漂移检查（D6，实时逐条）
-//	POST   /api/domains                 登记/更新（domain 唯一 upsert）
-//	DELETE /api/domains/{domain}        删登记（D8：不动已下发产物）
-//	POST   /api/domains/{domain}/apply  执行联动
+//	GET    /api/domains?agent=xxx       list
+//	GET    /api/domains/drift?agent=xxx drift check (D6, live, per-entry)
+//	POST   /api/domains                 register/update (unique-domain upsert)
+//	DELETE /api/domains/{domain}        delete the registration (D8: delivered artifacts are left untouched)
+//	POST   /api/domains/{domain}/apply  run the linkage
 //
-// agent 侧 domains.list RPC（D7）见分期 P1。
+// The agent-side domains.list RPC (D7) is in phase P1.
 
 var (
 	domainBindingRe = regexp.MustCompile(
 		`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
-	// target 两种形态（D2）：host:port 或 docker://服务名[:port]
+	// Two target forms (D2): host:port or docker://service-name[:port]
 	domainTargetHostRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*:[0-9]{1,5}$`)
 	domainTargetDockerRe = regexp.MustCompile(`^docker://[A-Za-z0-9][A-Za-z0-9_.-]*(:[0-9]{1,5})?$`)
 )
@@ -63,7 +63,7 @@ type errDomainBindingInput string
 
 func (e errDomainBindingInput) Error() string { return string(e) }
 
-// handleDomainBindings /api/domains 入口
+// handleDomainBindings is the /api/domains entry point
 func (s *Server) handleDomainBindings(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/domains")
 	switch {
@@ -95,7 +95,7 @@ func (s *Server) handleDomainBindings(w http.ResponseWriter, r *http.Request) {
 	s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
 }
 
-// handleDomainBindingsList 列表；?agent=xxx 过滤
+// handleDomainBindingsList lists; ?agent=xxx filters
 func (s *Server) handleDomainBindingsList(w http.ResponseWriter, r *http.Request) {
 	var list []*storage.DomainBinding
 	var err error
@@ -111,11 +111,11 @@ func (s *Server) handleDomainBindingsList(w http.ResponseWriter, r *http.Request
 	s.writeList(w, list, len(list))
 }
 
-// domainDriftCheck 单路联动漂移结果（D6 细化见设计文档）：
-// ok 无漂移 / status 确认漂移（missing|mismatch|foreign，附 expected/actual）/
-// error 检查失败不可判定——三态语义，前端红黄区分
+// domainDriftCheck is the drift result of a single linkage (D6 details in the design doc):
+// ok means no drift / status means confirmed drift (missing|mismatch|foreign, with expected/actual) /
+// error means the check failed and is undecidable - three-state semantics, red/yellow in the frontend
 type domainDriftCheck struct {
-	Checked  bool   `json:"checked"` // auto* 开才查
+	Checked  bool   `json:"checked"` // checked only when auto* is on
 	OK       bool   `json:"ok"`
 	Status   string `json:"status,omitempty"` // missing / mismatch / foreign
 	Expected string `json:"expected,omitempty"`
@@ -123,19 +123,19 @@ type domainDriftCheck struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// domainDriftReport 单条绑定的三路检查报告
+// domainDriftReport is the three-way check report for a single binding
 type domainDriftReport struct {
 	Domain  string           `json:"domain"`
-	Enabled bool             `json:"enabled"` // false = 整条未检查
+	Enabled bool             `json:"enabled"` // false = the whole entry not checked
 	DNS     domainDriftCheck `json:"dns"`
 	Proxy   domainDriftCheck `json:"proxy"`
 	Cert    domainDriftCheck `json:"cert"`
 }
 
-// handleDomainBindingsDrift 漂移检查（D6）：漂移 = auto* 开关承诺的状态与实际的
-// 差距——开关关没承诺就没漂移（checked=false），enabled=false 整条跳过。
-// 实时逐条检查（DNS 打 provider API、proxy 打 agent RPC），故独立于列表端点
-// 按需触发，不内嵌列表。
+// handleDomainBindingsDrift is the drift check (D6): drift = the gap between the state promised by the auto*
+// switches and the actual state - a switch off means no promise and no drift (checked=false); enabled=false skips the whole entry.
+// Checks run live, per entry (DNS hits the provider API, proxy hits the agent RPC), so it is independent of the list endpoint,
+// triggered on demand, not embedded in the list.
 func (s *Server) handleDomainBindingsDrift(w http.ResponseWriter, r *http.Request) {
 	var list []*storage.DomainBinding
 	var err error
@@ -169,8 +169,8 @@ func (s *Server) handleDomainBindingsDrift(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// checkBindingDNS 期望 = agent 注册主地址（与 applyBindingDNS 同源）；
-// 实际 = provider 内该域名 A 记录
+// checkBindingDNS: expected = the agent's registered primary address (same source as applyBindingDNS);
+// actual = the domain's A record in the provider
 func (s *Server) checkBindingDNS(b *storage.DomainBinding) domainDriftCheck {
 	c := domainDriftCheck{Checked: true}
 	if s.dns == nil {
@@ -210,8 +210,8 @@ func (s *Server) checkBindingDNS(b *storage.DomainBinding) domainDriftCheck {
 	return c
 }
 
-// checkBindingProxy site.get 查站点；「site not found」error 是确认未下发，
-// 其余 RPC 错是检查失败；站点在则比对 upstream（docker:// 归一）与 serverNames
+// checkBindingProxy looks up the site via site.get; a "site not found" error confirms it was never delivered,
+// other RPC errors mean the check failed; if the site exists, compare upstream (docker:// normalized) and serverNames
 func (s *Server) checkBindingProxy(b *storage.DomainBinding) domainDriftCheck {
 	c := domainDriftCheck{Checked: true}
 	expected := strings.TrimPrefix(b.Target, "docker://")
@@ -257,7 +257,7 @@ func (s *Server) checkBindingProxy(b *storage.DomainBinding) domainDriftCheck {
 	return c
 }
 
-// checkBindingCert 监控缺失 missing、被其他 agent 占 foreign（inventory Domain）
+// checkBindingCert: a missing monitor entry -> missing, occupied by another agent -> foreign (inventory Domain)
 func (s *Server) checkBindingCert(b *storage.DomainBinding) domainDriftCheck {
 	c := domainDriftCheck{Checked: true, Expected: b.AgentID}
 	existing, err := s.db.GetDomainByName(b.Domain)
@@ -282,8 +282,8 @@ func (s *Server) checkBindingCert(b *storage.DomainBinding) domainDriftCheck {
 	return c
 }
 
-// serverNamesContain RPC 数据里的 serverNames（[]interface{}）是否含 domain
-// （不区分大小写，与 findDNSRecordInZone 的 name 比对同规）
+// serverNamesContain reports whether serverNames ([]interface{}) in the RPC data contains domain
+// (case-insensitive, same rule as the name comparison in findDNSRecordInZone)
 func serverNamesContain(v interface{}, domain string) bool {
 	list, ok := v.([]interface{})
 	if !ok {
@@ -297,7 +297,7 @@ func serverNamesContain(v interface{}, domain string) bool {
 	return false
 }
 
-// handleDomainBindingSave 登记/更新
+// handleDomainBindingSave registers/updates
 func (s *Server) handleDomainBindingSave(w http.ResponseWriter, r *http.Request) {
 	var p domainBindingPayload
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
@@ -308,7 +308,7 @@ func (s *Server) handleDomainBindingSave(w http.ResponseWriter, r *http.Request)
 		s.handleError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	// agent 必须已注册（binding 指向真实节点）
+	// The agent must already be registered (the binding points to a real node)
 	if _, err := s.db.GetAgent(p.AgentID); err != nil {
 		s.handleError(w, r, http.StatusBadRequest, "agent not found: "+p.AgentID)
 		return
@@ -331,7 +331,7 @@ func (s *Server) handleDomainBindingSave(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, b)
 }
 
-// handleDomainBindingDelete 删登记（D8）
+// handleDomainBindingDelete deletes the registration (D8)
 func (s *Server) handleDomainBindingDelete(w http.ResponseWriter, r *http.Request, domain string) {
 	if _, err := s.db.GetDomainBinding(domain); err != nil {
 		s.handleError(w, r, http.StatusNotFound, "Domain binding not found")
@@ -347,14 +347,14 @@ func (s *Server) handleDomainBindingDelete(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// domainApplyStep 单项联动结果
+// domainApplyStep is a single linkage step result
 type domainApplyStep struct {
 	Name string `json:"name"` // dns / proxy / cert
 	OK   bool   `json:"ok"`
 	Err  string `json:"error,omitempty"`
 }
 
-// handleDomainBindingApply 执行联动：按 auto* 开关逐项执行并聚合回写
+// handleDomainBindingApply runs the linkage: executes each item per its auto* switch and aggregates the write-back
 func (s *Server) handleDomainBindingApply(w http.ResponseWriter, r *http.Request, domain string) {
 	b, err := s.db.GetDomainBinding(domain)
 	if err != nil {
@@ -388,7 +388,7 @@ func (s *Server) handleDomainBindingApply(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// applyDomainBinding 三个联动按需执行；联动间独立（一个失败不阻断其余）
+// applyDomainBinding runs the three linkages on demand; they are independent of each other (one failure does not block the rest)
 func (s *Server) applyDomainBinding(b *storage.DomainBinding) []domainApplyStep {
 	var steps []domainApplyStep
 	if b.AutoDNS {
@@ -403,8 +403,8 @@ func (s *Server) applyDomainBinding(b *storage.DomainBinding) []domainApplyStep 
 	return steps
 }
 
-// applyBindingDNS 建/改 A 记录（D3：内容 = agent 注册主地址）。
-// 记录存在且一致则 no-op（幂等）；更新保留原 TTL/Proxied（DDNS 同规）。
+// applyBindingDNS creates/modifies the A record (D3: content = the agent's registered primary address).
+// If the record exists and already matches, it is a no-op (idempotent); updates keep the original TTL/Proxied (same rule as DDNS).
 func (s *Server) applyBindingDNS(b *storage.DomainBinding) domainApplyStep {
 	step := domainApplyStep{Name: "dns"}
 	if s.dns == nil {
@@ -443,7 +443,7 @@ func (s *Server) applyBindingDNS(b *storage.DomainBinding) domainApplyStep {
 		return step
 	}
 	if rec.Content == agent.IP {
-		step.OK = true // 已一致，安静幂等
+		step.OK = true // already matches, quiet idempotence
 		return step
 	}
 	input := dns.RecordInput{Type: "A", Name: b.Domain, Content: agent.IP, TTL: rec.TTL, Proxied: rec.Proxied}
@@ -455,8 +455,8 @@ func (s *Server) applyBindingDNS(b *storage.DomainBinding) domainApplyStep {
 	return step
 }
 
-// applyBindingProxy 下发反代站点（D4：复用 P1 site.apply，server 纯转发）。
-// docker://name[:port] 的 name 即 agent 本机 docker 网络内可解析的服务名。
+// applyBindingProxy delivers the reverse-proxy site (D4: reuses P1 site.apply, the server purely forwards).
+// The name in docker://name[:port] is the service name resolvable within the agent host's docker network.
 func (s *Server) applyBindingProxy(b *storage.DomainBinding) domainApplyStep {
 	step := domainApplyStep{Name: "proxy"}
 	upstream := strings.TrimPrefix(b.Target, "docker://")
@@ -487,8 +487,8 @@ func (s *Server) applyBindingProxy(b *storage.DomainBinding) domainApplyStep {
 	return step
 }
 
-// applyBindingCert 纳入证书监控（D5：inventory Domain 即 probe 域名清单；
-// 存在则校准归属，缺失则建 pending 记录）
+// applyBindingCert enrolls into certificate monitoring (D5: the inventory Domain is the probe domain list;
+// if it exists, calibrate ownership; if missing, create a pending record)
 func (s *Server) applyBindingCert(b *storage.DomainBinding) domainApplyStep {
 	step := domainApplyStep{Name: "cert"}
 	existing, err := s.db.GetDomainByName(b.Domain)
@@ -513,12 +513,12 @@ func (s *Server) applyBindingCert(b *storage.DomainBinding) domainApplyStep {
 	return step
 }
 
-// bindingSiteName 域名 → 站点名（proxySiteNameRe 同规则：点换横杠）
+// bindingSiteName maps a domain to a site name (same rule as proxySiteNameRe: dots become dashes)
 func bindingSiteName(domain string) string {
 	return strings.ReplaceAll(domain, ".", "-")
 }
 
-// findDNSZoneForDomain 最长后缀匹配 zone（blog.example.com → example.com）
+// findDNSZoneForDomain matches the zone by longest suffix (blog.example.com -> example.com)
 func findDNSZoneForDomain(p dns.Provider, ctx context.Context, domain string) (*dns.Zone, error) {
 	zones, err := p.ListZones(ctx)
 	if err != nil {
@@ -540,7 +540,7 @@ func findDNSZoneForDomain(p dns.Provider, ctx context.Context, domain string) (*
 	return best, nil
 }
 
-// findDNSRecordInZone 分页拉全 zone 下 type 记录，找 name 匹配（不区分大小写）
+// findDNSRecordInZone pages through all type records under the zone, looking for a name match (case-insensitive)
 func findDNSRecordInZone(p dns.Provider, ctx context.Context, zoneID, recordType, name string) (*dns.Record, error) {
 	for page := 1; ; page++ {
 		rp, err := p.ListRecords(ctx, zoneID, recordType, page)
@@ -565,13 +565,13 @@ func boolOrTrue(v *bool) bool {
 	return *v
 }
 
-// handleAgentDomainsAPI D7 agent 域名引用：/agents/{id}/domains 清单与
-// /agents/{id}/domains/snippet 配置片段（rest 形如 "{agentID}/domains..."）。
-// agent 零协议变更——清单事实源在 server 库，消费方是人/脚本/配置生成。
+// handleAgentDomainsAPI is the D7 agent domain reference: the /agents/{id}/domains list and
+// the /agents/{id}/domains/snippet config snippet (rest has the form "{agentID}/domains...").
+// Zero agent protocol changes - the list's source of truth is the server DB, and consumers are humans/scripts/config generation.
 func (s *Server) handleAgentDomainsAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	idx := strings.Index(rest, "/domains")
 	agentID, sub := rest[:idx], rest[idx+len("/domains"):]
-	// 清单先行：库故障 500；agent 不存在 → 404（空清单与坏 id 区分）
+	// List first: DB failure -> 500; agent does not exist -> 404 (distinguishes an empty list from a bad id)
 	list, err := s.db.ListDomainBindingsByAgent(agentID)
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to list domain bindings")
@@ -597,8 +597,8 @@ func (s *Server) handleAgentDomainsAPI(w http.ResponseWriter, r *http.Request, r
 	s.writeList(w, list, len(list))
 }
 
-// domainBindingsSnippet 配置片段（text/plain）：env 行 + nginx server_name 行，
-// 只取 enabled 绑定——curl 即得，agent 上的任意服务可 source/复制
+// domainBindingsSnippet is the config snippet (text/plain): env lines + nginx server_name lines,
+// enabled bindings only - one curl away, any service on the agent can source/copy it
 func domainBindingsSnippet(agentID string, list []*storage.DomainBinding) string {
 	var domains []string
 	for _, b := range list {

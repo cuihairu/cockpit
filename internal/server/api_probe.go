@@ -13,19 +13,19 @@ import (
 	"github.com/cuihairu/cockpit/internal/probe"
 )
 
-// 拨测与通知 API（拨测增强，设计见 docs/guide/probe-enhance-design.md）。
+// Probe and notification API (probe enhancement, design: docs/guide/probe-enhance-design.md).
 //
-//	GET  /api/probe/config          探测间隔 + 失败阈值 + 告警阈值（M2 扩容）
-//	PUT  /api/probe/config          全量保存（逐字段校验落库 + 立即生效 + 审计）
-//	GET  /api/probe/history         拨测历史（按目标取最近 N 条，心跳条数据源）
-//	GET  /api/notification/status   通知服务状态（渠道摘要 + 事件开关，不含凭据）
-//	POST /api/notification/test     向全部渠道发送测试通知（审计）
+//	GET  /api/probe/config          probe interval + failure threshold + alert thresholds (M2 expansion)
+//	PUT  /api/probe/config          full save (per-field validation persisted + immediate effect + audited)
+//	GET  /api/probe/history         probe history (latest N entries per target, heartbeat tile data source)
+//	GET  /api/notification/status   notification service status (channel summaries + event toggles, no credentials)
+//	POST /api/notification/test     send a test notification to all channels (audited)
 const (
 	probeAPIPrefix        = "/api/probe/"
 	notificationAPIPrefix = "/api/notification/"
 )
 
-// probeHistoryMaxLimit 单次历史查询上限；probeHistoryTypes 可查询的目标类型
+// probeHistoryMaxLimit per-query history cap; probeHistoryTypes target types that can be queried
 const (
 	probeHistoryDefaultLimit = 50
 	probeHistoryMaxLimit     = 200
@@ -76,8 +76,8 @@ func (s *Server) handleProbeAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// probeConfigResponse 探测与告警阈值配置视图（M2/D14：interval 字段语义不变，
-// 其余字段为 M2 新增）
+// probeConfigResponse probe and alert threshold config view (M2/D14: the interval field keeps its semantics;
+// the remaining fields are new in M2)
 type probeConfigResponse struct {
 	IntervalSeconds   int64 `json:"interval_seconds"`
 	FailThreshold     int   `json:"fail_threshold"`
@@ -93,8 +93,8 @@ type probeConfigResponse struct {
 	MaxPercent        int   `json:"max_percent"`
 }
 
-// alertThresholds 从 Setting 表读告警阈值（缺省回退默认值）；
-// alert.Generator 每轮自行刷新，server 侧直读库即可，不依赖其实例
+// alertThresholds reads alert thresholds from the Setting table (falls back to defaults when absent);
+// alert.Generator refreshes itself every round, so the server side can just read the DB directly without depending on its instance
 func (s *Server) alertThresholds() (disk, mem, warnDays, infoDays int) {
 	disk, mem = alert.DefaultDiskThreshold, alert.DefaultMemoryThreshold
 	warnDays, infoDays = alert.DefaultCertWarnDays, alert.DefaultCertInfoDays
@@ -160,14 +160,14 @@ func (s *Server) handleProbeConfigPut(w http.ResponseWriter, r *http.Request) {
 	case req.CertInfoDays < alert.MinCertInfoDays || req.CertInfoDays > alert.MaxCertInfoDays:
 		s.handleError(w, r, http.StatusBadRequest, "cert_info_days out of range [1, 365]")
 	case req.CertInfoDays < req.CertWarnDays:
-		// info 档小于 warn 档会让 warn 档形成死区
+		// an info tier below the warn tier would turn the warn tier into a dead zone
 		s.handleError(w, r, http.StatusBadRequest, "cert_info_days must be >= cert_warn_days")
 	default:
 		s.saveProbeConfig(w, r, &req)
 	}
 }
 
-// saveProbeConfig 校验通过后的落库与生效（D14：一次审计）
+// saveProbeConfig persistence and activation after validation passes (D14: a single audit entry)
 func (s *Server) saveProbeConfig(w http.ResponseWriter, r *http.Request, req *probeConfigResponse) {
 	interval := time.Duration(req.IntervalSeconds) * time.Second
 	s.probeRunner.SetInterval(interval)
@@ -211,8 +211,8 @@ func (s *Server) auditProbeConfig(r *http.Request, req *probeConfigResponse) {
 		s.getClientIP(r), r.UserAgent())
 }
 
-// handleProbeHistory 拨测历史查询（D11）：resource_type + resource_id 必填，
-// limit 默认 50 上限 200，checked_at 倒序
+// handleProbeHistory probe history query (D11): resource_type + resource_id are required,
+// limit defaults to 50 and caps at 200, ordered by checked_at descending
 func (s *Server) handleProbeHistory(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	resourceType := q.Get("resource_type")
@@ -237,12 +237,12 @@ func (s *Server) handleProbeHistory(w http.ResponseWriter, r *http.Request) {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to load probe history")
 		return
 	}
-	// gorm Find 空表恒返回非 nil 空 slice，无需兜底
+	// gorm Find always returns a non-nil empty slice on empty tables, no fallback needed
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"results": results})
 }
 
-// handleProbeTargets 探针目标快照回查（服务检测 agent B5）：全部 agent 的
-// 目标最新观测（unknown/healthy/faulty + 最近探测时刻/错误）。
+// handleProbeTargets probe target snapshot lookup (service-detection agent B5): the latest
+// observation of every agent's targets (unknown/healthy/faulty + last probe time/error).
 func (s *Server) handleProbeTargets(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.ListProbeTargets()
 	if err != nil {
@@ -252,8 +252,8 @@ func (s *Server) handleProbeTargets(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"targets": rows})
 }
 
-// handleProbeWindows 故障窗口回查（服务检测 agent B5）：agent_id/target
-// 可选过滤，started_at 倒序，limit 默认 50 上限 200。
+// handleProbeWindows fault window lookup (service-detection agent B5): optional agent_id/target
+// filters, ordered by started_at descending, limit defaults to 50 and caps at 200.
 func (s *Server) handleProbeWindows(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	agentID := q.Get("agent_id")
@@ -294,7 +294,7 @@ func (s *Server) handleNotificationAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// notificationStatusResponse 通知服务状态视图（渠道只给摘要，不含凭据）
+// notificationStatusResponse notification service status view (channels expose summaries only, no credentials)
 type notificationStatusResponse struct {
 	Enabled  bool                   `json:"enabled"`
 	Channels []notificationSummary  `json:"channels"`

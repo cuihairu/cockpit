@@ -17,30 +17,30 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 远程文件管理 API（设计见 docs/guide/file-manager-design.md）。
-// 挂在 /api/agents/{id}/files/... 下（serveAPI 的 /agents/ 分支转发到这里）。
+// Remote file management API (see docs/guide/file-manager-design.md for the design).
+// Mounted under /api/agents/{id}/files/... (the /agents/ branch of serveAPI forwards here).
 //
 //	POST /api/agents/{id}/files/list     {dir}
-//	POST /api/agents/{id}/files/read     {path, offset, length}（编辑器专用）
-//	POST /api/agents/{id}/files/write    {path, data, truncate}（审计）
-//	POST /api/agents/{id}/files/mkdir    {path}（审计）
-//	POST /api/agents/{id}/files/delete   {path}（审计）
-//	POST /api/agents/{id}/files/rename   {path, name}（审计）
-//	POST /api/agents/{id}/files/chmod    {path, mode}（审计，M4/D22）
-//	POST /api/agents/{id}/files/chown    {path, uid, gid}（审计，M4/D22）
-//	POST /api/agents/{id}/files/search   {dir, query, caseSensitive}（文本搜索，不审计）
-//	GET  /api/agents/{id}/files/download?path=   分块流式转发
+//	POST /api/agents/{id}/files/read     {path, offset, length} (editor only)
+//	POST /api/agents/{id}/files/write    {path, data, truncate} (audited)
+//	POST /api/agents/{id}/files/mkdir    {path} (audited)
+//	POST /api/agents/{id}/files/delete   {path} (audited)
+//	POST /api/agents/{id}/files/rename   {path, name} (audited)
+//	POST /api/agents/{id}/files/chmod    {path, mode} (audited, M4/D22)
+//	POST /api/agents/{id}/files/chown    {path, uid, gid} (audited, M4/D22)
+//	POST /api/agents/{id}/files/search   {dir, query, caseSensitive} (text search, not audited)
+//	GET  /api/agents/{id}/files/download?path=   chunked streaming forward
 //
-// 只记变更类操作的审计（D9）；文件内容从不入审计与日志。
+// Only change-type operations are audited (D9); file contents never enter audit or logs.
 
-// filesDownloadChunk 下载分块大小（agent 上限 1MB，与备份下载一致）
+// filesDownloadChunk is the download chunk size (agent cap 1MB, same as backup download)
 const filesDownloadChunk = 256 * 1024
 
-// filesDownloadTimeout 下载总超时
+// filesDownloadTimeout is the overall download timeout
 const filesDownloadTimeout = 15 * time.Minute
 
-// handleAgentFilesAPI 分发 /api/agents/{id}/files/{action}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/files/list"）
+// handleAgentFilesAPI dispatches /api/agents/{id}/files/{action}
+// rest is the part after "/agents/" (of the form "{agentID}/files/list")
 func (s *Server) handleAgentFilesAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/files/"
 	idx := strings.Index(rest, suffix)
@@ -77,7 +77,7 @@ func (s *Server) handleAgentFilesAPI(w http.ResponseWriter, r *http.Request, res
 	}
 }
 
-// fileRPRequest 通用转发请求体：path 类 + read/write/search/chmod/chown 专有字段
+// fileRPRequest is the generic forwarding request body: path-type actions + read/write/search/chmod/chown specific fields
 type fileRPRequest struct {
 	Dir           string   `json:"dir"`
 	Path          string   `json:"path"`
@@ -88,18 +88,18 @@ type fileRPRequest struct {
 	Truncate      *bool    `json:"truncate"`
 	Query         string   `json:"query"`
 	CaseSensitive *bool    `json:"caseSensitive"`
-	Mode          *float64 `json:"mode"` // chmod：权限位 0-0o777
-	UID           *float64 `json:"uid"`  // chown：0-uint32
+	Mode          *float64 `json:"mode"` // chmod: permission bits 0-0o777
+	UID           *float64 `json:"uid"`  // chown: 0-uint32
 	GID           *float64 `json:"gid"`
 }
 
-// validFileNumber 数字参数双端同规则校验（D20）：非负整数且 ≤ max
+// validFileNumber validates numeric parameters with the same rules on both ends (D20): non-negative integer and <= max
 func validFileNumber(v *float64, max float64) bool {
 	return v != nil && *v == math.Trunc(*v) && *v >= 0 && *v <= max
 }
 
-// cleanServerPath server 侧路径校验，规则与 agent 的 cleanAbsPath 一致（双端防御）：
-// Clean 后必须为绝对路径且不为根目录
+// cleanServerPath validates paths on the server side, with rules matching the agent's cleanAbsPath (defense on both ends):
+// after Clean it must be an absolute path and not the root directory
 func cleanServerPath(path, what string) (string, bool) {
 	cleaned := filepath.Clean(path)
 	if !filepath.IsAbs(cleaned) || cleaned == string(filepath.Separator) {
@@ -108,7 +108,7 @@ func cleanServerPath(path, what string) (string, bool) {
 	return cleaned, true
 }
 
-// forwardFileRPC 校验路径后转发 RPC 并透传结果
+// forwardFileRPC validates paths, then forwards the RPC and passes the result through
 func (s *Server) forwardFileRPC(w http.ResponseWriter, r *http.Request, agentID, method, action string) {
 	var req fileRPRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -170,7 +170,7 @@ func (s *Server) forwardFileRPC(w http.ResponseWriter, r *http.Request, agentID,
 		params["path"] = path
 		params["name"] = req.Name
 	case "search":
-		// 双端同规则（D12）：dir 路径校验 + query 非空 ≤256；浏览性质不审计
+		// Same rules on both ends (D12): dir path validation + non-empty query <=256; browse in nature, not audited
 		dir, ok := cleanServerPath(req.Dir, "dir")
 		if !ok {
 			s.handleError(w, r, http.StatusBadRequest, "dir must be an absolute path")
@@ -194,8 +194,8 @@ func (s *Server) forwardFileRPC(w http.ResponseWriter, r *http.Request, agentID,
 		}
 		if req.Length != nil && *req.Length > 0 {
 			length = *req.Length
-			// 与 write 侧同口径的 1MB 上限（注释见下）：无预检时超大
-			// length 会让 agent 回包帧突破 /ws 单帧上限（wsReadLimit）
+			// Same 1MB cap as the write side (see the comment below): without a pre-check an oversized
+			// length makes the agent's response frame exceed the /ws single-frame limit (wsReadLimit)
 			if length > 1024*1024 {
 				s.handleError(w, r, http.StatusBadRequest, "length too large (max 1MB)")
 				return
@@ -210,7 +210,7 @@ func (s *Server) forwardFileRPC(w http.ResponseWriter, r *http.Request, agentID,
 			s.handleError(w, r, http.StatusBadRequest, "data must be base64")
 			return
 		}
-		// 与 agent 上限一致的上限预检（默认拒绝超大请求体打穿内存）
+		// Cap pre-check matching the agent's limit (rejects oversized request bodies from blowing through memory by default)
 		if len(raw) > 1024*1024 {
 			s.handleError(w, r, http.StatusBadRequest, "chunk too large (max 1MB)")
 			return
@@ -240,9 +240,9 @@ func (s *Server) forwardFileRPC(w http.ResponseWriter, r *http.Request, agentID,
 
 	switch action {
 	case "write":
-		// 审计只记新写入会话（truncate=true：编辑保存/分块首块/覆盖上传）；
-		// append 续块（分块上传的 truncate=false）不记——否则大文件分块上传
-		// 每块一条 file_write 刷屏（file-manager-design M3/D18）
+		// Audit records only new write sessions (truncate=true: editor save/chunked first chunk/overwrite upload);
+		// append continuation chunks (chunked upload's truncate=false) are not recorded - otherwise a large-file chunked
+		// upload would spam one file_write per chunk (file-manager-design M3/D18)
 		if req.Truncate == nil || *req.Truncate {
 			s.auditFile(r, agentID, audit.ActionFileWrite, req.Path, nil)
 		}
@@ -263,13 +263,13 @@ func (s *Server) forwardFileRPC(w http.ResponseWriter, r *http.Request, agentID,
 	s.writeJSON(w, http.StatusOK, data)
 }
 
-// validFileName rename 目标：纯文件名，不含路径分隔符（两种平台写法都拒）
+// validFileName is the rename target: a pure file name, no path separators (both platform spellings rejected)
 func validFileName(name string) bool {
 	return name != "" && name != "." && name != ".." &&
 		!strings.ContainsAny(name, "/\\") && !strings.ContainsRune(name, 0)
 }
 
-// handleFileDownload 分块拉取文件流式转发（备份下载同款骨架，server 不落盘）
+// handleFileDownload pulls the file in chunks and streams it through (same skeleton as backup download, the server never stores to disk)
 func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, agentID string) {
 	rawPath := r.URL.Query().Get("path")
 	cleaned, ok := cleanServerPath(rawPath, "path")
@@ -322,7 +322,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, agen
 	for {
 		select {
 		case <-ctx.Done():
-			return // 客户端断开或超时
+			return // client disconnected or timed out
 		default:
 		}
 		if _, err := w.Write(chunk); err != nil {
@@ -333,12 +333,12 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, agen
 		}
 		offset += int64(len(chunk))
 		if chunk, _, eof, err = readChunk(offset); err != nil {
-			return // 中途失败：Content-Length 不完整，客户端可感知异常
+			return // mid-stream failure: Content-Length is incomplete, the client can detect the anomaly
 		}
 	}
 }
 
-// auditFile 文件变更审计（路径属操作信息可记；内容从不入审计）
+// auditFile audits file changes (paths are operational info and may be recorded; contents never enter audit)
 func (s *Server) auditFile(r *http.Request, agentID, action, path string, details map[string]interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

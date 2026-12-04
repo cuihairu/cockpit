@@ -12,30 +12,30 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 反向代理管理 API（设计见 docs/guide/proxy-design.md）。
-// 挂在 /api/agents/{id}/proxy/... 下（serveAPI 的 /agents/ 分支转发到这里）。
+// Reverse proxy management API (design: docs/guide/proxy-design.md).
+// Mounted under /api/agents/{id}/proxy/... (the /agents/ branch of serveAPI forwards here).
 //
-//	GET    /api/agents/{id}/proxy/status        概览（nginx 版本/配置目录/reload 方式）
-//	GET    /api/agents/{id}/proxy/sites         列 cockpit 名下站点
-//	GET    /api/agents/{id}/proxy/sites/{name}  查看站点与渲染后的配置全文
-//	PUT    /api/agents/{id}/proxy/sites/{name}  应用站点（审计 proxy_apply）
-//	DELETE /api/agents/{id}/proxy/sites/{name}  删除站点（审计 proxy_delete）
+//	GET    /api/agents/{id}/proxy/status        overview (nginx version/config dir/reload method)
+//	GET    /api/agents/{id}/proxy/sites         list sites owned by cockpit
+//	GET    /api/agents/{id}/proxy/sites/{name}  view the site and the full rendered config
+//	PUT    /api/agents/{id}/proxy/sites/{name}  apply the site (audited as proxy_apply)
+//	DELETE /api/agents/{id}/proxy/sites/{name}  delete the site (audited as proxy_delete)
 //
-// server 纯转发不落库（D10）：站点状态以 agent 侧片段文件为唯一事实源。
-// 参数校验与 agent 同规则（双端防御）；nginx -t 的 stderr 摘要原样透传——
-// 那是用户修正输入的关键信息。
+// The server purely forwards and persists nothing (D10): the agent-side fragment files are the
+// single source of truth for site state. Parameter validation mirrors the agent's rules (defense
+// on both ends); the nginx -t stderr summary passes through verbatim — it is the key information for the user to correct their input.
 
-// 与 agent 侧 ProxySite.validate 完全一致的校验规则（双端同规则）
+// validation rules exactly matching the agent-side ProxySite.validate (same rules on both ends)
 var (
 	proxySiteNameRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	proxySiteDomainRe   = regexp.MustCompile(`^[A-Za-z0-9*.\-]{1,253}$`)
 	proxySiteUpstreamRe = regexp.MustCompile(`^[A-Za-z0-9.:\-]{1,253}$`)
 )
 
-// proxyMaxExtra extra 指令直通上限（与 agent nginxMaxExtra 一致）
+// proxyMaxExtra passthrough cap for extra directives (matches the agent's nginxMaxExtra)
 const proxyMaxExtra = 4 * 1024
 
-// proxySitePayload 应用站点的请求体
+// proxySitePayload request body for applying a site
 type proxySitePayload struct {
 	Name        string   `json:"name"`
 	ServerNames []string `json:"serverNames"`
@@ -47,7 +47,7 @@ type proxySitePayload struct {
 	Extra       string   `json:"extra"`
 }
 
-// validateProxySite 校验站点参数（与 agent validate() 同规则）
+// validateProxySite validates site parameters (same rules as the agent's validate())
 func validateProxySite(s *proxySitePayload) error {
 	if !proxySiteNameRe.MatchString(s.Name) {
 		return fmt.Errorf("invalid site name %q", s.Name)
@@ -78,9 +78,9 @@ func validateProxySite(s *proxySitePayload) error {
 	return nil
 }
 
-// proxyRPCPrefix 按 agent capability 选 RPC 方法前缀（M2 D16）：同一套
-// REST 端点对后端透明。一机双后端时 nginx 优先（存量语义不变，traefik
-// 是升级路径）；都无（旧 agent 异常形态）回退 nginx 保持兼容。
+// proxyRPCPrefix picks the RPC method prefix from the agent capability (M2 D16): the same
+// REST endpoint set stays transparent to the backend. With both backends on one machine, nginx
+// wins (legacy semantics unchanged, traefik is the upgrade path); with neither it falls back to nginx for compatibility.
 func (s *Server) proxyRPCPrefix(agentID string) string {
 	if a, ok := s.registry.Get(agentID); ok {
 		for _, c := range a.Capabilities {
@@ -95,8 +95,8 @@ func (s *Server) proxyRPCPrefix(agentID string) string {
 	return "nginx."
 }
 
-// handleAgentProxyAPI 分发 /api/agents/{id}/proxy/{rest}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/proxy/sites"）
+// handleAgentProxyAPI dispatches /api/agents/{id}/proxy/{rest}
+// rest is the part after "/agents/" (shaped like "{agentID}/proxy/sites")
 func (s *Server) handleAgentProxyAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/proxy/"
 	idx := strings.Index(rest, suffix)
@@ -128,7 +128,7 @@ func (s *Server) handleAgentProxyAPI(w http.ResponseWriter, r *http.Request, res
 	}
 }
 
-// handleProxySite 处理 sites/{name} 三个端点
+// handleProxySite handles the three sites/{name} endpoints
 func (s *Server) handleProxySite(w http.ResponseWriter, r *http.Request, agentID, name string) {
 	if !proxySiteNameRe.MatchString(name) {
 		s.handleError(w, r, http.StatusBadRequest, "invalid site name")
@@ -144,7 +144,7 @@ func (s *Server) handleProxySite(w http.ResponseWriter, r *http.Request, agentID
 			s.handleError(w, r, http.StatusBadRequest, "Invalid request body")
 			return
 		}
-		// URL 与 body 的 name 必须一致（防两处说法不一）
+		// the name in the URL and body must match (guards against the two disagreeing)
 		if payload.Name != name {
 			s.handleError(w, r, http.StatusBadRequest, "site name in URL and body must match")
 			return
@@ -169,8 +169,8 @@ func (s *Server) handleProxySite(w http.ResponseWriter, r *http.Request, agentID
 	}
 }
 
-// forwardProxyRPC 转发 RPC 并透传结果；method 前缀由 agent capability 决定
-// （nginx.* / traefik.*），server 不感知后端差异（M2 D16）
+// forwardProxyRPC forwards the RPC and passes the result through; the method prefix is decided by
+// the agent capability (nginx.* / traefik.*), and the server is blind to backend differences (M2 D16)
 func (s *Server) forwardProxyRPC(w http.ResponseWriter, r *http.Request, agentID, method string,
 	params map[string]interface{}, siteName string, details map[string]interface{}) {
 
@@ -185,7 +185,7 @@ func (s *Server) forwardProxyRPC(w http.ResponseWriter, r *http.Request, agentID
 		return
 	}
 	if rpcResp.Status == "error" {
-		// agent 的错误信息（如 nginx -t stderr 摘要）是用户修正输入的关键，原样透传
+		// the agent's error message (e.g. an nginx -t stderr summary) is key to the user correcting their input; pass it through verbatim
 		msg := rpcResp.Error
 		if msg == "" {
 			msg = "agent rejected the operation"
@@ -198,7 +198,7 @@ func (s *Server) forwardProxyRPC(w http.ResponseWriter, r *http.Request, agentID
 		data = map[string]interface{}{}
 	}
 
-	// 变更类操作审计：记 name/域名/上游（证书只有路径引用，无内容）
+	// audit of mutation operations: records name/domains/upstream (certificates only as path references, never contents)
 	if details != nil {
 		username := "unknown"
 		if userInfo, ok := auth.GetUserFromContext(r); ok {

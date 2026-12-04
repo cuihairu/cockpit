@@ -10,7 +10,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleAgentsList 获取 Agent 列表
+// handleAgentsList gets the Agent list
 func (s *Server) handleAgentsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
@@ -23,7 +23,7 @@ func (s *Server) handleAgentsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 批量附标签与系统快照（系统/架构列），避免 N+1 查询
+	// Attach tags and system snapshots in batch (system/arch columns), avoiding N+1 queries
 	agentIDs := make([]string, 0, len(agents))
 	for _, a := range agents {
 		agentIDs = append(agentIDs, a.ID)
@@ -59,7 +59,7 @@ func (s *Server) handleAgentsList(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, result)
 }
 
-// handleAgentGet 获取单个 Agent 详情
+// handleAgentGet gets a single Agent's details
 func (s *Server) handleAgentGet(w http.ResponseWriter, r *http.Request, id string) {
 	switch r.Method {
 	case http.MethodGet:
@@ -71,7 +71,7 @@ func (s *Server) handleAgentGet(w http.ResponseWriter, r *http.Request, id strin
 		s.writeJSON(w, http.StatusOK, storageAgentToResponse(agent))
 
 	case http.MethodDelete:
-		// 先从内存 registry 断开活跃连接
+		// First disconnect the active connection from the in-memory registry
 		if a, ok := s.registry.Get(id); ok {
 			a.Close()
 			s.registry.Unregister(id)
@@ -87,19 +87,19 @@ func (s *Server) handleAgentGet(w http.ResponseWriter, r *http.Request, id strin
 	}
 }
 
-// handleAgentsCleanup 清理离线 Agent（RBAC：inventory:write）
-// POST /api/agents/cleanup — body 可带 thresholdMinutes（分钟数，按 last_seen
-// 截断，覆盖 status 残留 online 的死行）；缺省/空体/0 = 清理所有 offline
-// （默认全清）。阈值由前端自由填（N 分钟/小时/天），服务端只认分钟数。
-// 先将 DB 中 "online" 但不在内存 registry 的 agent 标记为 offline，再统一清理。
+// handleAgentsCleanup cleans up offline Agents (RBAC: inventory:write)
+// POST /api/agents/cleanup — the body may carry thresholdMinutes (a minute count; rows are filtered by last_seen
+// cutoff, covering dead rows whose status still shows online); default/empty body/0 = clean up all offline
+// (clean all by default). The threshold is freely filled by the frontend (N minutes/hours/days); the server only honors minutes.
+// First mark agents in the DB that are "online" but not in the in-memory registry as offline, then clean up uniformly.
 func (s *Server) handleAgentsCleanup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 
-	// 可选 body：{"thresholdMinutes": N}；空体/缺字段 = 0（全部 offline）。
-	// 负数无意义，直接 400 防误清。
+	// Optional body: {"thresholdMinutes": N}; empty body/missing field = 0 (all offline).
+	// Negative numbers are meaningless; return 400 directly to prevent accidental cleanup.
 	var body struct {
 		ThresholdMinutes int `json:"thresholdMinutes"`
 	}
@@ -112,7 +112,7 @@ func (s *Server) handleAgentsCleanup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. 将 DB 中标记 online 但实际已断开的 agent 标记为 offline
+	// 1. Mark agents in the DB marked online but actually disconnected as offline
 	dbAgents, err := s.db.ListAgents()
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to list agents")
@@ -126,7 +126,7 @@ func (s *Server) handleAgentsCleanup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 2. 按阈值清理（0 = 全部 offline）
+	// 2. Clean up by threshold (0 = all offline)
 	removed, err := s.db.CleanupOfflineAgents(time.Duration(body.ThresholdMinutes) * time.Minute)
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to cleanup agents")
@@ -140,7 +140,7 @@ func (s *Server) handleAgentsCleanup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAgentSecret 管理 Agent 密钥（RBAC：inventory:write）
+// handleAgentSecret manages Agent secrets (RBAC: inventory:write)
 func (s *Server) handleAgentSecret(w http.ResponseWriter, r *http.Request, id string) {
 	agent, err := s.db.GetAgent(id)
 	if err != nil {
@@ -150,7 +150,7 @@ func (s *Server) handleAgentSecret(w http.ResponseWriter, r *http.Request, id st
 
 	switch r.Method {
 	case http.MethodPost:
-		// 重新生成密钥
+		// Regenerate the secret
 		newSecret, err := s.db.RegenerateAgentSecret(id)
 		if err != nil {
 			s.handleError(w, r, http.StatusInternalServerError, "Failed to regenerate secret")
@@ -162,7 +162,7 @@ func (s *Server) handleAgentSecret(w http.ResponseWriter, r *http.Request, id st
 			"message": "Agent secret regenerated. Save this secret, it won't be shown again.",
 		})
 	case http.MethodGet:
-		// 检查密钥状态
+		// Check secret status
 		hasSecret := agent.SecretHash != ""
 		s.writeJSON(w, http.StatusOK, map[string]interface{}{
 			"agentId":    id,
@@ -170,7 +170,7 @@ func (s *Server) handleAgentSecret(w http.ResponseWriter, r *http.Request, id st
 			"configured": hasSecret,
 		})
 	case http.MethodDelete:
-		// 删除密钥（将允许无认证连接，不推荐）
+		// Delete the secret (will allow unauthenticated connections; not recommended)
 		if err := s.db.UpdateAgentSecret(id, ""); err != nil {
 			s.handleError(w, r, http.StatusInternalServerError, "Failed to remove secret")
 			return
@@ -183,11 +183,11 @@ func (s *Server) handleAgentSecret(w http.ResponseWriter, r *http.Request, id st
 	}
 }
 
-// storageAgentToResponse 将存储 Agent 转换为 API 响应格式
+// storageAgentToResponse converts a storage Agent to the API response format
 func storageAgentToResponse(agent *storage.Agent) map[string]interface{} {
-	// capabilities 保持对象数组（type/version/endpoint/metadata）——web/mobile 的
-	// Capability.fromJson 与 workbench getRemoteServices 都读 cap.type/cap.metadata，
-	// 此前扁平化成 []string 导致全部前端能力判断失效（真机验收发现，2026-09-30）。
+	// capabilities stays as an array of objects (type/version/endpoint/metadata) -- web/mobile's
+	// Capability.fromJson and workbench getRemoteServices both read cap.type/cap.metadata;
+	// previously flattening it to []string broke all frontend capability checks (found during real-device acceptance, 2026-09-30).
 	capabilities := agent.Capabilities
 	if capabilities == nil {
 		capabilities = []storage.Capability{}

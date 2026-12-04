@@ -12,35 +12,35 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Overlay 组网观测与管理 API（设计见 docs/guide/overlay-design.md）。
-// 挂在 /api/agents/{id}/overlay/... 下（serveAPI 的 /agents/ 分支转发到这里）。
+// Overlay networking observation and management API (design: docs/guide/overlay-design.md).
+// Mounted under /api/agents/{id}/overlay/... (the /agents/ branch of serveAPI forwards here).
 //
-//	GET  /api/agents/{id}/overlay/status               组网工具快照（M1，浏览不审计）
-//	GET  /api/agents/{id}/overlay/daemon               daemon/服务状态（M3，浏览不审计）
-//	POST /api/agents/{id}/overlay/networks/{netId}/join  加入网络（overlay:admin，审计 overlay_join）
-//	POST /api/agents/{id}/overlay/networks/{netId}/leave 离开网络（overlay:admin，审计 overlay_leave）
-//	POST /api/agents/{id}/overlay/service               服务启停/自启（overlay:admin，审计 service_toggle）
+//	GET  /api/agents/{id}/overlay/status               networking tool snapshot (M1, browsing, not audited)
+//	GET  /api/agents/{id}/overlay/daemon               daemon/service state (M3, browsing, not audited)
+//	POST /api/agents/{id}/overlay/networks/{netId}/join  join a network (overlay:admin, audited as overlay_join)
+//	POST /api/agents/{id}/overlay/networks/{netId}/leave leave a network (overlay:admin, audited as overlay_leave)
+//	POST /api/agents/{id}/overlay/service               service start/stop/autostart (overlay:admin, audited as service_toggle)
 //
-// server 纯转发不落库（D9）：CLI 即事实源。join/leave/service 为写操作：
-// netId 与参数双端校验（D23/D29，agent 端同规则再挡一道）；成功后响应
-// 携带 agent 端刷新的 status 快照与 identity（D26），server 就地更新
-// registry 内该 agent 的 metadata.identity——身份经响应载荷上报，不动
-// WebSocket 协议面。agent 侧错误原样透传，输出已由 provider 白名单构造。
+// The server purely forwards and persists nothing (D9): the CLI is the source of truth. join/leave/service are writes:
+// netId and parameters are validated on both ends (D23/D29; the agent side applies the same rules as a second gate);
+// on success the response carries the agent-side refreshed status snapshot and identity (D26), and the server updates
+// that agent's metadata.identity in the registry in place — the identity is reported via the response payload,
+// leaving the WebSocket protocol surface untouched. Agent-side errors pass through verbatim; output is provider-whitelist-built.
 
-// M3 写操作参数白名单（与 agent rpc/overlay_write.go 同规则）
+// M3 write-operation parameter whitelist (same rules as agent rpc/overlay_write.go)
 var (
-	// overlayTailnetNameRe Tailscale tailnet 名：`-` 或完整 tailnet DNS
-	// 后缀（≥2 级标签；整体锚定，见 agent 端同规则的防退化注释）（D24/D29）
+	// overlayTailnetNameRe Tailscale tailnet name: `-` or a full tailnet DNS
+	// suffix (>=2 label levels; fully anchored, see the anti-regression note with the same rule on the agent side) (D24/D29)
 	overlayTailnetNameRe = regexp.MustCompile(`^(-|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+)$`)
-	// overlayServiceActionRe 服务动词白名单（D27）
+	// overlayServiceActionRe service verb whitelist (D27)
 	overlayServiceActionRe = regexp.MustCompile(`^(start|stop|enable|disable)$`)
 )
 
-// overlayJoinableTools join/leave 支持的工具（wireguard/frp 无加入语义，D25）
+// overlayJoinableTools tools that support join/leave (wireguard/frp have no join semantics, D25)
 var overlayJoinableTools = map[string]bool{"zerotier": true, "tailscale": true}
 
-// handleAgentOverlayAPI 分发 /api/agents/{id}/overlay/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/overlay/status"）
+// handleAgentOverlayAPI dispatches /api/agents/{id}/overlay/{sub}
+// rest is the part after "/agents/" (shaped like "{agentID}/overlay/status")
 func (s *Server) handleAgentOverlayAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/overlay/"
 	idx := strings.Index(rest, suffix)
@@ -81,8 +81,8 @@ func (s *Server) handleAgentOverlayAPI(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
-// overlayForward RPC 转发共同路径：CallAgent → 解码 → 状态检查 → data。
-// 失败已写应答，返回 ok=false。
+// overlayForward common path for RPC forwarding: CallAgent -> decode -> status check -> data.
+// On failure the response has already been written; returns ok=false.
 func (s *Server) overlayForward(w http.ResponseWriter, r *http.Request, agentID, method string, params map[string]interface{}) (map[string]interface{}, bool) {
 	resp, err := s.CallAgent(agentID, method, params)
 	if err != nil {
@@ -109,8 +109,8 @@ func (s *Server) overlayForward(w http.ResponseWriter, r *http.Request, agentID,
 	return data, true
 }
 
-// handleOverlayNetworkChange /networks/{netId}/join|leave（D29）。
-// netId 按 body 里 tool 的形态校验（路径里两段联合定工具与动作）。
+// handleOverlayNetworkChange /networks/{netId}/join|leave (D29).
+// netId is validated against the shape of the tool in the body (the two path segments jointly determine tool and action).
 func (s *Server) handleOverlayNetworkChange(w http.ResponseWriter, r *http.Request, agentID, sub string) {
 	parts := strings.Split(strings.Trim(sub, "/"), "/")
 	if len(parts) != 2 || parts[0] == "" || (parts[1] != "join" && parts[1] != "leave") {
@@ -150,8 +150,8 @@ func (s *Server) handleOverlayNetworkChange(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	// 身份上报（D26）：agent 响应载荷带刷新后的 identity → 就地更新
-	// registry，CMDB 对照即时生效；载荷缺席 identity 时不动旧数据
+	// identity reporting (D26): the agent response payload carries the refreshed identity -> update the
+	// registry in place so the CMDB cross-check takes effect immediately; if the payload omits identity, leave the old data alone
 	if id, ok := data["identity"].(map[string]interface{}); ok && len(id) > 0 {
 		if agent, ok := s.registry.Get(agentID); ok {
 			agent.UpdateOverlayIdentity(id)
@@ -166,7 +166,7 @@ func (s *Server) handleOverlayNetworkChange(w http.ResponseWriter, r *http.Reque
 	s.writeJSON(w, http.StatusOK, data)
 }
 
-// handleOverlayService POST /overlay/service（D27/D29）：服务启停/自启。
+// handleOverlayService POST /overlay/service (D27/D29): service start/stop/autostart.
 func (s *Server) handleOverlayService(w http.ResponseWriter, r *http.Request, agentID string) {
 	var body struct {
 		Tool   string `json:"tool"`
@@ -191,8 +191,8 @@ func (s *Server) handleOverlayService(w http.ResponseWriter, r *http.Request, ag
 	if !ok {
 		return
 	}
-	// 审计 resourceID 用 agent 回带的 unit 名（白名单映射的单一事实源在
-	// agent 端）；异常缺席时退化工具名
+	// the audit resourceID uses the unit name returned by the agent (the single source of truth of the
+	// whitelist mapping lives on the agent side); if oddly absent, fall back to the tool name
 	unit, _ := data["unit"].(string)
 	if unit == "" {
 		unit = body.Tool
@@ -202,7 +202,7 @@ func (s *Server) handleOverlayService(w http.ResponseWriter, r *http.Request, ag
 	s.writeJSON(w, http.StatusOK, data)
 }
 
-// auditOverlay M3 本机侧变更审计（D29；风格对齐 auditOverlayCloud）。
+// auditOverlay M3 local-side mutation audit (D29; style aligned with auditOverlayCloud).
 func (s *Server) auditOverlay(r *http.Request, action, resourceID string, details interface{}) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

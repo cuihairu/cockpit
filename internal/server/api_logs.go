@@ -10,21 +10,21 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 远程日志查询 API（设计见 docs/guide/logs-design.md）。
-// 挂在 /api/agents/{id}/logs/... 下（serveAPI 的 /agents/ 分支转发到这里）。
+// Remote log query API (design see docs/guide/logs-design.md).
+// Mounted under /api/agents/{id}/logs/... (serveAPI's /agents/ branch forwards here).
 //
-//	GET  /api/agents/{id}/logs/status   两类日志源可用性
-//	GET  /api/agents/{id}/logs/sources  运行中 systemd 服务 / docker 容器
-//	POST /api/agents/{id}/logs/query    查询日志（tail/since/grep）
-//	POST /api/agents/{id}/logs/follow   实时尾随（NDJSON 流，见 api_logs_follow.go）
+//	GET  /api/agents/{id}/logs/status   availability of the two kinds of log source
+//	GET  /api/agents/{id}/logs/sources  running systemd services / docker containers
+//	POST /api/agents/{id}/logs/query    query logs (tail/since/grep)
+//	POST /api/agents/{id}/logs/follow   live tailing (NDJSON stream, see api_logs_follow.go)
 //
-// server 纯转发不落库；查询类操作不记审计（D9，与文件浏览同纪律）；
-// 参数校验与 agent 同规则（双端防御）；agent 侧错误原样透传。
+// The server only forwards and does not persist; query-type operations are not audited (D9, same discipline as file browsing);
+// parameter validation follows the same rules as the agent (defense on both ends); agent-side errors are passed through verbatim.
 
-// logsSourcePattern 日志源白名单（与 agent logsSourceRe 同款）
+// logsSourcePattern log source allowlist (same as the agent's logsSourceRe)
 var logsSourcePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{0,127}$`)
 
-// logsQueryPayload 查询请求体（与 agent LogsQuery 同规则）
+// logsQueryPayload query request body (same rules as the agent's LogsQuery)
 type logsQueryPayload struct {
 	Type         string `json:"type"`
 	Source       string `json:"source"`
@@ -39,7 +39,7 @@ const (
 	logsMaxGrep         = 256
 )
 
-// validateLogsQuery 与 agent LogsQuery.validate 同规则
+// validateLogsQuery same rules as the agent's LogsQuery.validate
 func validateLogsQuery(q *logsQueryPayload) error {
 	if q.Type != "systemd" && q.Type != "docker" {
 		return fmt.Errorf("type must be systemd or docker, got %q", q.Type)
@@ -65,8 +65,8 @@ func validateLogsQuery(q *logsQueryPayload) error {
 	return nil
 }
 
-// handleAgentLogsAPI 分发 /api/agents/{id}/logs/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/logs/query"）
+// handleAgentLogsAPI dispatches /api/agents/{id}/logs/{sub}
+// rest is the part after "/agents/" (shaped like "{agentID}/logs/query")
 func (s *Server) handleAgentLogsAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/logs/"
 	idx := strings.Index(rest, suffix)
@@ -117,7 +117,7 @@ func (s *Server) handleAgentLogsAPI(w http.ResponseWriter, r *http.Request, rest
 	}
 }
 
-// forwardLogsRPC 转发 RPC 并透传结果
+// forwardLogsRPC forwards the RPC and passes the result through
 func (s *Server) forwardLogsRPC(w http.ResponseWriter, r *http.Request, agentID, method string,
 	params map[string]interface{}) {
 
@@ -132,7 +132,7 @@ func (s *Server) forwardLogsRPC(w http.ResponseWriter, r *http.Request, agentID,
 		return
 	}
 	if rpcResp.Status == "error" {
-		// agent 错误原样透传（如 journalctl 权限问题详情）
+		// agent errors are passed through verbatim (e.g. journalctl permission problem details)
 		msg := rpcResp.Error
 		if msg == "" {
 			msg = "agent rejected the operation"

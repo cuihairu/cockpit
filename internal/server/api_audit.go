@@ -10,22 +10,22 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// dbGetAuditLogStats 注入点：统计查询的失败分支仅供测试覆盖（存储层
-// 实现吞掉单条 Count 错误，实际不可达）。
+// dbGetAuditLogStats injection point: the statistics query's failure branch exists only for test coverage (the storage layer
+// implementation swallows individual Count errors, so it is actually unreachable).
 var dbGetAuditLogStats = (*storage.DB).GetAuditLogStats
 
-// handleAuditLogs 获取审计日志列表
+// handleAuditLogs gets the audit log list
 func (s *Server) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
-	// 只允许 GET 请求
+	// Only GET requests are allowed
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	// 解析查询参数
+	// Parse query parameters
 	query := r.URL.Query()
 
-	// 分页参数
+	// Pagination parameters
 	page, _ := strconv.Atoi(query.Get("page"))
 	if page < 1 {
 		page = 1
@@ -36,17 +36,17 @@ func (s *Server) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	offset := (page - 1) * pageSize
 
-	// 过滤参数
+	// Filter parameters
 	filters := parseAuditFilters(r)
 
-	// 查询数据
+	// Query data
 	logs, total, err := s.db.GetAuditLogs(offset, pageSize, filters)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	// 返回结果
+	// Return result
 	response := map[string]interface{}{
 		"data": logs,
 		"pagination": map[string]interface{}{
@@ -61,14 +61,14 @@ func (s *Server) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-// handleAuditLogStats 获取审计日志统计
+// handleAuditLogStats gets audit log statistics
 func (s *Server) handleAuditLogStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	// 获取统计数据
+	// Get statistics
 	stats, err := dbGetAuditLogStats(s.db)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -98,8 +98,8 @@ func (s *Server) handleAuditLogsExport(w http.ResponseWriter, r *http.Request) {
 	writer := csv.NewWriter(w)
 	defer writer.Flush()
 
-	// 表头约 70 字节，远小于 writer 内置 4KB 缓冲，Write 恒无错
-	// （错误只会在缓冲满后的 Flush 暴露）
+	// The header is about 70 bytes, far smaller than the writer's built-in 4KB buffer, so Write never errors
+	// (errors only surface at Flush after the buffer is full)
 	_ = writer.Write([]string{
 		"id",
 		"created_at",
@@ -160,17 +160,17 @@ func parseAuditFilters(r *http.Request) map[string]interface{} {
 	return filters
 }
 
-// registerAuditAPI 注册审计日志 API
+// registerAuditAPI registers the audit log API
 func (s *Server) registerAuditAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/audit/logs", func(w http.ResponseWriter, r *http.Request) {
-		// 需要认证
+		// Requires authentication
 		s.authService().Middleware(s.handleAuditLogs)(w, r)
 	})
 	mux.HandleFunc("/api/admin/audit/export", func(w http.ResponseWriter, r *http.Request) {
 		s.authService().Middleware(s.handleAuditLogsExport)(w, r)
 	})
 	mux.HandleFunc("/api/admin/audit/stats", func(w http.ResponseWriter, r *http.Request) {
-		// 需要认证
+		// Requires authentication
 		s.authService().Middleware(s.handleAuditLogStats)(w, r)
 	})
 }

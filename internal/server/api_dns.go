@@ -13,31 +13,31 @@ import (
 	"github.com/cuihairu/cockpit/internal/dns"
 )
 
-// DNS 管理 API（见 docs/guide/dns-design.md）。server 直连 Cloudflare
-// API v4，Agent 不参与；zone 与 record 都是 Cloudflare 侧事实源，不落库。
+// DNS management API (see docs/guide/dns-design.md). The server talks to Cloudflare
+// API v4 directly; the Agent is not involved; zones and records are both sourced from the Cloudflare side and not persisted.
 //
-//	GET    /api/dns/status                       配置探测（只返回布尔，不含 token）
-//	GET    /api/dns/zones                        zone 列表（in_cmdb 标注 + 反向对账 orphans）
-//	GET    /api/dns/zones/{zid}/records?type=&page=   记录分页
-//	POST   /api/dns/zones/{zid}/records          创建记录（审计 dns_create + 台账联动）
-//	PUT    /api/dns/zones/{zid}/records/{rid}    更新记录（审计 dns_update + 台账联动）
-//	DELETE /api/dns/zones/{zid}/records/{rid}    删除记录（审计 dns_delete + 台账联动）
-//	GET    /api/dns/zones/{zid}/records/export   批量导出（M4，审计 dns_export）
-//	POST   /api/dns/zones/{zid}/records/import   批量导入（M4，审计 dns_import + 台账联动）
-//	POST   /api/dns/zones/{zid}/cmdb             zone 登记 Domain 台账（审计 dns_cmdb_register）
-//	DELETE /api/dns/zones/{zid}/cmdb             台账移除（仅 DNS 来源行；审计 dns_cmdb_unregister）
+//	GET    /api/dns/status                       config probe (returns a boolean only, no token)
+//	GET    /api/dns/zones                        zone list (in_cmdb annotation + reverse reconciliation orphans)
+//	GET    /api/dns/zones/{zid}/records?type=&page=   paginated records
+//	POST   /api/dns/zones/{zid}/records          create a record (audited as dns_create + registry linkage)
+//	PUT    /api/dns/zones/{zid}/records/{rid}    update a record (audited as dns_update + registry linkage)
+//	DELETE /api/dns/zones/{zid}/records/{rid}    delete a record (audited as dns_delete + registry linkage)
+//	GET    /api/dns/zones/{zid}/records/export   bulk export (M4, audited as dns_export)
+//	POST   /api/dns/zones/{zid}/records/import   bulk import (M4, audited as dns_import + registry linkage)
+//	POST   /api/dns/zones/{zid}/cmdb             register a zone into the Domain registry (audited as dns_cmdb_register)
+//	DELETE /api/dns/zones/{zid}/cmdb             registry removal (DNS-sourced rows only; audited as dns_cmdb_unregister)
 
-// dnsZoneOut zone 列表响应行（in_cmdb = 该域名是否在 Domain 表，只读联动）
+// dnsZoneOut is a zone list response row (in_cmdb = whether the domain is in the Domain table, read-only linkage)
 type dnsZoneOut struct {
 	dns.Zone
 	InCMDB bool `json:"in_cmdb"`
 }
 
-// handleDNS 分发 /api/dns 及子路径
+// handleDNS dispatches /api/dns and its subpaths
 func (s *Server) handleDNS(w http.ResponseWriter, r *http.Request) {
-	// 经 serveAPI 进入时 r.URL.Path 带 /api 前缀，须先剥再比对（否则全部
-	// 落 404 兜底，Web DNS 页不可用；与 handleRecordings 同类缺陷，
-	// 真机验收发现 2026-09-30）
+	// When entering via serveAPI, r.URL.Path carries the /api prefix; it must be stripped before matching (otherwise everything
+	// falls into the 404 fallback and the Web DNS page is unusable; same class of defect as handleRecordings,
+	// found during on-machine acceptance on 2026-09-30)
 	sub := strings.Trim(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api"), "/dns"), "/")
 	switch {
 	case sub == "status":
@@ -58,7 +58,7 @@ func (s *Server) handleDNS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// dnsProviderName 当前 dns.provider 名（空 = cloudflare 向后兼容，D11）
+// dnsProviderName returns the current dns.provider name (empty = cloudflare for backward compatibility, D11)
 func (s *Server) dnsProviderName() string {
 	if s.cfg == nil || s.cfg.DNS == nil || s.cfg.DNS.Provider == "" {
 		return "cloudflare"
@@ -66,8 +66,8 @@ func (s *Server) dnsProviderName() string {
 	return s.cfg.DNS.Provider
 }
 
-// requireDNS 未配置凭据时统一 503 + 引导（D2/D7/D16：按 provider 各报各的
-// 键，文案不含凭据值）
+// requireDNS returns a uniform 503 + guidance when credentials are not configured (D2/D7/D16: each provider reports its own
+// keys; the message contains no credential values)
 func (s *Server) requireDNS(w http.ResponseWriter, r *http.Request) dns.Provider {
 	if s.dns == nil {
 		var msg string
@@ -87,7 +87,7 @@ func (s *Server) requireDNS(w http.ResponseWriter, r *http.Request) dns.Provider
 	return s.dns
 }
 
-// handleDNSZones GET /api/dns/zones——拉 zone 列表并对照 Domain 表标注
+// handleDNSZones handles GET /api/dns/zones - pulls the zone list and annotates it against the Domain table
 func (s *Server) handleDNSZones(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -112,18 +112,18 @@ func (s *Server) handleDNSZones(w http.ResponseWriter, r *http.Request) {
 	for _, z := range zones {
 		out = append(out, dnsZoneOut{Zone: z, InCMDB: cmdb[strings.ToLower(z.Name)]})
 	}
-	// {data} 包装对齐 web getDNSZones 的 resp.data 解构（P0 响应结构一致性）；
-	// M3 反向对账：orphans = 台账中 DNS 来源但已不在 zone 列表的行（D20）
+	// The {data} wrapper aligns with the web getDNSZones resp.data destructuring (P0 response-structure consistency);
+	// M3 reverse reconciliation: orphans = DNS-sourced rows in the registry no longer in the zone list (D20)
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{
 		"data":    out,
 		"orphans": s.listDNSOrphans(zones),
 	})
 }
 
-// handleDNSZoneRecords /api/dns/zones/{zid}/records[/{rid}] 与
-// /api/dns/zones/{zid}/cmdb（M3 写联动，api_dns_cmdb.go）
+// handleDNSZoneRecords handles /api/dns/zones/{zid}/records[/{rid}] and
+// /api/dns/zones/{zid}/cmdb (M3 write linkage, api_dns_cmdb.go)
 func (s *Server) handleDNSZoneRecords(w http.ResponseWriter, r *http.Request, sub string) {
-	// sub 形态：{zid}/records[/{rid}] 或 {zid}/cmdb
+	// sub has the form: {zid}/records[/{rid}] or {zid}/cmdb
 	parts := strings.Split(strings.Trim(sub, "/"), "/")
 	if len(parts) < 2 || parts[0] == "" {
 		s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
@@ -157,8 +157,8 @@ func (s *Server) handleDNSZoneRecords(w http.ResponseWriter, r *http.Request, su
 		s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
 		return
 	}
-	// M4 批量导入/导出：export/import 是 records 下的保留字（三家 provider
-	// 的记录 ID 均为十六进制/数字串，无撞名面；方法不符 405，D21）
+	// M4 bulk import/export: export/import are reserved words under records (all three providers'
+	// record IDs are hex/numeric strings, so no collision surface; mismatched methods get 405, D21)
 	switch parts[2] {
 	case "export":
 		if r.Method != http.MethodGet {
@@ -200,7 +200,7 @@ func (s *Server) handleDNSRecordsList(w http.ResponseWriter, r *http.Request, zo
 		s.handleDNSUpstreamError(w, r, err)
 		return
 	}
-	// {data} 包装对齐 web getDNSRecords 的 resp.data 解构（P0 响应结构一致性）
+	// The {data} wrapper aligns with the web getDNSRecords resp.data destructuring (P0 response-structure consistency)
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"data": result})
 }
 
@@ -220,7 +220,7 @@ func (s *Server) handleDNSRecordCreate(w http.ResponseWriter, r *http.Request, z
 		s.handleDNSUpstreamError(w, r, err)
 		return
 	}
-	// M3 写联动：解析记录创建成功后跟随登记台账（失败只记日志不回滚，D20）
+	// M3 write linkage: after a DNS record is created successfully, register it in the registry as a follower (failures only log, no rollback, D20)
 	s.linkDNSRecordDomain("create", zoneID, rec)
 	s.auditDNS(r, "dns_create", zoneID, input.Name, input)
 	s.writeJSON(w, http.StatusOK, rec)
@@ -242,7 +242,7 @@ func (s *Server) handleDNSRecordUpdate(w http.ResponseWriter, r *http.Request, z
 		s.handleDNSUpstreamError(w, r, err)
 		return
 	}
-	// M3 写联动：更新后台账行跟随最新 name/type（确定性 ID 原地 upsert，D19）
+	// M3 write linkage: after an update, the registry row follows the latest name/type (in-place upsert via deterministic ID, D19)
 	s.linkDNSRecordDomain("update", zoneID, rec)
 	s.auditDNS(r, "dns_update", zoneID, input.Name, input)
 	s.writeJSON(w, http.StatusOK, rec)
@@ -258,17 +258,17 @@ func (s *Server) handleDNSRecordDelete(w http.ResponseWriter, r *http.Request, z
 		s.handleDNSUpstreamError(w, r, err)
 		return
 	}
-	// M3 写联动：记录删除后台账行随之移除（幂等；按类型过滤在联动函数内）
+	// M3 write linkage: after a record is deleted, the registry row is removed too (idempotent; type filtering is inside the linkage function)
 	s.unlinkDNSRecordDomain(zoneID, recordID)
 	s.auditDNS(r, "dns_delete", zoneID, recordID, nil)
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"deleted": true})
 }
 
-// dnsImportMaxRecords 单次导入上限（防误传超大文件拖垮上游与配额，D24）
+// dnsImportMaxRecords is the per-import limit (guards against a mistakenly huge file overwhelming the upstream and quota, D24)
 const dnsImportMaxRecords = 500
 
-// fetchAllDNSRecords 翻全量记录（M4：export 聚合与 import 现状比对共用；
-// TotalPage 已由 client 归一，空 zone 的 TotalPage 0/1 都在首页后终止）
+// fetchAllDNSRecords pages through all records (M4: shared by export aggregation and import state comparison;
+// TotalPage is already normalized by the client; an empty zone's TotalPage 0/1 both terminate after the first page)
 func fetchAllDNSRecords(ctx context.Context, provider dns.Provider, zoneID string) ([]dns.Record, error) {
 	var all []dns.Record
 	for page := 1; ; page++ {
@@ -284,9 +284,9 @@ func fetchAllDNSRecords(ctx context.Context, provider dns.Provider, zoneID strin
 	return all, nil
 }
 
-// handleDNSRecordsExport GET records/export（M4 D22）：翻全量聚合为便携
-// RecordInput 形态（无 provider id/locked），导出文件可直接作导入输入；
-// GET 不经审计中间件，取内容审计先例（recordings cast）手动记 dns_export
+// handleDNSRecordsExport handles GET records/export (M4 D22): pages through everything and aggregates into the portable
+// RecordInput form (no provider id/locked), so the exported file can serve directly as import input;
+// GET does not pass through the audit middleware, so following the content-audit precedent (recordings cast) it manually logs dns_export
 func (s *Server) handleDNSRecordsExport(w http.ResponseWriter, r *http.Request, zoneID string) {
 	provider := s.requireDNS(w, r)
 	if provider == nil {
@@ -313,23 +313,23 @@ func (s *Server) handleDNSRecordsExport(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-// dnsRecordMatchKey 导入匹配键（D23）：name 归一（去空白/尾点/小写）+
-// type 大写 + content 去空白精确
+// dnsRecordMatchKey is the import match key (D23): normalized name (trim whitespace/trailing dot/lowercase) +
+// uppercased type + content trimmed of whitespace, exact
 func dnsRecordMatchKey(name, recordType, content string) string {
 	name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
 	return strings.ToUpper(strings.TrimSpace(recordType)) + "|" + name + "|" + strings.TrimSpace(content)
 }
 
-// dnsImportFailed 单条上游失败明细（D24）
+// dnsImportFailed is the per-entry upstream failure detail (D24)
 type dnsImportFailed struct {
 	Index int    `json:"index"`
 	Name  string `json:"name"`
 	Error string `json:"error"`
 }
 
-// handleDNSRecordsImport POST records/import（M4 D23/D24）：body
-// {records:[RecordInput...]}；先整体校验（任一非法 400）再逐条
-// 匹配-创建/更新/跳过，单条上游失败不中断；created/updated 走 M3 台账联动
+// handleDNSRecordsImport handles POST records/import (M4 D23/D24): body
+// {records:[RecordInput...]}; validates the whole batch first (any invalid entry -> 400) then per-entry
+// match-create/update/skip; a single upstream failure does not abort; created/updated go through the M3 registry linkage
 func (s *Server) handleDNSRecordsImport(w http.ResponseWriter, r *http.Request, zoneID string) {
 	provider := s.requireDNS(w, r)
 	if provider == nil {
@@ -351,7 +351,7 @@ func (s *Server) handleDNSRecordsImport(w http.ResponseWriter, r *http.Request, 
 			fmt.Sprintf("too many records: %d exceeds limit %d", len(req.Records), dnsImportMaxRecords))
 		return
 	}
-	// 先整体校验再落上游：带下标报错，最多列 5 条（D24）
+	// Validate the whole batch before hitting the upstream: errors carry the index, at most 5 listed (D24)
 	var invalid []string
 	for i, in := range req.Records {
 		if err := dns.ValidateInput(in); err != nil && len(invalid) < 5 {
@@ -378,8 +378,8 @@ func (s *Server) handleDNSRecordsImport(w http.ResponseWriter, r *http.Request, 
 	for i, in := range req.Records {
 		key := dnsRecordMatchKey(in.Name, in.Type, in.Content)
 		cur, ok := byKey[key]
-		// 命中后的写判定（D23）：显式 TTL（>=60）须精确相等，auto（0/1）
-		// 表示「provider 决定」不触发更新；proxied 仅 cloudflare 比较
+		// Write decision after a match (D23): an explicit TTL (>=60) must match exactly; auto (0/1)
+		// means "provider decides" and does not trigger an update; proxied is compared for cloudflare only
 		needWrite := !ok
 		if ok {
 			if in.TTL >= 60 && cur.TTL != in.TTL {
@@ -401,7 +401,7 @@ func (s *Server) handleDNSRecordsImport(w http.ResponseWriter, r *http.Request, 
 			}
 			updated++
 			byKey[key] = rec
-			// M3 写联动：更新后台账行跟随（失败只记日志不回滚，D20）
+			// M3 write linkage: the registry row follows after an update (failures only log, no rollback, D20)
 			s.linkDNSRecordDomain("update", zoneID, rec)
 		} else {
 			rec, err := provider.CreateRecord(r.Context(), zoneID, in)
@@ -410,12 +410,12 @@ func (s *Server) handleDNSRecordsImport(w http.ResponseWriter, r *http.Request, 
 				continue
 			}
 			created++
-			// 同请求内重复条目写回索引后即 skip（幂等重导，D23）
+			// Duplicate entries within the same request: write back to the index, later ones skip (idempotent re-import, D23)
 			byKey[key] = rec
 			s.linkDNSRecordDomain("create", zoneID, rec)
 		}
 	}
-	// 审计 details 只含计数不含记录内容（token/内容不进审计的既有纪律）
+	// Audit details contain counts only, no record contents (existing discipline: tokens/contents never enter the audit log)
 	s.auditDNS(r, "dns_import", zoneID, "batch", map[string]int{
 		"total": len(req.Records), "created": created, "updated": updated,
 		"skipped": skipped, "failed": len(failed),
@@ -426,21 +426,21 @@ func (s *Server) handleDNSRecordsImport(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-// handleDNSUpstreamError 上游错误统一 502；入参校验类错误 400。
-// 错误消息来自 dns 包（只含 Cloudflare 返回的 code/message，不含 token）
+// handleDNSUpstreamError maps upstream errors uniformly to 502; input-validation errors to 400.
+// Error messages come from the dns package (only the code/message returned by Cloudflare, no token)
 func (s *Server) handleDNSUpstreamError(w http.ResponseWriter, r *http.Request, err error) {
 	msg := err.Error()
 	if strings.Contains(msg, "unsupported record type") ||
 		strings.Contains(msg, "name and content are required") ||
 		strings.Contains(msg, "ttl must be") ||
-		strings.Contains(msg, "content must have") { // MX/SRV 拆装格式错（dnspod/alidns client）
+		strings.Contains(msg, "content must have") { // MX/SRV pack/unpack format errors (dnspod/alidns client)
 		s.handleError(w, r, http.StatusBadRequest, msg)
 		return
 	}
 	s.handleError(w, r, http.StatusBadGateway, msg)
 }
 
-// auditDNS DNS 变更审计（resourceID = zoneID/记录名；details 不含 token）
+// auditDNS audits DNS changes (resourceID = zoneID/record name; details contain no token)
 func (s *Server) auditDNS(r *http.Request, action, zoneID, recordName string, details interface{}) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

@@ -8,15 +8,15 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// NAS 存储观测 API（设计见 docs/guide/nas-design.md D5）。
+// NAS storage observability API (design see docs/guide/nas-design.md D5).
 //
-//	GET /api/agents/{id}/nas/status   单机存储快照（纯转发不落库不审计）
-//	GET /api/nas/config               巡检配置（间隔 + 容量阈值，全局）
-//	PUT /api/nas/config               保存（巡检配置类不记审计，smart 同构）
+//	GET /api/agents/{id}/nas/status   per-host storage snapshot (pure forwarding, no persistence, no audit)
+//	GET /api/nas/config               inspection config (interval + capacity threshold, global)
+//	PUT /api/nas/config               save (inspection-config type is not audited, same structure as smart)
 //
-// 浏览类端点不记审计；agent 侧错误原样透传。
+// Browse-type endpoints are not audited; agent-side errors are passed through verbatim.
 
-// handleNASConfig 全局巡检配置：GET 返回间隔与阈值；PUT 校验后写 Setting
+// handleNASConfig the global inspection config: GET returns interval and thresholds; PUT validates then writes Setting
 func (s *Server) handleNASConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -57,8 +57,8 @@ func (s *Server) handleNASConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAgentNASAPI 分发 /api/agents/{id}/nas/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/nas/status"）
+// handleAgentNASAPI dispatches /api/agents/{id}/nas/{sub}
+// rest is the part after "/agents/" (shaped like "{agentID}/nas/status")
 func (s *Server) handleAgentNASAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/nas/"
 	idx := strings.Index(rest, suffix)

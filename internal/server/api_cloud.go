@@ -21,9 +21,9 @@ import (
 	"github.com/cuihairu/cockpit/internal/vault"
 )
 
-// 多云账号接入 API（cloud-provider.md 片2）。台账只存并只回 ${VAR} 引用；
-// secret 通过 cloud/{vendor}/{alias} 落既有 vault provider，凭据明文不进
-// 数据库、API 响应或审计。
+// Multi-cloud account access API (cloud-provider.md part 2). The ledger only stores and returns ${VAR} references;
+// secrets go through the existing vault provider via cloud/{vendor}/{alias}; credential plaintext never enters
+// the database, API responses, or audit.
 type cloudAccountRequest struct {
 	Vendor     string   `json:"vendor"`
 	Alias      string   `json:"alias"`
@@ -47,9 +47,9 @@ type cloudAccountView struct {
 	UpdatedAt     string   `json:"updatedAt"`
 }
 
-// cloudInstanceView 是 instances 端点对外视图，与 accounts 端点同口径：
-// 时间戳统一序列化为 "2006-01-02T15:04:05Z07:00"（无亚秒），避免与
-// storage.CloudInstance 的 time.Time（含亚秒）格式不一致。
+// cloudInstanceView is the external view of the instances endpoint, same scope as the accounts endpoint:
+// timestamps are uniformly serialized as "2006-01-02T15:04:05Z07:00" (no sub-second), avoiding inconsistency
+// with storage.CloudInstance's time.Time (with sub-second) format.
 type cloudInstanceView struct {
 	ID               string `json:"id"`
 	AccountID        string `json:"accountId"`
@@ -124,8 +124,8 @@ func cloudInstanceToView(inst *storage.CloudInstance) cloudInstanceView {
 	}
 }
 
-// cloudVaultCredentials 读 cloud/{vendor}/{alias} 凭据对：Username=AccessKey/ID，
-// Value=SecretKey。适配器 New 的 nil 返回统一视为未配置。
+// cloudVaultCredentials reads the cloud/{vendor}/{alias} credential pair: Username=AccessKey/ID,
+// Value=SecretKey. A nil return from the adapter's New is uniformly treated as not configured.
 func (s *Server) cloudVaultCredentials(account *storage.CloudAccount) (string, string, error) {
 	if s.vaultProvider == nil {
 		return "", "", vault.ErrNotFound
@@ -140,7 +140,7 @@ func (s *Server) cloudVaultCredentials(account *storage.CloudAccount) (string, s
 	return entry.Username, entry.Value, nil
 }
 
-// cloudProvider 构造账号适配器；当前 P0 两家 fail-closed（未知厂商 501）。
+// cloudProvider builds the account adapter; currently the two P0 vendors are fail-closed (unknown vendor -> 501).
 func (s *Server) cloudProvider(account *storage.CloudAccount) (cloud.Provider, error) {
 	if s.cloudProviderFn != nil {
 		return s.cloudProviderFn(account)
@@ -171,7 +171,7 @@ func (s *Server) cloudProvider(account *storage.CloudAccount) (cloud.Provider, e
 	return provider, nil
 }
 
-// cloudProviderForAccount 按账号 ID 取账号并构造适配器。
+// cloudProviderForAccount loads the account by ID and builds the adapter.
 func (s *Server) cloudProviderForAccount(id string) (*storage.CloudAccount, cloud.Provider, error) {
 	account, err := s.db.GetCloudAccount(id)
 	if err != nil {
@@ -184,11 +184,11 @@ func (s *Server) cloudProviderForAccount(id string) (*storage.CloudAccount, clou
 	return &account, provider, nil
 }
 
-// cloudProviderWithRegion 构造账号适配器（region 覆盖：跨地域实例的生命周期
-// 与轮询必须用实例所在区域，不能用账号默认地域，审核发现 :270）。
+// cloudProviderWithRegion builds the account adapter (region override: the lifecycle
+// and polling of a cross-region instance must use the instance's own region, not the account's default region; review finding :270).
 func (s *Server) cloudProviderWithRegion(account *storage.CloudAccount, region string) (cloud.Provider, error) {
 	if s.cloudProviderFn != nil {
-		// 测试注入点同样拿到覆盖后的 region（账号副本）。
+		// The test injection point likewise receives the overridden region (a copy of the account).
 		withRegion := *account
 		withRegion.Region = region
 		return s.cloudProviderFn(&withRegion)
@@ -219,8 +219,8 @@ func (s *Server) cloudProviderWithRegion(account *storage.CloudAccount, region s
 	return provider, nil
 }
 
-// syncCloudInstances 调厂商 ListInstances 全量同步到 cloud_instances 台账。
-// 覆盖式语义：不在厂商当前列表中的本地行保留（删除断点供人工核对），不自动删。
+// syncCloudInstances calls the vendor's ListInstances and fully syncs into the cloud_instances ledger.
+// Overwrite semantics: local rows absent from the vendor's current list are kept (deletion breaks left for manual review), not auto-deleted.
 func (s *Server) syncCloudInstances(ctx context.Context, account *storage.CloudAccount, provider cloud.Provider) error {
 	compute, ok := provider.(cloud.ComputeProvider)
 	if !ok {
@@ -250,13 +250,13 @@ func (s *Server) syncCloudInstances(ctx context.Context, account *storage.CloudA
 	return nil
 }
 
-// cloudSyncEntry 记录某账号最近一次成功发现同步时刻，用于读路径 TTL 降频。
+// cloudSyncEntry records an account's last successful discovery-sync time, used to reduce read-path frequency via TTL.
 type cloudSyncEntry struct {
 	syncedAt time.Time
 }
 
-// cloudSyncTTLCache 防止 GET instances 每读都同步调厂商（审核发现 :261）。
-// TTL 内直接读台账；首个失败同步不写缓存，保证失败后下一读会重试。
+// cloudSyncTTLCache prevents GET instances from synchronously calling the vendor on every read (review finding :261).
+// Within the TTL the ledger is read directly; the first failed sync is not cached, guaranteeing the next read retries after a failure.
 type cloudSyncTTLCache struct {
 	mu      sync.Mutex
 	entries map[string]cloudSyncEntry
@@ -284,7 +284,7 @@ func (c *cloudSyncTTLCache) mark(accountID string) {
 	c.entries[accountID] = cloudSyncEntry{syncedAt: c.now()}
 }
 
-// cloudInstanceRequest 生命周期/创建/操作轮询请求。
+// cloudInstanceRequest is the lifecycle/create/operation-polling request.
 type cloudInstanceRequest struct {
 	InstanceID      string `json:"instance_id,omitempty"`
 	OperationID     string `json:"operation_id,omitempty"`
@@ -299,7 +299,7 @@ type cloudInstanceRequest struct {
 	ConfirmKey      string `json:"confirm_key,omitempty"`
 }
 
-// handleCloudInstancesRoot /api/cloud/instances/{id}/actions|operations。
+// handleCloudInstancesRoot handles /api/cloud/instances/{id}/actions|operations.
 func (s *Server) handleCloudInstancesRoot(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/cloud/instances/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
@@ -336,7 +336,7 @@ func (s *Server) handleCloudInstanceAction(w http.ResponseWriter, r *http.Reques
 		s.handleCloudProviderError(w, r, err)
 		return
 	}
-	// 跨地域创建/操作（审核发现 :270）：生命周期用实例所在区域，非账号默认。
+	// Cross-region create/operate (review finding :270): the lifecycle uses the instance's region, not the account default.
 	region := account.Region
 	if req.InstanceID != "" {
 		if inst, ierr := s.db.GetCloudInstance(req.InstanceID); ierr == nil && inst.Region != "" {
@@ -376,7 +376,7 @@ func (s *Server) runCloudLifecycleAction(w http.ResponseWriter, r *http.Request,
 		s.handleCloudProviderError(w, r, err)
 		return
 	}
-	// 越权防护：实例必须属于请求的账号（台账行 account_id 硬校验）。
+	// Privilege-escalation guard: the instance must belong to the requesting account (hard check on the ledger row's account_id).
 	if inst.AccountID != account.ID {
 		s.handleError(w, r, http.StatusNotFound, "Cloud instance not found")
 		return
@@ -544,8 +544,8 @@ func (s *Server) listCloudOperations(accountID string) []cloud.Operation {
 	return out
 }
 
-// applyTerminalCloudOperation 在操作进入终态时把结果反映到实例台账
-// （审核发现 :271：释放成功后页面仍显示原状态并允许继续操作）。
+// applyTerminalCloudOperation reflects the result into the instance ledger when an operation becomes terminal
+// (review finding :271: after a successful release the page still showed the old state and allowed further operations).
 func (s *Server) applyTerminalCloudOperation(accountID string, op *cloud.Operation) error {
 	if op.Status != cloud.OperationSucceeded {
 		return nil
@@ -581,8 +581,8 @@ func (s *Server) applyTerminalCloudOperation(accountID string, op *cloud.Operati
 			}
 		}
 	case cloud.OperationCreate:
-		// create 成功时 native ID 已写入台账（runCloudCreateAction 已建 creating 行）；
-		// 这里推进为 running（适配器 GetOperation 已把实例状态带回 NativeID）。
+		// On create success the native ID is already in the ledger (runCloudCreateAction already created the creating row);
+		// here it advances to running (the adapter's GetOperation already carries the instance state back with the NativeID).
 		return nil
 	}
 	return nil
@@ -629,17 +629,17 @@ func (s *Server) registerCloudAPI(mux *http.ServeMux) {
 }
 
 // handleCloudInstances GET /api/cloud/accounts/{id}/instances
-// 发现接线：账号存在且凭据/地域齐备时调厂商 ListInstances 全量同步
-// cloud_instances 台账，再回读展示；凭据未配置或厂商 API 失败时降级为
-// 只读台账（不发 5xx，保证「先有账号后配凭据」的渐进开通）。不读 secret 明文。
+// Discovery wiring: when the account exists and credentials/region are complete, call the vendor's ListInstances to fully sync
+// the cloud_instances ledger, then read it back for display; when credentials are not configured or the vendor API fails, degrade to a
+// read-only ledger (no 5xx, preserving the progressive onboarding of "account first, credentials later"). Never reads secret plaintext.
 func (s *Server) handleCloudInstances(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/cloud/accounts/")
-	// 统一归一化：去 "/instances" 后缀与首尾 "/"，使尾斜杠路径
-	// /api/cloud/accounts/{id}/instances/ 与无尾斜杠等价。
+	// Uniform normalization: strip the "/instances" suffix and leading/trailing "/", so the trailing-slash path
+	// /api/cloud/accounts/{id}/instances/ is equivalent to the one without.
 	id := strings.Trim(strings.TrimSuffix(strings.TrimSuffix(rest, "/"), "/instances"), "/")
 	if id == "" || strings.Contains(id, "/") {
 		s.handleError(w, r, http.StatusBadRequest, "cloud account id required")
@@ -683,7 +683,7 @@ func (s *Server) handleCloudInstances(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"data": views})
 }
 
-// handleCloudAccounts GET 台账 / PUT 保存账号与 secret 引用。
+// handleCloudAccounts: GET the ledger / PUT saves the account and secret reference.
 func (s *Server) handleCloudAccounts(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -745,7 +745,7 @@ func (s *Server) handleCloudAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleCloudAccount DELETE /api/cloud/accounts/{id}；confirm_id 必须逐字一致。
+// handleCloudAccount handles DELETE /api/cloud/accounts/{id}; confirm_id must match verbatim.
 func (s *Server) handleCloudAccount(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(strings.Trim(r.URL.Path, "/"), "/instances") {
 		s.handleCloudInstances(w, r)

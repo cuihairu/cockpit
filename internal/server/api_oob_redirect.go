@@ -16,20 +16,20 @@ import (
 	"github.com/cuihairu/cockpit/internal/vault"
 )
 
-// 兜底转发编排（片C，docs/design/oob-openwrt-bootstrap.md §3）。
+// Fallback forwarding orchestration (part C, docs/design/oob-openwrt-bootstrap.md §3).
 //
-// 纪律：
-//   - 双确认：下发要求 confirm_label 等于规则标签，拆除要求 confirm_name
-//     等于规则名（同 handleBackupRestore 的 confirmName 先例）。
-//   - 凭据：只从 vault 的 oob/<name> 条目取（同 nas/<name> 先例），
-//     明文只在内存态与加密 WS 通道流转，不落库、不进日志与审计明文。
-//   - 规则名由 agent 侧生成（过期时刻进名字），server 只回传与留痕。
-//   - RBAC 归 /api/oob 既有前缀规则：读走 inventory:read，写走 inventory:write。
+// Discipline:
+//   - Dual confirmation: deploy requires confirm_label to equal the rule label; removal requires
+//     confirm_name to equal the rule name (same precedent as handleBackupRestore's confirmName).
+//   - Credentials: taken only from the vault's oob/<name> entries (same precedent as nas/<name>); the
+//     plaintext flows only through in-memory state and the encrypted WS channel, never persisted, never in logs or audit plaintext.
+//   - Rule names are generated on the agent side (expiry time goes into the name); the server only relays and keeps records.
+//   - RBAC falls under the existing /api/oob prefix rules: reads use inventory:read, writes use inventory:write.
 
-// oobVaultPrefix vault 条目前缀：oob/<name>
+// oobVaultPrefix vault entry name prefix: oob/<name>
 const oobVaultPrefix = "oob/"
 
-// oobRedirectSpec 转发规格（请求体片段）。
+// oobRedirectSpec forwarding spec (request body fragment).
 type oobRedirectSpec struct {
 	Label      string `json:"label"`
 	Proto      string `json:"proto"`
@@ -42,7 +42,7 @@ type oobRedirectSpec struct {
 	TTLSeconds int    `json:"ttl_seconds"`
 }
 
-// toRedirectSpec 转纯逻辑层的规格（TTL 由秒转时长）。
+// toRedirectSpec converts to the pure-logic-layer spec (TTL converted from seconds to a duration).
 func (q oobRedirectSpec) toRedirectSpec() redirect.Spec {
 	return redirect.Spec{
 		Label:   q.Label,
@@ -57,7 +57,7 @@ func (q oobRedirectSpec) toRedirectSpec() redirect.Spec {
 	}
 }
 
-// ttlSeconds 请求秒数转时长：<=0 表示用缺省 TTL（redirect 层收敛缺省与上限）。
+// ttlSeconds converts requested seconds to a duration: <=0 means use the default TTL (the redirect layer reconciles defaults and caps).
 func ttlSeconds(secs int) time.Duration {
 	if secs <= 0 {
 		return 0
@@ -65,8 +65,8 @@ func ttlSeconds(secs int) time.Duration {
 	return time.Duration(secs) * time.Second
 }
 
-// vaultOobTarget 解析 oob/<name> 条目为下发连接参数（host/port/username/
-// password/insecure_tls）。明文只留在返回值，不落日志。
+// vaultOobTarget resolves the oob/<name> entry into deploy connection parameters (host/port/username/
+// password/insecure_tls). Plaintext stays only in the return value, never reaches logs.
 func (s *Server) vaultOobTarget(name string) (map[string]interface{}, error) {
 	if s.vaultProvider == nil {
 		return nil, errors.New("vault unavailable")
@@ -88,7 +88,7 @@ func (s *Server) vaultOobTarget(name string) (map[string]interface{}, error) {
 	if addr := e.Meta["addr"]; addr != "" {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil || host == "" {
-			// 无端口写法（仅主机名/IP）直接当 host 用
+			// portless form (hostname/IP only) is used directly as host
 			host = strings.TrimSpace(addr)
 		}
 		out["host"] = host
@@ -98,7 +98,7 @@ func (s *Server) vaultOobTarget(name string) (map[string]interface{}, error) {
 			}
 		}
 	}
-	// 空凭据不带键：agent 侧缺省即匿名 ubus，避免空串被当成有效值
+	// empty credentials omit the key: on the agent side the default is anonymous ubus, avoiding the empty string being treated as a valid value
 	if e.Username != "" {
 		out["username"] = e.Username
 	}
@@ -114,15 +114,15 @@ func (s *Server) vaultOobTarget(name string) (map[string]interface{}, error) {
 	return out, nil
 }
 
-// oobRedirectRequest 下发转发规则请求。
+// oobRedirectRequest deploy-forwarding-rule request.
 type oobRedirectRequest struct {
 	AgentID      string          `json:"agent_id"`
-	Oob          string          `json:"oob"` // vault oob/<name> 条目名
+	Oob          string          `json:"oob"` // vault oob/<name> entry name
 	Spec         oobRedirectSpec `json:"spec"`
 	ConfirmLabel string          `json:"confirm_label"`
 }
 
-// handleOobRedirect POST /api/oob/redirect：双确认后下发一条转发规则。
+// handleOobRedirect POST /api/oob/redirect: deploys one forwarding rule after dual confirmation.
 func (s *Server) handleOobRedirect(w http.ResponseWriter, r *http.Request) {
 	var req oobRedirectRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -137,7 +137,7 @@ func (s *Server) handleOobRedirect(w http.ResponseWriter, r *http.Request) {
 		s.handleError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	// 双确认：标签必须逐字一致，误触无法触发
+	// dual confirmation: the label must match verbatim, so accidental touches cannot trigger it
 	if req.ConfirmLabel != req.Spec.Label {
 		s.handleError(w, r, http.StatusBadRequest, "confirm_label must match spec.label")
 		return
@@ -190,7 +190,7 @@ func (s *Server) handleOobRedirect(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// oobRedirectRemoveRequest 拆除转发规则请求。
+// oobRedirectRemoveRequest tear-down-forwarding-rule request.
 type oobRedirectRemoveRequest struct {
 	AgentID     string `json:"agent_id"`
 	Oob         string `json:"oob"`
@@ -198,7 +198,7 @@ type oobRedirectRemoveRequest struct {
 	ConfirmName string `json:"confirm_name"`
 }
 
-// handleOobRedirectRemove POST /api/oob/redirect/remove：双确认后拆除规则。
+// handleOobRedirectRemove POST /api/oob/redirect/remove: removes the rule after dual confirmation.
 func (s *Server) handleOobRedirectRemove(w http.ResponseWriter, r *http.Request) {
 	var req oobRedirectRemoveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -250,7 +250,7 @@ func (s *Server) handleOobRedirectRemove(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// handleOobRedirectList GET /api/oob/redirect?agent_id=&oob= 读设备当前全部规则。
+// handleOobRedirectList GET /api/oob/redirect?agent_id=&oob= reads all rules currently on the device.
 func (s *Server) handleOobRedirectList(w http.ResponseWriter, r *http.Request) {
 	agentID := r.URL.Query().Get("agent_id")
 	oob := r.URL.Query().Get("oob")
@@ -285,17 +285,17 @@ func (s *Server) handleOobRedirectList(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// oobRedirectSweepRequest 清扫请求：确认字段落在本包凭据条目名上——
-// 清扫的破坏面是「该设备上全部已过期规则」，指认到 vault 条目即指认到设备。
+// oobRedirectSweepRequest sweep request: the confirmation field lands on this package's credential entry name —
+// the sweep's blast radius is "all expired rules on this device", so naming the vault entry names the device.
 type oobRedirectSweepRequest struct {
 	AgentID    string `json:"agent_id"`
 	Oob        string `json:"oob"`
 	ConfirmOob string `json:"confirm_oob"`
 }
 
-// handleOobRedirectSweep POST /api/oob/redirect/sweep：双确认后清扫该设备上
-// 全部已过期的 cockpit 规则（拆什么由 agent 按规则名里的过期时刻定，
-// server 只做指认与留痕）。
+// handleOobRedirectSweep POST /api/oob/redirect/sweep: after dual confirmation, sweeps all
+// expired cockpit rules on this device (what gets torn down is decided by the agent from the
+// expiry time inside the rule name; the server only makes the designation and keeps the record).
 func (s *Server) handleOobRedirectSweep(w http.ResponseWriter, r *http.Request) {
 	var req oobRedirectSweepRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -331,7 +331,7 @@ func (s *Server) handleOobRedirectSweep(w http.ResponseWriter, r *http.Request) 
 	}
 	rpcResp, err := protocol.DecodeRPCResponse(resp)
 	if err != nil || rpcResp.Status == "error" {
-		// 拒绝同走 ActionOobRedirect 留痕（与下发/拆除的拒绝同动作）
+		// refusals are also recorded via ActionOobRedirect (same action as the deploy/remove refusals)
 		s.auditRedirectRefuse(r, req.AgentID, "", rpcResp.Error)
 		s.handleError(w, r, http.StatusBadGateway, "failed to sweep redirects")
 		return
@@ -340,7 +340,7 @@ func (s *Server) handleOobRedirectSweep(w http.ResponseWriter, r *http.Request) 
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// auditOobRedirectSweep 清扫审计：对象 vault 条目 + agent 回传的拆除清单。
+// auditOobRedirectSweep sweep audit: target vault entry + the removal list returned by the agent.
 func (s *Server) auditOobRedirectSweep(r *http.Request, req oobRedirectSweepRequest, data interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -363,7 +363,7 @@ func (s *Server) auditOobRedirectSweep(r *http.Request, req oobRedirectSweepRequ
 		details, s.getClientIP(r), r.UserAgent())
 }
 
-// auditOobRedirect 下发审计：规格 + agent 生成的规则名与过期时刻。
+// auditOobRedirect deploy audit: the spec + the agent-generated rule name and expiry time.
 func (s *Server) auditOobRedirect(r *http.Request, req oobRedirectRequest, data interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -392,7 +392,7 @@ func (s *Server) auditOobRedirect(r *http.Request, req oobRedirectRequest, data 
 		details, s.getClientIP(r), r.UserAgent())
 }
 
-// auditOobRedirectRemove 拆除审计：规则名与所属 vault 条目。
+// auditOobRedirectRemove removal audit: the rule name and the vault entry it belongs to.
 func (s *Server) auditOobRedirectRemove(r *http.Request, req oobRedirectRemoveRequest, data interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -403,8 +403,8 @@ func (s *Server) auditOobRedirectRemove(r *http.Request, req oobRedirectRemoveRe
 		details, s.getClientIP(r), r.UserAgent())
 }
 
-// auditRedirectRefuse agent 拒绝时留痕：失败也要可回溯是谁试了下发。
-// agent 错误文案可含规格字段但不含凭据（agent 侧错误已按此纪律构造）。
+// auditRedirectRefuse records when the agent refuses: failures must still be traceable to who tried the deploy.
+// agent error text may contain spec fields but no credentials (agent-side errors are already constructed under this discipline).
 func (s *Server) auditRedirectRefuse(r *http.Request, agentID, label, msg string) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

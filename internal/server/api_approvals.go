@@ -12,25 +12,25 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 审批门 API（workflow-design M2d）：高危 Job 提交先落审批，批准后才派发。
+// Approval gate API (workflow-design M2d): high-risk Job submissions are first recorded for approval, dispatched only after approval.
 //
-//	GET  /api/approvals              审批台账（?status= 过滤；惰性过期清扫）
-//	GET  /api/approvals/{id}         单条详情（含入参）
-//	POST /api/approvals/{id}/approve 批准并派发（提交体里的原 payload）
-//	POST /api/approvals/{id}/reject  驳回（终态）
+//	GET  /api/approvals              approval ledger (?status= filter; lazy expiry sweep)
+//	GET  /api/approvals/{id}         single detail (including input parameters)
+//	POST /api/approvals/{id}/approve approve and dispatch (the original payload from the submission body)
+//	POST /api/approvals/{id}/reject  reject (terminal state)
 //
-// 等待态落库不落 goroutine：server 重启不丢待批（M2b 立项阻塞点在此解）。
-// 提交入口在 POST /api/jobs（approval="required"），权限同 jobs:write——
-// 门槛与执行权同面，审批的价值在「显式二次确认 + 审计分账」，不做权限拆分。
+// Waiting state is persisted, not held in a goroutine: a server restart does not lose pending approvals (this resolves the M2b project blocking point).
+// The submission entry is POST /api/jobs (approval="required"), with the same permission as jobs:write --
+// the gate and execution right share the same surface; the value of approval is "explicit second confirmation + separate audit accounting", so permissions are not split.
 
-// approvalTTL 待批有效期：过期后批准不再命中（DecideApproval 条件闭合），
-// 只能重新提交。var 便于测试缩短（同 workflowRetryInterval 惯例）。
+// approvalTTL is the pending validity period: after expiry, approval no longer hits (DecideApproval condition closes),
+// only resubmission is possible. var makes it easy to shorten in tests (same convention as workflowRetryInterval).
 var approvalTTL = 10 * time.Minute
 
-// approvalSummaryMax 命令摘要截断（列表视图免点开可辨）。
+// approvalSummaryMax is the command summary truncation (discernible in the list view without opening).
 const approvalSummaryMax = 160
 
-// approvalView API 视图：Payload 解析为 parameters 返回（审批人须看到将执行什么）。
+// approvalView is the API view: Payload is parsed into parameters for the response (the approver must see what will be executed).
 type approvalView struct {
 	ID         string                 `json:"id"`
 	Kind       string                 `json:"kind"`
@@ -69,7 +69,7 @@ func toApprovalView(a *storage.Approval) approvalView {
 	return v
 }
 
-// approvalSummary 命令摘要（agent.exec 取 parameters.command 截断）。
+// approvalSummary is the command summary (for agent.exec, take parameters.command and truncate).
 func approvalSummary(p *jobCreatePayload) string {
 	if p.Type != "agent.exec" {
 		return p.Type
@@ -81,8 +81,8 @@ func approvalSummary(p *jobCreatePayload) string {
 	return cmd
 }
 
-// createApproval 高危提交落审批记录（未过校验的 payload 不进审批——批准后
-// 原样派发，校验必须前置）。
+// createApproval records a high-risk submission for approval (payload that has not passed validation does not enter approval -- after approval
+// it is dispatched as-is, so validation must come first).
 func (s *Server) createApproval(p *jobCreatePayload, actor string) (*storage.Approval, error) {
 	payloadJSON, err := json.Marshal(p)
 	if err != nil {
@@ -106,7 +106,7 @@ func (s *Server) createApproval(p *jobCreatePayload, actor string) (*storage.App
 	return appr, nil
 }
 
-// handleApprovalsAPI 分发 /api/approvals[/{id}[/approve|/reject]]
+// handleApprovalsAPI dispatches /api/approvals[/{id}[/approve|/reject]]
 func (s *Server) handleApprovalsAPI(w http.ResponseWriter, r *http.Request, path string) {
 	switch {
 	case path == "/approvals" && r.Method == http.MethodGet:
@@ -143,11 +143,11 @@ func (s *Server) handleApprovalsAPI(w http.ResponseWriter, r *http.Request, path
 	}
 }
 
-// handleApprovalsList 审批台账：先惰性清扫过期（pending → expired），再按
-// 过滤返回。清扫与 DecideApproval 条件互斥（status 面），先后皆安全。
+// handleApprovalsList is the approval ledger: first lazily sweep expired entries (pending → expired), then return
+// filtered. The sweep and the DecideApproval condition are mutually exclusive (on the status side), so either order is safe.
 func (s *Server) handleApprovalsList(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.db.ExpireApprovals(time.Now()); err != nil {
-		// 清扫失败只降级：列表照常返回，单条批准仍有到期条件兜底
+		// Sweep failure only degrades: the list is still returned, and single approval still has the expiry condition as a backstop
 		log.Printf("approvals: expire sweep: %v", err)
 	}
 	list, err := s.db.ListApprovals(r.URL.Query().Get("status"), 50)
@@ -162,7 +162,7 @@ func (s *Server) handleApprovalsList(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"approvals": out})
 }
 
-// handleApprovalGet 单条详情（不触发清扫；过期判定在批准条件内闭合）。
+// handleApprovalGet single detail (does not trigger a sweep; expiry determination closes within the approval condition).
 func (s *Server) handleApprovalGet(w http.ResponseWriter, r *http.Request, id string) {
 	appr, err := s.db.GetApproval(id)
 	if err != nil {
@@ -172,9 +172,9 @@ func (s *Server) handleApprovalGet(w http.ResponseWriter, r *http.Request, id st
 	s.writeJSON(w, http.StatusOK, toApprovalView(appr))
 }
 
-// handleApprovalApprove 批准并派发：条件终态写先收口并发（重复批准只有
-// 一笔命中，其余 409），再按原 payload 派发（actor=提交人）。批准是终态
-// 不可回滚；此刻 agent 离线则如实 503（不假称已派发），重试面=重新提交。
+// handleApprovalApprove approves and dispatches: the conditional terminal-state write first closes the concurrency (duplicate approvals only
+// one hits, the rest get 409), then dispatch by the original payload (actor=submitter). Approval is a terminal state
+// and cannot be rolled back; if the agent is offline at this moment, return 503 truthfully (do not falsely claim it was dispatched); retry means resubmit.
 func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request, id string) {
 	appr, err := s.db.GetApproval(id)
 	if err != nil {
@@ -195,7 +195,7 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request, i
 
 	var p jobCreatePayload
 	if err := json.Unmarshal([]byte(appr.Payload), &p); err != nil {
-		// 批准已落、派发不可行：如实落账并 500（不假称已派发）
+		// Approval is already recorded and dispatch is not feasible: record the ledger truthfully and return 500 (do not falsely claim it was dispatched)
 		s.audit.LogResource(approver, audit.ActionApprovalApprove, audit.ResourceApproval, id,
 			map[string]interface{}{"actor": appr.Actor, "target": appr.Target, "dispatch": "payload corrupt"},
 			s.getClientIP(r), r.UserAgent())
@@ -211,7 +211,7 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request, i
 		s.handleError(w, r, fail.code, fail.msg)
 		return
 	}
-	// 对账回写最佳努力：批准终态已落，JobID 缺失只影响台账互链
+	// Best-effort reconciliation write-back: the approval terminal state is already recorded; a missing JobID only affects ledger cross-links
 	if err := s.db.SetApprovalJobID(id, view.ID); err != nil {
 		log.Printf("approvals: link job for %s: %v", id, err)
 	}
@@ -222,7 +222,7 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request, i
 	s.writeJSON(w, http.StatusOK, toApprovalView(appr))
 }
 
-// handleApprovalReject 驳回：终态，不建 Job 不派发。
+// handleApprovalReject rejects: terminal state, no Job created, no dispatch.
 func (s *Server) handleApprovalReject(w http.ResponseWriter, r *http.Request, id string) {
 	appr, err := s.db.GetApproval(id)
 	if err != nil {

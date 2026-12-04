@@ -12,25 +12,25 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// DDNS 配置 API（设计见 docs/guide/ddns-design.md D10）。
+// DDNS configuration API (see docs/guide/ddns-design.md D10 for the design).
 //
-//	GET    /api/ddns               配置列表
-//	POST   /api/ddns               新建配置（审计 ddns_create）
-//	PUT    /api/ddns/{id}          更新配置（审计 ddns_update）
-//	DELETE /api/ddns/{id}          删除配置（审计 ddns_delete）
-//	POST   /api/ddns/{id}/check    立即检查单条（不等巡检周期）
+//	GET    /api/ddns               configuration list
+//	POST   /api/ddns               create a config (audited as ddns_create)
+//	PUT    /api/ddns/{id}          update a config (audited as ddns_update)
+//	DELETE /api/ddns/{id}          delete a config (audited as ddns_delete)
+//	POST   /api/ddns/{id}/check    check a single entry immediately (without waiting for the scan cycle)
 //
-// 配置创建只校验 Type 白名单与名称非空（此时尚无 IP，Content 校验
-// 由 Cloudflare 在首次写入时兜底）；token 不出现在任何响应（D12）。
+// Config creation only validates the Type whitelist and a non-empty name (there is no IP yet at this point; Content validation
+// is backed by Cloudflare as a fallback on the first write); the token does not appear in any response (D12).
 
-// handleDDNS 分发 /api/ddns[...]
+// handleDDNS dispatches /api/ddns[...]
 func (s *Server) handleDDNS(w http.ResponseWriter, r *http.Request) {
-	// r.URL.Path 是完整路径（/api/ddns/...）——剥前缀必须带 /api
-	// （同 api_acme.go 2026-10-02 修复的 TrimPrefix 前缀 bug）
+	// r.URL.Path is the full path (/api/ddns/...) — stripping the prefix must include /api
+	// (same as the TrimPrefix prefix bug fixed in api_acme.go on 2026-10-02)
 	sub := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/ddns"), "/")
 	switch {
 	case sub == "config":
-		// GET/PUT 全局巡检间隔（与 /api/drift/config、/api/smart/config 同构）
+		// GET/PUT the global scan interval (same structure as /api/drift/config and /api/smart/config)
 		s.handleDDNSConfigAPI(w, r)
 	case sub == "":
 		switch r.Method {
@@ -61,7 +61,7 @@ func (s *Server) handleDDNS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ddnsInput 创建/更新请求体
+// ddnsInput is the create/update request body
 type ddnsInput struct {
 	AgentID    string `json:"agentId"`
 	ZoneID     string `json:"zoneId"`
@@ -71,7 +71,7 @@ type ddnsInput struct {
 	Enabled    bool   `json:"enabled"`
 }
 
-// validateDDNSInput 配置校验（D10）：Type 限地址记录、名称非空
+// validateDDNSInput validates the config (D10): Type limited to address records, name non-empty
 func validateDDNSInput(in ddnsInput) error {
 	t := strings.ToUpper(strings.TrimSpace(in.Type))
 	if t != "A" && t != "AAAA" {
@@ -96,7 +96,7 @@ var (
 	errDDNSNameRequired    = errString("recordName is required")
 )
 
-// errString 轻量 error（本文件内校验用）
+// errString is a lightweight error (for validation within this file)
 type errString string
 
 func (e errString) Error() string { return string(e) }
@@ -180,8 +180,8 @@ func (s *Server) handleDDNSDelete(w http.ResponseWriter, r *http.Request, id uin
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// handleDDNSCheck 立即检查单条：同步执行一轮比对并返回结果
-// （巡检缓存不共享，单次 ListRecords 自行拉取）
+// handleDDNSCheck checks a single entry immediately: synchronously runs one comparison round and returns the result
+// (the scan cache is not shared; a single ListRecords call fetches on its own)
 func (s *Server) handleDDNSCheck(w http.ResponseWriter, r *http.Request, idStr string) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -216,8 +216,8 @@ func (s *Server) handleDDNSCheck(w http.ResponseWriter, r *http.Request, idStr s
 	})
 }
 
-// handleDDNSConfigAPI 全局巡检配置：GET 返回当前间隔与范围；
-// PUT 校验后写入 Setting（0 = 关闭）
+// handleDDNSConfigAPI handles the global scan config: GET returns the current interval and range;
+// PUT validates and writes to Setting (0 = disabled)
 func (s *Server) handleDDNSConfigAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:

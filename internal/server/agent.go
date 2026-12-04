@@ -11,7 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Agent 表示已连接的 Agent
+// Agent represents a connected Agent
 type Agent struct {
 	ID             string
 	Conn           *websocket.Conn
@@ -24,25 +24,25 @@ type Agent struct {
 	Labels         map[string]interface{}
 	Metadata       map[string]interface{}
 	Send           chan *protocol.Message
-	// nasVaultTargets 注册时收到 vault NAS 目标引导（vault-design.md V6）：
-	// agent 能力检测先于连接，纯 vault 部署由此标记纳入 NAS 巡检；
-	// 注册流程串行赋值，无并发写
+	// nasVaultTargets is the vault NAS target guidance received at registration (vault-design.md V6):
+	// agent capability detection happens before connection, so pure-vault deployments are marked into NAS patrol by this;
+	// registration assigns serially, no concurrent writes
 	nasVaultTargets bool
 	mu              sync.RWMutex
 	closed          atomic.Bool
-	// sendMu 保护 Send 通道的 close 与入队互斥，消除并发发送的
-	// send-on-closed-channel panic（旧实现靠 recover 兜底，仍算数据竞争）
+	// sendMu guards the Send channel's close against enqueue, eliminating the concurrent-send
+	// send-on-closed-channel panic (the old implementation relied on recover, which still counts as a data race)
 	sendMu   sync.Mutex
 	LastSeen time.Time
-	// Version 二进制版本（注册上报）
+	// Version is the binary version (reported at registration)
 	Version string
-	// StartedAt 进程启动时刻（注册上报，心跳持续刷新）
+	// StartedAt is the process start time (reported at registration, continuously refreshed by heartbeats)
 	StartedAt time.Time
-	// Services 本机开放服务面（注册基线 + 心跳刷新）
+	// Services is the local exposed service surface (registration baseline + heartbeat refresh)
 	Services []storage.AgentService
 }
 
-// NewAgent 创建新的 Agent 实例
+// NewAgent creates a new Agent instance
 func NewAgent(id string, conn *websocket.Conn) *Agent {
 	return &Agent{
 		ID:       id,
@@ -52,7 +52,7 @@ func NewAgent(id string, conn *websocket.Conn) *Agent {
 	}
 }
 
-// Update 更新 Agent 信息
+// Update updates Agent information
 func (a *Agent) Update(info *protocol.RegisterPayload) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -75,7 +75,7 @@ func (a *Agent) Update(info *protocol.RegisterPayload) {
 	a.LastSeen = time.Now()
 }
 
-// UpdatePresence 心跳路径刷新启动时刻与服务面（agent 重探测后最多一个周期同步）
+// UpdatePresence refreshes the start time and service surface on the heartbeat path (synced within at most one cycle after an agent re-probe)
 func (a *Agent) UpdatePresence(startedAt time.Time, services []storage.AgentService) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -87,8 +87,8 @@ func (a *Agent) UpdatePresence(startedAt time.Time, services []storage.AgentServ
 	}
 }
 
-// AgentServicesFromPayload 协议层服务面上报项 → 存储层模型。
-// DetectedAt 协议里是 Unix 秒，落库用 time.Time。
+// AgentServicesFromPayload maps protocol-layer service surface report items → storage-layer model.
+// DetectedAt is Unix seconds in the protocol; stored as time.Time.
 func AgentServicesFromPayload(in []protocol.RemoteServicePayload) []storage.AgentService {
 	out := make([]storage.AgentService, 0, len(in))
 	for _, s := range in {
@@ -105,27 +105,27 @@ func AgentServicesFromPayload(in []protocol.RemoteServicePayload) []storage.Agen
 	return out
 }
 
-// GetLocation 获取位置信息
+// GetLocation gets location information
 func (a *Agent) GetLocation() protocol.Location {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.Location
 }
 
-// GetCapabilities 获取能力列表
+// GetCapabilities gets the capability list
 func (a *Agent) GetCapabilities() []protocol.Capability {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.Capabilities
 }
 
-// NasObservationReady 是否可纳入 NAS 巡检：声明 nas 能力，或注册时收到
-// vault NAS 目标引导（vault-design.md V6 纯 vault 部署）
+// NasObservationReady reports whether it can be included in NAS patrol: declares the nas capability, or received
+// vault NAS target guidance at registration (vault-design.md V6 pure vault deployment)
 func (a *Agent) NasObservationReady() bool {
 	return a.HasCapability("nas") || a.nasVaultTargets
 }
 
-// HasCapability 检查是否有指定能力
+// HasCapability checks whether the specified capability exists
 func (a *Agent) HasCapability(capType string) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -138,7 +138,7 @@ func (a *Agent) HasCapability(capType string) bool {
 	return false
 }
 
-// GetCapability 获取指定能力的详细信息
+// GetCapability gets detailed information for the specified capability
 func (a *Agent) GetCapability(capType string) *protocol.Capability {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -151,12 +151,12 @@ func (a *Agent) GetCapability(capType string) *protocol.Capability {
 	return nil
 }
 
-// CanWrite 报告 agent 是否以可写权限暴露指定能力（P0 Agent 契约首片，
-// 2026-11-21，见 docs/design/agent-capability-contract.md §4.2）。
+// CanWrite reports whether the agent exposes the specified capability with writable permission (first slice of the P0 Agent contract,
+// 2026-11-21, see docs/design/agent-capability-contract.md §4.2).
 //
-// fail-closed：能力存在且 Access == writable 才返回 true；Access 缺失
-// （旧 agent 未上报）一律视为 readonly → false，旧节点不被误判支持写动作。
-// 无该能力 → false。
+// fail-closed: return true only if the capability exists and Access == writable; missing Access
+// (old agents do not report it) is always treated as readonly → false, so old nodes are not wrongly judged to support write actions.
+// No such capability → false.
 func (a *Agent) CanWrite(capType string) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -169,8 +169,8 @@ func (a *Agent) CanWrite(capType string) bool {
 	return false
 }
 
-// CapabilityVersion 返回指定能力上报的能力版本（无该能力或旧 agent 未报
-// 版本时返回空串）。
+// CapabilityVersion returns the capability version reported for the specified capability (returns an empty string
+// when the capability is absent or an old agent does not report a version).
 func (a *Agent) CapabilityVersion(capType string) string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -183,14 +183,14 @@ func (a *Agent) CapabilityVersion(capType string) string {
 	return ""
 }
 
-// CapabilitySatisfies 能力门控（fail-closed），供动作分派按契约判定：
+// CapabilitySatisfies is the capability gate (fail-closed), used by action dispatch to decide per contract:
 //
-//  1. 能力必须存在（类型匹配）；
-//  2. requireWrite 时 Access 必须 == writable（缺失视为 readonly → 拒绝）；
-//  3. minVersion 非空时实际版本必须 >= minVersion（缺失或过低 → 拒绝）。
+//  1. the capability must exist (type matches);
+//  2. when requireWrite, Access must == writable (missing is treated as readonly → reject);
+//  3. when minVersion is non-empty, the actual version must be >= minVersion (missing or too low → reject).
 //
-// requireWrite=false 且 minVersion 为空时等价于 HasCapability（只按类型判），
-// 故既有的只读门控（如 HasCapability 调用点）语义不变。
+// When requireWrite=false and minVersion is empty it is equivalent to HasCapability (decided by type only),
+// so the semantics of existing read-only gates (e.g. HasCapability call sites) are unchanged.
 func (a *Agent) CapabilitySatisfies(capType, minVersion string, requireWrite bool) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -210,21 +210,21 @@ func (a *Agent) CapabilitySatisfies(capType, minVersion string, requireWrite boo
 	return false
 }
 
-// Heartbeat 更新心跳时间
+// Heartbeat updates the heartbeat time
 func (a *Agent) Heartbeat() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.LastSeen = time.Now()
 }
 
-// UpdateOverlayIdentity 就地刷新 overlay capability 上报的身份（M3 D26）。
-// join/leave 成功后 agent 经响应载荷回带新身份，server 据此更新 registry
-// 内存态——不动 WebSocket 协议面（register 仍只在连接首帧）。
+// UpdateOverlayIdentity refreshes in place the identity reported by the overlay capability (M3 D26).
+// after a successful join/leave the agent returns the new identity via the response payload, and the server updates the registry
+// in-memory state accordingly -- the WebSocket protocol surface is untouched (register still only on the connection's first frame).
 //
-// 并发：与 Update 同款「换新切片」策略——copy-on-write 出新 slice + 新
-// metadata map 再整体赋值，绝不原地改写旧 backing array，保证 GetCapabilities
-// 交出的旧 slice header 无 data race。无 overlay capability 时忽略（该 agent
-// 本就不具备组网身份，属异常载荷，静默丢弃而非新建 capability 项）。
+// Concurrency: same "swap in a new slice" strategy as Update -- copy-on-write produces a new slice + new
+// metadata map then assigns them wholesale, never rewriting the old backing array in place, guaranteeing that GetCapabilities
+// hands out old slice headers without a data race. Ignored when there is no overlay capability (such an agent
+// has no networking identity to begin with; this is an abnormal payload, so silently drop it instead of creating a capability entry).
 func (a *Agent) UpdateOverlayIdentity(identity map[string]interface{}) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -245,14 +245,14 @@ func (a *Agent) UpdateOverlayIdentity(identity map[string]interface{}) {
 	}
 }
 
-// IsOnline 检查是否在线（根据心跳）
+// IsOnline checks whether it is online (based on heartbeat)
 func (a *Agent) IsOnline(timeout time.Duration) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return time.Since(a.LastSeen) < timeout
 }
 
-// Close 关闭连接
+// Close closes the connection
 func (a *Agent) Close() {
 	a.sendMu.Lock()
 	defer a.sendMu.Unlock()
@@ -266,13 +266,13 @@ func (a *Agent) Close() {
 	}
 }
 
-// AgentID 实现 mgr.AgentConn 接口
+// AgentID implements the mgr.AgentConn interface
 func (a *Agent) AgentID() string {
 	return a.ID
 }
 
-// trySendLocked 尝试入队一条消息（须持有 sendMu）。
-// 返回是否入队成功、通道是否已关闭。
+// trySendLocked attempts to enqueue one message (must hold sendMu).
+// Returns whether the enqueue succeeded and whether the channel is closed.
 func (a *Agent) trySendLocked(msg *protocol.Message) (queued, closed bool) {
 	if a.closed.Load() {
 		return false, true
@@ -285,7 +285,7 @@ func (a *Agent) trySendLocked(msg *protocol.Message) (queued, closed bool) {
 	}
 }
 
-// SendMessage 发送消息给 Agent
+// SendMessage sends a message to the Agent
 func (a *Agent) SendMessage(msg *protocol.Message) error {
 	a.sendMu.Lock()
 	defer a.sendMu.Unlock()
@@ -301,8 +301,8 @@ func (a *Agent) SendMessage(msg *protocol.Message) error {
 	}
 }
 
-// SendWithTimeout 在 timeout 内持续尝试入队（通道满时短间隔重试）。
-// 与 Close 并发安全；用于 RPC 请求等允许等待的发送方。
+// SendWithTimeout keeps trying to enqueue within timeout (retries at short intervals when the channel is full).
+// Concurrency-safe with Close; used by senders that can wait, such as RPC requests.
 func (a *Agent) SendWithTimeout(msg *protocol.Message, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {

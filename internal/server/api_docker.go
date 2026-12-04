@@ -154,10 +154,10 @@ func parseDockerContainerRoute(r *http.Request, segments []string, params map[st
 		}
 	case "logs":
 		if r.Method == http.MethodGet {
-			// 同步 logs 端点不支持 follow：容器日志经 GetLogs 循环读至
-			// EOF/1MB，follow=true 会在活动容器上阻塞到 1MB 累积或容器
-			// 停止（G6 循环读改动后尤其显著）。前端只用 tail/timestamps，
-			// 这里显式拒绝 follow，避免暴露挂起接口。
+			// The synchronous logs endpoint does not support follow: container logs are read in a loop by GetLogs until
+			// EOF/1MB; follow=true would block on an active container until 1MB accumulates or the container
+			// stops (especially noticeable after the G6 loop-read change). The frontend only uses tail/timestamps,
+			// so follow is explicitly rejected here to avoid exposing a hanging endpoint.
 			if raw := r.URL.Query().Get("follow"); raw != "" {
 				if v, err := strconv.ParseBool(raw); err == nil && v {
 					return "", fmt.Errorf("follow not supported on container logs endpoint")

@@ -9,28 +9,28 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 日志实时尾随（见 logs-design.md F4/F5）：
+// Live log tailing (see logs-design.md F4/F5):
 //
-//	POST /api/agents/{id}/logs/follow   body 同 query 参数，NDJSON 流式响应
+//	POST /api/agents/{id}/logs/follow   body same as query params, NDJSON streaming response
 //
-// 数据面 agent 经 proxy_data（proxyId="logs:<followId>"）推行，这里写入 HTTP 流；
-// 终止（agent 进程退出 / 上限 / stop）经 proxy_close 转为 eof 帧。客户端断开
-// （fetch abort）由 r.Context().Done() 感知，补发 logs.follow.stop。
-// 浏览类不记审计（F8，同查询纪律 D9）。
+// The data plane is pushed by the agent over proxy_data (proxyId="logs:<followId>"); this handler writes it into the HTTP stream;
+// termination (agent process exit / cap / stop) arrives over proxy_close and is turned into an eof frame. Client disconnect
+// (fetch abort) is sensed via r.Context().Done(), which then sends logs.follow.stop.
+// Browse-type operations are not audited (F8, same discipline as queries D9).
 
 const (
-	// logsFollowMaxGlobal / logsFollowMaxPerAgent server 侧 follow 上限（F5）
+	// logsFollowMaxGlobal / logsFollowMaxPerAgent server-side follow caps (F5)
 	logsFollowMaxGlobal   = 8
 	logsFollowMaxPerAgent = 2
-	logsFollowChanBuffer  = 256 // 行缓冲：吸收突发输出，满则丢帧（不堵 agent WS 读循环）
+	logsFollowChanBuffer  = 256 // line buffer: absorbs bursty output, frames are dropped when full (does not stall the agent WS read loop)
 	logsFollowProxyPrefix = "logs:"
 )
 
-// logsFollower 一个进行中的尾随流（与 terminalSessions 同款注册表模式）
+// logsFollower one in-progress tailing stream (same registry pattern as terminalSessions)
 type logsFollower struct {
 	agentID string
-	ch      chan string // agent 推来的行（含换行）
-	done    chan string // 终止 reason（buffered 1，close 路径不阻塞）
+	ch      chan string // lines pushed by the agent (including newline)
+	done    chan string // termination reason (buffered 1, the close path never blocks)
 	once    sync.Once
 }
 
@@ -40,8 +40,8 @@ var (
 	logsFollowsPerAgent = map[string]int{}
 )
 
-// registerLogsFollower 上限检查 + 注册（必须在 CallAgent follow.start 之前，
-// 否则 start 返回后 agent 的回填行早于注册到达会丢帧）
+// registerLogsFollower cap check + registration (must happen before CallAgent follow.start,
+// otherwise after start returns, agent backfill lines arriving before registration would drop frames)
 func registerLogsFollower(followID, agentID string) (*logsFollower, bool) {
 	logsFollowersMu.Lock()
 	defer logsFollowersMu.Unlock()
@@ -58,7 +58,7 @@ func registerLogsFollower(followID, agentID string) (*logsFollower, bool) {
 	return f, true
 }
 
-// removeLogsFollower 注销并返回 follower（不存在返回 nil，幂等）
+// removeLogsFollower deregisters and returns the follower (nil if absent, idempotent)
 func removeLogsFollower(followID string) *logsFollower {
 	logsFollowersMu.Lock()
 	defer logsFollowersMu.Unlock()
@@ -73,23 +73,23 @@ func removeLogsFollower(followID string) *logsFollower {
 	return f
 }
 
-// HandleLogsFollowData server.go proxy_data 分派入口（proxyId="logs:<followId>"）
+// HandleLogsFollowData server.go proxy_data dispatch entry (proxyId="logs:<followId>")
 func (s *Server) HandleLogsFollowData(proxyID string, data []byte) {
 	followID := strings.TrimPrefix(proxyID, logsFollowProxyPrefix)
 	logsFollowersMu.Lock()
 	f := logsFollowers[followID]
 	logsFollowersMu.Unlock()
 	if f == nil {
-		return // 流已断开/不存在：静默丢弃，agent 侧上限会自行收尾
+		return // stream already gone/absent: drop silently, the agent-side cap cleans itself up
 	}
 	select {
 	case f.ch <- string(data):
 	default:
-		// 背压丢弃：堵住会拖死 agent 消息读循环，256 行缓冲内个人场景够用
+		// backpressure drop: blocking would starve the agent message read loop, the 256-line buffer suffices for personal use
 	}
 }
 
-// HandleLogsFollowClose server.go proxy_close 分派入口：终止原因转 eof 帧
+// HandleLogsFollowClose server.go proxy_close dispatch entry: termination reason turned into an eof frame
 func (s *Server) HandleLogsFollowClose(proxyID, reason string) {
 	followID := strings.TrimPrefix(proxyID, logsFollowProxyPrefix)
 	f := removeLogsFollower(followID)
@@ -104,14 +104,14 @@ func (s *Server) HandleLogsFollowClose(proxyID, reason string) {
 	})
 }
 
-// handleAgentLogsFollow POST /api/agents/{id}/logs/follow（F4/F5/F6）
+// handleAgentLogsFollow POST /api/agents/{id}/logs/follow (F4/F5/F6)
 func (s *Server) handleAgentLogsFollow(w http.ResponseWriter, r *http.Request, agentID string) {
 	var payload logsQueryPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		s.handleError(w, r, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	// 校验与 query 完全同规则（F6）；since_minutes 对跟随无意义，忽略
+	// Validation uses exactly the same rules as query (F6); since_minutes is meaningless for following and is ignored
 	if err := validateLogsQuery(&payload); err != nil {
 		s.handleError(w, r, http.StatusBadRequest, err.Error())
 		return
@@ -170,7 +170,7 @@ func (s *Server) handleAgentLogsFollow(w http.ResponseWriter, r *http.Request, a
 	flusher.Flush()
 
 	defer func() {
-		// 客户端断开或 eof 收尾：确保 agent 侧进程停掉并清表
+		// client disconnect or eof finish: make sure the agent-side process is stopped and the tables are cleaned
 		if removeLogsFollower(followID) != nil {
 			stopAgent()
 		}
@@ -191,8 +191,8 @@ func (s *Server) handleAgentLogsFollow(w http.ResponseWriter, r *http.Request, a
 				return
 			}
 		case reason := <-f.done:
-			// 先排干已缓冲的数据帧再收尾：回填行与退出 close 可能同时
-			// 就绪（select 随机选中 done），不排干会丢尾部数据
+			// drain already-buffered data frames before finishing: backfill lines and the exit close may become
+			// ready together (select picks done at random), not draining would lose the tail data
 			for {
 				select {
 				case line := <-f.ch:
@@ -205,12 +205,12 @@ func (s *Server) handleAgentLogsFollow(w http.ResponseWriter, r *http.Request, a
 				}
 			}
 		case <-r.Context().Done():
-			return // defer 补发 follow.stop
+			return // defer sends follow.stop
 		}
 	}
 }
 
-// agentFollowError agent 拒绝 follow（区别于连不上，透传原错误信息）
+// agentFollowError the agent refused the follow (distinct from unreachable; the original error message is passed through)
 type agentFollowError struct{ msg string }
 
 func (e *agentFollowError) Error() string { return e.msg }

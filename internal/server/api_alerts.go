@@ -7,18 +7,18 @@ import (
 	"github.com/cuihairu/cockpit/internal/auth"
 )
 
-// ============ 警告/通知处理 ============
+// ============ alert/notification handling ============
 
-// handleAlertsList 获取警告列表或标记所有已读
+// handleAlertsList gets the alert list or marks all as read
 func (s *Server) handleAlertsList(w http.ResponseWriter, r *http.Request) {
-	// 获取当前用户
+	// Get the current user
 	_, ok := auth.GetUserFromContext(r)
 	if !ok {
 		s.handleError(w, r, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
-	// 处理标记所有已读的请求
+	// Handle the request to mark all as read
 	if r.Method == http.MethodPut && r.URL.Path == "/api/alerts/read-all" {
 		if err := s.db.MarkAllAlertsAsRead(); err != nil {
 			s.handleError(w, r, http.StatusInternalServerError, "Failed to mark all alerts as read")
@@ -33,7 +33,7 @@ func (s *Server) handleAlertsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	alerts, err := s.db.ListAlerts(50) // 最近50条
+	alerts, err := s.db.ListAlerts(50) // most recent 50
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to list alerts")
 		return
@@ -45,16 +45,16 @@ func (s *Server) handleAlertsList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAlertActions 处理警告操作
+// handleAlertActions handles alert actions
 func (s *Server) handleAlertActions(w http.ResponseWriter, r *http.Request, path string) {
-	// 获取当前用户
+	// Get the current user
 	_, ok := auth.GetUserFromContext(r)
 	if !ok {
 		s.handleError(w, r, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
-	parts := strings.Split(path, "/") // strings.Split 结果至少含一个元素
+	parts := strings.Split(path, "/") // strings.Split always returns at least one element
 
 	alertID := parts[0]
 	action := ""
@@ -70,7 +70,7 @@ func (s *Server) handleAlertActions(w http.ResponseWriter, r *http.Request, path
 	}
 }
 
-// handleMarkAlertAsRead 标记警告为已读
+// handleMarkAlertAsRead marks an alert as read
 func (s *Server) handleMarkAlertAsRead(w http.ResponseWriter, r *http.Request, id string) {
 	if err := s.db.MarkAlertAsRead(id); err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "Failed to mark alert as read")

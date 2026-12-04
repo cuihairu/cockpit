@@ -7,25 +7,25 @@ import (
 	"time"
 )
 
-// registerMetricsAPI 注册系统指标 API
+// registerMetricsAPI registers the system metrics API
 func (s *Server) registerMetricsAPI(mux *http.ServeMux) {
-	// 获取系统信息快照（所有 Agent）
+	// get system info snapshots (all Agents)
 	mux.HandleFunc("/api/metrics/snapshots", func(w http.ResponseWriter, r *http.Request) {
 		s.authService().Middleware(s.handleSnapshots)(w, r)
 	})
 
-	// 获取单个 Agent 的系统信息
+	// get a single Agent's system info
 	mux.HandleFunc("/api/metrics/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		s.authService().Middleware(s.handleSnapshot)(w, r)
 	})
 
-	// 获取历史指标
+	// get historical metrics
 	mux.HandleFunc("/api/metrics/history", func(w http.ResponseWriter, r *http.Request) {
 		s.authService().Middleware(s.handleMetricsHistory)(w, r)
 	})
 }
 
-// handleSnapshots 获取所有系统信息快照
+// handleSnapshots gets all system info snapshots
 func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -42,7 +42,7 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"data": snapshots})
 }
 
-// handleSnapshot 获取单个 Agent 的系统信息
+// handleSnapshot gets a single Agent's system info
 func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -65,7 +65,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(snapshot)
 }
 
-// handleMetricsHistory 获取历史指标
+// handleMetricsHistory gets historical metrics
 func (s *Server) handleMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -78,14 +78,14 @@ func (s *Server) handleMetricsHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 解析时间范围
+	// parse the time range
 	var start, end time.Time
 	if startStr := r.URL.Query().Get("start"); startStr != "" {
 		if ts, err := strconv.ParseInt(startStr, 10, 64); err == nil {
 			start = time.Unix(ts, 0)
 		}
 	} else {
-		// 默认最近24小时
+		// default to the last 24 hours
 		start = time.Now().Add(-24 * time.Hour)
 	}
 
@@ -97,7 +97,7 @@ func (s *Server) handleMetricsHistory(w http.ResponseWriter, r *http.Request) {
 		end = time.Now()
 	}
 
-	// 解析 limit
+	// parse the limit
 	limit := 1000
 	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
 		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
@@ -111,7 +111,7 @@ func (s *Server) handleMetricsHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 限制返回数量
+	// cap the number of results returned
 	if len(metrics) > limit {
 		metrics = metrics[:limit]
 	}

@@ -11,25 +11,25 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 防漂移检测 API（设计见 docs/guide/drift-design.md）。
-// 挂在 /api/agents/{id}/drift/... 下（serveAPI 的 /agents/ 分支转发到这里）：
+// Drift detection API (see docs/guide/drift-design.md for the design).
+// Mounted under /api/agents/{id}/drift/... (the /agents/ branch of serveAPI forwards here):
 //
-//	POST /api/agents/{id}/drift/check  全量比对（nginx/cron/stack 基线 vs 当前）
-//	POST /api/agents/{id}/drift/diff   单对象两侧全文（M3，{kind, name}）
-//	POST /api/agents/{id}/drift/record 手动登记基线「以当前为准」（M4，记审计）
+//	POST /api/agents/{id}/drift/check  full comparison (nginx/cron/stack baseline vs current)
+//	POST /api/agents/{id}/drift/diff   both sides' full text of a single object (M3, {kind, name})
+//	POST /api/agents/{id}/drift/record manually record a baseline "current state wins" (M4, audited)
 //
-// server 纯转发不落库（D11）；浏览类操作（check/diff）不记审计；agent 侧
-// 错误原样透传。
+// The server purely forwards without persisting (D11); browse-style operations (check/diff) record no audit; agent-side
+// errors are passed through verbatim.
 
-// driftDiffKinds drift.diff 允许的对象类型（与 agent 侧白名单一致）
+// driftDiffKinds are the object kinds allowed by drift.diff (matching the agent-side whitelist)
 var driftDiffKinds = map[string]bool{"nginx": true, "traefik": true, "cron": true, "stack": true}
 
-// driftDiffMaxNameLen diff 目标 name 长度上限（与 agent 侧同规则，双端防御）
+// driftDiffMaxNameLen is the length limit for the diff target name (same rules as the agent side, defense on both ends)
 const driftDiffMaxNameLen = 128
 
-// handleDriftConfig 全局巡检配置：GET 返回当前间隔与范围；PUT 校验后写入
-// Setting（见 drift-design.md M2/D17）。路径全局（/api/drift/config），
-// 不挂在 /agents/{id} 下——巡检配置非 per-agent。
+// handleDriftConfig handles the global scan config: GET returns the current interval and range; PUT validates then writes
+// to Setting (see drift-design.md M2/D17). The path is global (/api/drift/config),
+// not mounted under /agents/{id} - the scan config is not per-agent.
 func (s *Server) handleDriftConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -59,8 +59,8 @@ func (s *Server) handleDriftConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAgentDriftAPI 分发 /api/agents/{id}/drift/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/drift/check"）
+// handleAgentDriftAPI dispatches /api/agents/{id}/drift/{sub}
+// rest is the part after "/agents/" (of the form "{agentID}/drift/check")
 func (s *Server) handleAgentDriftAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/drift/"
 	idx := strings.Index(rest, suffix)
@@ -95,7 +95,7 @@ func (s *Server) handleAgentDriftAPI(w http.ResponseWriter, r *http.Request, res
 	}
 }
 
-// decodeDriftTarget 解析并校验 {kind, name}（diff 与 record 共用，双端同规则）
+// decodeDriftTarget parses and validates {kind, name} (shared by diff and record, same rules on both ends)
 func decodeDriftTarget(r *http.Request) (kind, name string, errMsg string, code int) {
 	var req struct {
 		Kind string `json:"kind"`
@@ -116,8 +116,8 @@ func decodeDriftTarget(r *http.Request) (kind, name string, errMsg string, code 
 	return req.Kind, req.Name, "", 0
 }
 
-// handleDriftDiff POST /drift/diff：{kind, name} 与 agent 同规则校验后转发
-// （M3/D21）。浏览性质不审计，与 check 一致。
+// handleDriftDiff handles POST /drift/diff: {kind, name} validated with the same rules as the agent, then forwarded
+// (M3/D21). Browse in nature, no audit, same as check.
 func (s *Server) handleDriftDiff(w http.ResponseWriter, r *http.Request, agentID string) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -134,8 +134,8 @@ func (s *Server) handleDriftDiff(w http.ResponseWriter, r *http.Request, agentID
 	})
 }
 
-// handleDriftRecord POST /drift/record：以当前内容登记基线（M4/D24）。
-// 用户主动变更漂移判定标准——仅成功转发后记审计（与 check/diff 浏览分流）。
+// handleDriftRecord handles POST /drift/record: record a baseline from the current content (M4/D24).
+// The user actively changes the drift criteria - audit only after a successful forward (separated from the check/diff browse flow).
 func (s *Server) handleDriftRecord(w http.ResponseWriter, r *http.Request, agentID string) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -155,7 +155,7 @@ func (s *Server) handleDriftRecord(w http.ResponseWriter, r *http.Request, agent
 	s.auditDriftRecord(r, agentID, kind, name)
 }
 
-// auditDriftRecord 登记基线审计（resourceID = kind/name，detail 记 agent）
+// auditDriftRecord audits baseline registration (resourceID = kind/name, detail records the agent)
 func (s *Server) auditDriftRecord(r *http.Request, agentID, kind, name string) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -167,8 +167,8 @@ func (s *Server) auditDriftRecord(r *http.Request, agentID, kind, name string) {
 		s.getClientIP(r), r.UserAgent())
 }
 
-// forwardDriftRPC 转发 RPC 并透传结果（与 forwardLogsRPC 同构）；返回是否
-// 成功（record 据此决定是否记审计——agent 失败不产生审计记录）
+// forwardDriftRPC forwards the RPC and passes the result through (same structure as forwardLogsRPC); returns whether
+// it succeeded (record uses this to decide whether to audit - an agent failure produces no audit record)
 func (s *Server) forwardDriftRPC(w http.ResponseWriter, r *http.Request, agentID, method string,
 	params map[string]interface{}) bool {
 

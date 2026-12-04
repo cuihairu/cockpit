@@ -24,40 +24,40 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// ACME 证书签发（设计见 docs/guide/acme-design.md）。
+// ACME certificate issuance (design in docs/guide/acme-design.md).
 //
-// 签发抽成 AcmeIssuer 接口：生产实现包 lego（DNS-01 + 多 DNS provider，
-// D13：Cloudflare/DNSPod/阿里云），测试注入 fake——完整 ACME 流程需要
-// 真实 CA，单测不跑真流程。
+// Issuance is abstracted into the AcmeIssuer interface: the production implementation wraps lego (DNS-01 + multiple DNS providers,
+// D13: Cloudflare/DNSPod/Aliyun), tests inject a fake -- the full ACME flow requires
+// a real CA, so unit tests do not run the real flow.
 //
-//	POST /api/acme/certs/{id}/issue → Issue(cert)（同步）
-//	巡检续期（acme_scan.go）→ Issue(cert)
+//	POST /api/acme/certs/{id}/issue → Issue(cert) (synchronous)
+//	Patrol renewal (acme_scan.go) → Issue(cert)
 
-// CA 目录两档（D4）：默认 staging（假证书不触生产限频），确认后切 production
+// CA directory has two tiers (D4): default staging (fake certificates do not trigger production rate limits), switch to production after confirmation
 const (
 	AcmeCADirectoryStaging    = "staging"
 	AcmeCADirectoryProduction = "production"
 )
 
-// 签发链路注入点：lego 客户端方法与 crypto 原语在生产路径恒成功（库语义
-// 保证），错误分支仅供测试覆盖。测试注入后务必 defer 恢复。
+// Issuance pipeline injection points: lego client methods and crypto primitives always succeed on the production path (library semantics
+// guarantee this); error branches exist only for test coverage. Always restore with defer after injecting in tests.
 var (
-	// generateAccountKeyPEMFn 账户私钥生成（测试注入失败覆盖 ensureAccount 防御）
+	// generateAccountKeyPEMFn generates the account private key (tests inject failure to cover the ensureAccount guard)
 	generateAccountKeyPEMFn = generateAccountKeyPEM
-	// legoNewClient lego 客户端构造（配置恒合法，错误分支不可达）
+	// legoNewClient constructs the lego client (config is always valid, error branch unreachable)
 	legoNewClient = lego.NewClient
-	// setDNS01Provider DNS-01 provider 挂载（lego v4 恒返回 nil，包装后可注入）
+	// setDNS01Provider mounts the DNS-01 provider (lego v4 always returns nil; wrapping makes it injectable)
 	setDNS01Provider = func(c *lego.Client, p challenge.Provider) error {
 		return c.Challenge.SetDNS01Provider(p)
 	}
-	// obtainCertificate 证书签发（测试注入假 Resource 覆盖落库路径）
+	// obtainCertificate issues the certificate (tests inject a fake Resource to cover the persistence path)
 	obtainCertificate = func(c *lego.Client, req certificate.ObtainRequest) (*certificate.Resource, error) {
 		return c.Certificate.Obtain(req)
 	}
-	// pemLeafNotAfterFn 叶子证书解析（测试注入固定时间）
+	// pemLeafNotAfterFn parses the leaf certificate (tests inject a fixed time)
 	pemLeafNotAfterFn = pemLeafNotAfter
-	// cryptoRandReader 账户密钥熵源（测试注入失败 reader，锁定 GenerateKey
-	// 对坏 reader 也成功的行为）
+	// cryptoRandReader is the entropy source for the account key (tests inject a failing reader to pin that GenerateKey
+	// also succeeds with a bad reader)
 	cryptoRandReader = rand.Reader
 )
 
@@ -66,22 +66,22 @@ var acmeDirectoryURLs = map[string]string{
 	AcmeCADirectoryProduction: "https://acme-v02.api.letsencrypt.org/directory",
 }
 
-// AcmeDNSConfig DNS provider 配置快照（D13）：provider 决定 ACME DNS-01
-// 用哪家 API，与 DNS 管理/DDNS 的 Cloudflare 专属判定语义分叉
+// AcmeDNSConfig is a snapshot of the DNS provider configuration (D13): the provider decides which API ACME DNS-01
+// uses; this diverges semantically from the Cloudflare-specific check in DNS management/DDNS
 type AcmeDNSConfig struct {
-	Provider        string // 空 = cloudflare（向后兼容）/ dnspod / alidns
+	Provider        string // empty = cloudflare (backward compatible) / dnspod / alidns
 	CloudflareToken string
-	DNSPodToken     string // "ID,Token" 合并格式
+	DNSPodToken     string // "ID,Token" combined format
 	AliAccessKey    string
 	AliSecretKey    string
 }
 
-// acmeDNSProviders ACME 支持的 provider 名单（API 层校验与文档对齐）
+// acmeDNSProviders is the list of providers ACME supports (API-layer validation aligned with the docs)
 var acmeDNSProviders = []string{"cloudflare", "dnspod", "alidns"}
 
-// newAcmeDNSConfig 从全局配置快照 ACME DNS provider 配置（D13）。
-// Start 用它构造延迟取值闭包；测试直构 Server{} 未走 Start 时
-// Server.acmeDNS() 也用它兜底，两路语义一致。
+// newAcmeDNSConfig snapshots the ACME DNS provider configuration from the global config (D13).
+// Start uses it to build the lazy-evaluation closure; when tests construct Server{} directly without Start,
+// Server.acmeDNS() also falls back to it, so both paths share the same semantics.
 func newAcmeDNSConfig(cfg *config.Config) AcmeDNSConfig {
 	if cfg == nil || cfg.DNS == nil {
 		return AcmeDNSConfig{}
@@ -100,7 +100,7 @@ func newAcmeDNSConfig(cfg *config.Config) AcmeDNSConfig {
 	return out
 }
 
-// Ready 返回凭据是否就绪；未就绪返回面向用户的缺失键提示（D13）
+// Ready reports whether credentials are ready; when not ready it returns a user-facing hint about missing keys (D13)
 func (c AcmeDNSConfig) Ready() (bool, string) {
 	provider := c.Provider
 	if provider == "" {
@@ -125,9 +125,9 @@ func (c AcmeDNSConfig) Ready() (bool, string) {
 	return true, ""
 }
 
-// dnsProvider 按 D13 工厂构造 lego DNS provider。provider 合法性与凭据
-// 校验统一前置到 Ready()（单一真源），未知 provider 到达不了 switch；
-// 若未来新增 provider 只改 Ready 漏改此处，nil factory fail-fast 即可暴露。
+// dnsProvider constructs the lego DNS provider via the D13 factory. Provider validity and credential
+// validation are uniformly hoisted into Ready() (single source of truth), so unknown providers never reach the switch;
+// if a future provider is added only to Ready and missed here, the nil factory fail-fast will expose it.
 func dnsProvider(cfg AcmeDNSConfig) (challenge.Provider, error) {
 	if ok, msg := cfg.Ready(); !ok {
 		return nil, errors.New(msg)
@@ -157,8 +157,8 @@ func dnsProvider(cfg AcmeDNSConfig) (challenge.Provider, error) {
 	return factory(cfg)
 }
 
-// acmeDNS 快照当前 ACME DNS provider 配置。acmeDNSConfig 闭包由 Start
-// 注入；测试直构 Server{} 未走 Start 时从 cfg 即时快照兜底（语义一致）。
+// acmeDNS snapshots the current ACME DNS provider configuration. The acmeDNSConfig closure is injected by Start;
+// when tests construct Server{} directly without Start, it falls back to an on-the-fly snapshot from cfg (same semantics).
 func (s *Server) acmeDNS() AcmeDNSConfig {
 	if s.acmeDNSConfig != nil {
 		return s.acmeDNSConfig()
@@ -166,7 +166,7 @@ func (s *Server) acmeDNS() AcmeDNSConfig {
 	return newAcmeDNSConfig(s.cfg)
 }
 
-// IssuedResult 一次签发的产物
+// IssuedResult is the output of one issuance
 type IssuedResult struct {
 	CertificatePEM string
 	IssuerPEM      string
@@ -174,12 +174,12 @@ type IssuedResult struct {
 	ExpiresAt      time.Time
 }
 
-// AcmeIssuer 签发接口
+// AcmeIssuer is the issuance interface
 type AcmeIssuer interface {
 	Issue(cert *storage.AcmeCert) (*IssuedResult, error)
 }
 
-// NewLegoIssuer 生产实现；dnsConfig 延迟取（config 加载后固定，测试可注入）
+// NewLegoIssuer is the production implementation; dnsConfig is fetched lazily (fixed after config load, injectable in tests)
 func NewLegoIssuer(db *storage.DB, dnsConfig func() AcmeDNSConfig) AcmeIssuer {
 	return &legoIssuer{db: db, dnsConfig: dnsConfig}
 }
@@ -189,7 +189,7 @@ type legoIssuer struct {
 	dnsConfig func() AcmeDNSConfig
 }
 
-// legoUser 实现 lego registration.User
+// legoUser implements lego registration.User
 type legoUser struct {
 	email string
 	reg   *registration.Resource
@@ -200,9 +200,9 @@ func (u *legoUser) GetEmail() string                        { return u.email }
 func (u *legoUser) GetRegistration() *registration.Resource { return u.reg }
 func (u *legoUser) GetPrivateKey() crypto.PrivateKey        { return u.key }
 
-// ensureAccount 惰性注册账户：无账户→生成 key 注册；已有账户（任意目录）→
-// 同一把 key 再 Register——ACME 按 key 幂等，同 key 不产生新账户
-// （账户 key 跨重启持久化，重复换 key 才会触发账户数限频，D5）。
+// ensureAccount lazily registers the account: no account → generate a key and register; existing account (any directory) →
+// register again with the same key -- ACME is idempotent per key, so the same key creates no new account
+// (the account key persists across restarts; only repeatedly rotating keys triggers account-count rate limits, D5).
 func (l *legoIssuer) ensureAccount(caDir, dirURL string) (*legoUser, error) {
 	acc, err := l.db.GetAcmeAccount()
 	switch {
@@ -234,7 +234,7 @@ func (l *legoIssuer) ensureAccount(caDir, dirURL string) (*legoUser, error) {
 	}
 	user.reg = reg
 
-	// 持久化（目录切换后 RegistrationURI 随最近一次注册覆盖——同 key 可在任何目录重注册）
+	// Persist (after a directory switch the RegistrationURI is overwritten by the most recent registration -- the same key can re-register in any directory)
 	acc.RegistrationURI = reg.URI
 	acc.CADirectory = caDir
 	if err := l.db.SaveAcmeAccount(acc); err != nil {
@@ -263,8 +263,8 @@ func (l *legoIssuer) Issue(cert *storage.AcmeCert) (*IssuedResult, error) {
 		return nil, fmt.Errorf("lego client: %w", err)
 	}
 
-	// DNS-01 provider 按 D13 工厂构造（凭据缺失/未知 provider 各报各的键）；
-	// 默认顺序传播策略查 authoritative NS，不盲等固定时长（D8）
+	// The DNS-01 provider is constructed via the D13 factory (missing credentials / unknown provider each report their own key);
+	// the default sequential propagation strategy queries authoritative NS instead of blindly waiting a fixed duration (D8)
 	provider, err := dnsProvider(dnsCfg)
 	if err != nil {
 		return nil, err
@@ -273,7 +273,7 @@ func (l *legoIssuer) Issue(cert *storage.AcmeCert) (*IssuedResult, error) {
 		return nil, fmt.Errorf("set dns01 provider: %w", err)
 	}
 
-	// Bundle=false：叶子与中间证书分开取，两段 PEM 分别落库（D6）
+	// Bundle=false: leaf and intermediate certificates are fetched separately, and the two PEM segments are persisted separately (D6)
 	res, err := obtainCertificate(client, certificate.ObtainRequest{
 		Domains: cert.Domains,
 		Bundle:  false,
@@ -294,12 +294,12 @@ func (l *legoIssuer) Issue(cert *storage.AcmeCert) (*IssuedResult, error) {
 	}, nil
 }
 
-// generateAccountKeyPEM 生成 ECDSA P-256 账户私钥并编 PEM
+// generateAccountKeyPEM generates an ECDSA P-256 account private key and encodes it as PEM
 func generateAccountKeyPEM() (string, error) {
-	// Go 1.26：ecdsa.GenerateKey 对失败的熵源 reader 也返回成功（行为锁定见
-	// TestCovFinalAcmeCryptoRand），错误分支在该版本下不可达
+	// Go 1.26: ecdsa.GenerateKey returns success even with a failing entropy reader (behavior pinned in
+	// TestCovFinalAcmeCryptoRand); the error branch is unreachable under that version
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), cryptoRandReader)
-	// 有效 P-256 私钥的 Marshal 恒成功
+	// Marshaling a valid P-256 private key always succeeds
 	der, _ := x509.MarshalECPrivateKey(key)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})), nil
 }
@@ -312,7 +312,7 @@ func loadAccountKey(pemStr string) (crypto.PrivateKey, error) {
 	return x509.ParseECPrivateKey(block.Bytes)
 }
 
-// pemLeafNotAfter 从证书 PEM（第一段 CERTIFICATE block）解叶子证书 NotAfter
+// pemLeafNotAfter extracts the leaf certificate NotAfter from the certificate PEM (first CERTIFICATE block)
 func pemLeafNotAfter(certPEM []byte) (time.Time, error) {
 	block, _ := pem.Decode(certPEM)
 	if block == nil {

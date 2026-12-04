@@ -7,14 +7,14 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 防火墙规则集快照 API（设计见 docs/guide/firewall-design.md D9）。
+// Firewall ruleset snapshot API (see docs/guide/firewall-design.md D9 for the design).
 //
-//	GET /api/agents/{id}/firewall/status   单机规则集快照（纯转发不落库）
+//	GET /api/agents/{id}/firewall/status   single-host ruleset snapshot (pure forwarding, no persistence)
 //
-// 浏览类端点不记审计；agent 侧错误原样透传，输出由 provider 白名单构造。
+// Browse-style endpoints record no audit; agent-side errors are passed through verbatim, and the output is constructed from the provider whitelist.
 
-// handleAgentFirewallAPI 分发 /api/agents/{id}/firewall/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/firewall/status"）
+// handleAgentFirewallAPI dispatches /api/agents/{id}/firewall/{sub}
+// rest is the part after "/agents/" (of the form "{agentID}/firewall/status")
 func (s *Server) handleAgentFirewallAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/firewall/"
 	idx := strings.Index(rest, suffix)

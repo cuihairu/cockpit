@@ -15,62 +15,62 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 执行 Job API（设计见 docs/guide/jobs-design.md；异步化见 workflow-design.md W1）。
+// Job execution API (design see docs/guide/jobs-design.md; async flow see workflow-design.md W1).
 //
-//	POST /api/jobs             创建 Job，后台执行，立即 201 返回 pending 视图
-//	GET  /api/jobs             最近 Job 列表（倒序，limit 50；支持过滤）
-//	GET  /api/jobs/{id}        单条详情（含输出）
-//	POST /api/jobs/{id}/cancel 取消 pending/running Job（W3 + M2c C6）
+//	POST /api/jobs             create a Job, runs in the background, returns 201 immediately with the pending view
+//	GET  /api/jobs             recent jobs list (reverse order, limit 50; supports filtering)
+//	GET  /api/jobs/{id}        single job detail (includes output)
+//	POST /api/jobs/{id}/cancel cancel a pending/running Job (W3 + M2c C6)
 //
-// 执行流：校验 → 建 Job(pending) → 后台 goroutine CallAgent(job.exec) →
-// 终态 success/failed 回写 + 审计 job_run。目标 agent 离线一律 503（先查
-// registry，与 cron 同口径）。
+// Execution flow: validate → create Job (pending) → background goroutine CallAgent(job.exec) →
+// final-state success/failed write-back + job_run audit. If the target agent is offline, always 503 (check the
+// registry first, same standard as cron).
 type jobCreatePayload struct {
 	Type       string                 `json:"type"`
 	Target     string                 `json:"target"`
-	Targets    []string               `json:"targets,omitempty"`    // 多目标扇出（M2b F1）：仅 workflow steps 合法
-	DependsOn  []string               `json:"depends_on,omitempty"` // 依赖门控（M2e G1）：仅 workflow steps 合法
+	Targets    []string               `json:"targets,omitempty"`    // multi-target fan-out (M2b F1): only legal in workflow steps
+	DependsOn  []string               `json:"depends_on,omitempty"` // dependency gating (M2e G1): only legal in workflow steps
 	Parameters map[string]interface{} `json:"parameters"`
 }
 
-// jobTypes 允许的 Job 类型 → agent RPC method（最小闭环仅 agent.exec；
-// 新类型在此登记并补文档/前端类型映射）
+// jobTypes allowed Job types → agent RPC methods (minimal loop only agent.exec;
+// register new types here and update the docs/frontend type mapping)
 var jobTypes = map[string]string{
 	"agent.exec": "job.exec",
 }
 
-// jobCancelMethod 取消信号 RPC 方法（M2c C1）：params {id} 按 dispatchJob
-// 下发时带入的 Job ID 定位 agent 侧在途执行
+// jobCancelMethod the cancel-signal RPC method (M2c C1): params {id} locates the agent-side in-flight
+// execution by the Job ID carried in at dispatchJob time
 const jobCancelMethod = "job.cancel"
 
-// jobSubmitRequest standalone Job 提交体：payload + 审批门开关（M2d）。
-// Approval 仅 server 侧消费，不进 agent 参数、不进 workflow steps（步骤级
-// 审批会在 advanceWorkflow 造不可复活的等待点，明确不支持）。
+// jobSubmitRequest standalone Job submission body: payload + approval-gate switch (M2d).
+// Approval is consumed only on the server side; it does not enter agent params or workflow steps (step-level
+// approval would create an unrevivable waiting point in advanceWorkflow -- explicitly unsupported).
 type jobSubmitRequest struct {
 	jobCreatePayload
-	Approval string `json:"approval,omitempty"` // "required" = 先落审批门，待批准后派发
+	Approval string `json:"approval,omitempty"` // "required" = land in the approval gate first, dispatch after approval
 }
 
-// approvalRequired 审批开关唯一合法取值。
+// approvalRequired the only legal value of the approval switch.
 const approvalRequired = "required"
 
-// submitFail 可写响应的提交失败面（submitJob 供直接创建与批准后派发共用）。
+// submitFail the writable-response submission failure surface (shared by submitJob for direct creation and post-approval dispatch).
 type submitFail struct {
 	code int
 	msg  string
 }
 
-// submitJob 校验→建行(pending)→后台派发（handleJobCreate 与审批门批准后
-// 共用的收口，M2d）：目标必须在线（离线 503 不建幽灵记录）。
+// submitJob validate → create row (pending) → background dispatch (the shared convergence
+// of handleJobCreate and post-approval dispatch, M2d): the target must be online (offline → 503, no ghost rows created).
 func (s *Server) submitJob(p *jobCreatePayload, actor string) (*jobView, *submitFail) {
 	if err := validateJobPayload(p); err != nil {
 		return nil, &submitFail{http.StatusBadRequest, err.Error()}
 	}
-	// targets 扇出仅 workflow steps 合法（M2b F1）：standalone Job 单目标语义
+	// targets fan-out is only legal in workflow steps (M2b F1): standalone Job has single-target semantics
 	if len(p.Targets) > 0 {
 		return nil, &submitFail{http.StatusBadRequest, "targets is only valid in workflow steps"}
 	}
-	// depends_on 依赖门控仅 workflow steps 合法（M2e G1）：standalone 无编排语义
+	// depends_on dependency gating is only legal in workflow steps (M2e G1): standalone has no orchestration semantics
 	if len(p.DependsOn) > 0 {
 		return nil, &submitFail{http.StatusBadRequest, "depends_on is only valid in workflow steps"}
 	}
@@ -78,8 +78,8 @@ func (s *Server) submitJob(p *jobCreatePayload, actor string) (*jobView, *submit
 		return nil, &submitFail{http.StatusServiceUnavailable, "agent offline"}
 	}
 
-	// 可靠性守卫（task-recovery-design §6.1/§6.3）：执行窗口门控 + 在途同键
-	// 去重（重复提交同 type+target+params 只落一条）
+	// reliability guards (task-recovery-design §6.1/§6.3): execution-window gating + in-flight same-key
+	// dedup (repeated submission of the same type+target+params lands only one row)
 	if fail := s.submitJobGuard(p); fail != nil {
 		return nil, fail
 	}
@@ -99,16 +99,16 @@ func (s *Server) submitJob(p *jobCreatePayload, actor string) (*jobView, *submit
 		return nil, &submitFail{http.StatusInternalServerError, "failed to create job"}
 	}
 
-	// 视图在派发前取定：goroutine 会原地改 job 状态（pending→running→终态），
-	// 先快照保证 201 响应体恒为 pending（W1 契约），并与后台写互不竞争
+	// the view is fixed before dispatch: the goroutine mutates the job state in place (pending→running→final),
+	// snapshot first so the 201 response body is always pending (the W1 contract) and never races the background write
 	view := toJobView(job)
 
-	// 后台派发：终态回写 + 审计在 goroutine 内完成（HTTP 请求即时返回）
+	// background dispatch: final-state write-back + audit are done inside the goroutine (the HTTP request returns immediately)
 	s.goBg(func() { s.dispatchJobAsync(job, *p, actor) })
 	return &view, nil
 }
 
-// handleJobsAPI 分发 /api/jobs[/{id}[/cancel]]
+// handleJobsAPI dispatches /api/jobs[/{id}[/cancel]]
 func (s *Server) handleJobsAPI(w http.ResponseWriter, r *http.Request, path string) {
 	switch {
 	case path == "/jobs" && r.Method == http.MethodGet:
@@ -121,7 +121,7 @@ func (s *Server) handleJobsAPI(w http.ResponseWriter, r *http.Request, path stri
 			s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
 			return
 		}
-		// POST /api/jobs/{id}/cancel：pending 可撤（W3）/ running 可撤（M2c C6）
+		// POST /api/jobs/{id}/cancel: pending is revocable (W3) / running is revocable (M2c C6)
 		if id, ok := strings.CutSuffix(rest, "/cancel"); ok && id != "" {
 			if r.Method != http.MethodPost {
 				s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -130,7 +130,7 @@ func (s *Server) handleJobsAPI(w http.ResponseWriter, r *http.Request, path stri
 			s.handleJobCancel(w, r, id)
 			return
 		}
-		// POST /api/jobs/{id}/retry：人工重试（task-recovery-design §6.2）
+		// POST /api/jobs/{id}/retry: manual retry (task-recovery-design §6.2)
 		if id, ok := strings.CutSuffix(rest, "/retry"); ok && id != "" {
 			if r.Method != http.MethodPost {
 				s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -149,7 +149,7 @@ func (s *Server) handleJobsAPI(w http.ResponseWriter, r *http.Request, path stri
 	}
 }
 
-// validateJobPayload 入参加校验（type/target/parameters 结构与长度）
+// validateJobPayload validates the input (type/target/parameters structure and length)
 func validateJobPayload(p *jobCreatePayload) error {
 	if p.Type == "" {
 		return fmt.Errorf("type is required")
@@ -176,7 +176,7 @@ func validateJobPayload(p *jobCreatePayload) error {
 	return nil
 }
 
-// handleJobsList 最近 Job 列表（倒序；status/target/type/workflow_run_id 过滤）
+// handleJobsList recent jobs list (reverse order; filter by status/target/type/workflow_run_id)
 func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	jobs, err := s.db.ListJobsFiltered(
@@ -192,7 +192,7 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"jobs": out})
 }
 
-// jobView API 视图：Parameters 解析为对象返回（库内存 JSON 串）
+// jobView API view: Parameters returned parsed as an object (stored in DB as a JSON string)
 type jobView struct {
 	ID         string                 `json:"id"`
 	Type       string                 `json:"type"`
@@ -206,7 +206,7 @@ type jobView struct {
 	CreatedAt  time.Time              `json:"createdAt"`
 	StartedAt  *time.Time             `json:"startedAt,omitempty"`
 	FinishedAt *time.Time             `json:"finishedAt,omitempty"`
-	// RetriedFrom 原 Job id（人工重试溯源链；空 = 原始创建，task-recovery-design §6.2）
+	// RetriedFrom the original Job id (manual-retry provenance chain; empty = original creation, task-recovery-design §6.2)
 	RetriedFrom string `json:"retriedFrom,omitempty"`
 }
 
@@ -234,20 +234,20 @@ func toJobView(j *storage.Job) jobView {
 	return v
 }
 
-// handleJobGet 单条详情
+// handleJobGet single job detail
 func (s *Server) handleJobGet(w http.ResponseWriter, r *http.Request, id string) {
 	job, err := s.db.GetJob(id)
 	if err != nil {
-		// 唯一主键查询：查不到即 404（无其它失败面）
+		// unique primary-key lookup: not found means 404 (no other failure surface)
 		s.handleError(w, r, http.StatusNotFound, "job not found")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, toJobView(job))
 }
 
-// handleJobCreate 创建 Job，后台执行（workflow-design W1：创建即返回 pending，
-// dispatch 转 goroutine；消费方经台账/详情轮询终态）。approval="required" 时
-// 不建 Job，改落审批记录（M2d），202 返回审批视图。
+// handleJobCreate creates a Job and runs it in the background (workflow-design W1: creation returns pending immediately,
+// dispatch moves to a goroutine; consumers poll the ledger/detail for the final state). With approval="required"
+// no Job is created; an approval record is landed instead (M2d), and 202 returns the approval view.
 func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request) {
 	var req jobSubmitRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -264,7 +264,7 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request) {
 		username = userInfo.Username
 	}
 
-	// 审批门：先校验（批准后原样派发，坏 payload 不能进审批），落记录即返
+	// approval gate: validate first (after approval it is dispatched verbatim, a bad payload must not enter the approval), return once the record lands
 	if req.Approval == approvalRequired {
 		if err := validateJobPayload(&req.jobCreatePayload); err != nil {
 			s.handleError(w, r, http.StatusBadRequest, err.Error())
@@ -294,13 +294,13 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusCreated, view)
 }
 
-// dispatchJobAsync 后台派发单条 Job：pending → running → 终态回写 + 审计
+// dispatchJobAsync dispatches a single Job in the background: pending → running → final-state write-back + audit
 func (s *Server) dispatchJobAsync(job *storage.Job, payload jobCreatePayload, actor string) {
 	now := time.Now()
 	job.Status = storage.JobStatusRunning
 	job.StartedAt = &now
 	if err := s.db.UpdateJob(job); err != nil {
-		// 状态无法回写不阻碍执行（下一次 UpdateJob 会覆盖）
+		// a failed running-state write-back does not block execution (the next UpdateJob overwrites it)
 		log.Printf("jobs: update running state failed: %v", err)
 	}
 
@@ -310,9 +310,9 @@ func (s *Server) dispatchJobAsync(job *storage.Job, payload jobCreatePayload, ac
 	job.FinishedAt = &finished
 	job.Output, job.Error, job.ExitCode = jobErr.Output, jobErr.Message, jobErr.ExitCode
 
-	// C7 取消守卫：回写前重读，若取消写已落 cancelled（exec 被 job.cancel
-	// 击杀）则保留 cancelled——取消与执行回写的竞态由库内状态收敛，终态
-	// 不被覆盖（output/exit_code/error 补进台账供查）
+	// C7 cancel guard: re-read before write-back; if the cancellation write already landed cancelled (exec killed
+	// by job.cancel), keep cancelled -- the race between cancellation and execution write-back is converged by the in-DB state, the final state
+	// is not overwritten (output/exit_code/error are backfilled into the ledger for inspection)
 	if fresh, err := s.db.GetJob(job.ID); err == nil && fresh.Status == storage.JobStatusCancelled {
 		job.Status = storage.JobStatusCancelled
 		if err := s.db.MarkJobCancelledOutput(job.ID, job.Output, job.Error, job.ExitCode); err != nil {
@@ -329,7 +329,7 @@ func (s *Server) dispatchJobAsync(job *storage.Job, payload jobCreatePayload, ac
 		}
 	}
 
-	// 审计：命令入参进 details（与 cron_apply 同口径），不涉及凭据
+	// audit: command inputs go into details (same standard as cron_apply), no credentials involved
 	details := map[string]interface{}{
 		"type":   job.Type,
 		"target": job.Target,
@@ -340,9 +340,9 @@ func (s *Server) dispatchJobAsync(job *storage.Job, payload jobCreatePayload, ac
 		details, "", "")
 }
 
-// handleJobCancel 取消 Job（W3 pending 可撤；M2c C6 running 可撤：RPC
-// job.cancel 击杀在途进程组，agent 不可达则如实拒绝——绝不假称已停）。
-// 终态一律 409；pending→running 翻转竞态由 cancelJob 内部条件 UPDATE 收敛。
+// handleJobCancel cancels a Job (W3: pending is revocable; M2c C6: running is revocable: the RPC
+// job.cancel kills the in-flight process group; if the agent is unreachable it is honestly refused -- never falsely claims stopped).
+// Final states always get 409; the pending→running flip race is converged by the conditional UPDATE inside cancelJob.
 func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request, id string) {
 	job, err := s.db.GetJob(id)
 	if err != nil {
@@ -370,10 +370,10 @@ func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request, id stri
 	s.writeJSON(w, http.StatusOK, toJobView(updated))
 }
 
-// cancelJob 按 Job 状态落取消（C6）：pending → 条件 UPDATE（DB-only，未派发
-// 无进程可杀）；running → RPC job.cancel 击杀 + 条件 UPDATE；终态 → 拒绝。
-// pending 条件更新 0 行 = 状态已翻转（dispatch 启动）——重读库内新状态重走
-// 一次（状态只前进，递归至多一层不死循环）。返回非 nil 即 409 文案。
+// cancelJob lands the cancellation according to the Job state (C6): pending → conditional UPDATE (DB-only, nothing dispatched,
+// no process to kill); running → RPC job.cancel kill + conditional UPDATE; final state → refuse.
+// A pending conditional update hitting 0 rows = the state already flipped (dispatch started) -- re-read the fresh in-DB state and go
+// once more (state only moves forward, the recursion is at most one level, no infinite loop). A non-nil return is the 409 message.
 func (s *Server) cancelJob(job *storage.Job) error {
 	switch job.Status {
 	case storage.JobStatusPending:
@@ -399,8 +399,8 @@ func (s *Server) cancelJob(job *storage.Job) error {
 			return errors.New("failed to cancel job")
 		}
 		if hit == 0 {
-			// 击杀与回写竞态：exec 先到把终态落了（success/failed）——
-			// 其真实终态优先，如实拒绝本次取消
+			// race between kill and write-back: exec landed the final state first (success/failed) --
+			// its true final state wins, honestly refuse this cancellation
 			return errors.New("job already finished")
 		}
 		return nil
@@ -409,22 +409,22 @@ func (s *Server) cancelJob(job *storage.Job) error {
 	}
 }
 
-// jobExecError RPC 执行结果（成功性 + 输出/退出码/错误讯息）
+// jobExecError RPC execution result (success + output/exit code/error message)
 type jobExecError struct {
 	Output   string
 	Message  string
 	ExitCode int
 }
 
-// dispatchJob 经 CallAgent 下发 job.<type> 动作并归纳执行结果
+// dispatchJob sends the job.<type> action via CallAgent and summarizes the execution result
 func (s *Server) dispatchJob(job *storage.Job, payload jobCreatePayload) (bool, jobExecError) {
 	method := jobTypes[job.Type]
 	fail := func(msg string) (bool, jobExecError) {
 		return false, jobExecError{Message: msg, ExitCode: -1}
 	}
 
-	// M2c C1：Job ID 随参数下发——agent 侧据此注册取消句柄（job.cancel 按
-	// id 定位）。原参数其余字段原样透传
+	// M2c C1: the Job ID is sent along with the params -- the agent side registers the cancel handle on it (job.cancel locates
+	// by id). The other fields of the original params are passed through verbatim
 	params := payload.Parameters
 	if params == nil {
 		params = map[string]interface{}{}
@@ -455,7 +455,7 @@ func (s *Server) dispatchJob(job *storage.Job, payload jobCreatePayload) (bool, 
 		Message:  stringField(data, "error"),
 		ExitCode: intField(data, "exit_code"),
 	}
-	// 非零退出码/异常讯息 → failed（输出仍带回展示）
+	// non-zero exit code / error message → failed (the output is still returned for display)
 	if je.ExitCode != 0 || je.Message != "" {
 		return false, je
 	}

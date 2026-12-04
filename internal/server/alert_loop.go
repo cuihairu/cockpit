@@ -10,12 +10,12 @@ import (
 	"github.com/cuihairu/cockpit/internal/config"
 )
 
-// cleanupLoop 定期清理离线 Agent 与过期终端录制
-// cleanupLoop 间隔。包级变量仅为测试可注入，默认值即生产取值。
+// cleanupLoop periodically cleans up offline Agents and expired terminal recordings
+// cleanupLoop interval. Package-level variables exist only for test injection; the defaults are the production values.
 var cleanupLoopInterval = 30 * time.Second
 
-// applyAgentExpireEnv 让 AGENT_EXPIRE_MINUTES 环境变量覆盖 yaml 的
-// agent.expire_minutes（部署面习惯用 env 调运行参数，见 /etc/default/cockpit-server）。
+// applyAgentExpireEnv lets the AGENT_EXPIRE_MINUTES environment variable override the yaml
+// agent.expire_minutes (deployment surfaces habitually tune runtime parameters via env, see /etc/default/cockpit-server).
 func applyAgentExpireEnv(cfg *config.Config) {
 	raw := os.Getenv("AGENT_EXPIRE_MINUTES")
 	if raw == "" || cfg == nil || cfg.Agent == nil {
@@ -29,8 +29,8 @@ func applyAgentExpireEnv(cfg *config.Config) {
 	cfg.Agent.ExpireMinutes = v
 }
 
-// agentExpireThreshold Agent 过期判定阈值；0 = 自动过期已关闭（配置为负值）。
-// nil-safe：测试直接构造 &Server{} 不带 cfg 时也返回默认 5 分钟。
+// agentExpireThreshold is the Agent expiry threshold; 0 = automatic expiry disabled (config set to a negative value).
+// nil-safe: when tests construct &Server{} directly without cfg it also returns the default 5 minutes.
 func (s *Server) agentExpireThreshold() time.Duration {
 	const def = 5
 	minutes := def
@@ -43,11 +43,11 @@ func (s *Server) agentExpireThreshold() time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
-// expireStaleAgents 过期 Agent 自动判定（D-2026-10-08-3，用户「清理过期
-// agent」闭环）：把 DB 里 last_seen 超过阈值仍标 online 的假在线行批量标
-// offline，并顺带释放其内存注册表资源（关连接）。列表侧的过期隐藏由 web
-// 按 /api/status 下发的 agentExpireMinutes 执行——DB 行不删，密钥/标签/
-// 档案保留，物理清除走既有手动「清理离线 agent」钮。
+// expireStaleAgents performs automatic stale Agent determination (D-2026-10-08-3, the user's "clean up stale
+// agents" loop): batch-mark as offline the falsely-online rows in the DB whose last_seen exceeds the threshold but still marked
+// online, and also release their in-memory registry resources (close connections). Expiry hiding on the list side is done by web
+// using the agentExpireMinutes delivered under /api/status -- the DB row is not deleted; keys/tags/
+// profiles are kept, and physical removal goes through the existing manual "clean up offline agents" button.
 func (s *Server) expireStaleAgents() {
 	threshold := s.agentExpireThreshold()
 	if threshold <= 0 {
@@ -59,7 +59,7 @@ func (s *Server) expireStaleAgents() {
 		return
 	}
 	for _, id := range stale {
-		// 资源释放：Unregister 内部已 Close（关 Send 通道 + WS 连接）
+		// Resource release: Unregister already Closes internally (closes the Send channel + WS connection)
 		s.registry.Unregister(id)
 	}
 	if len(stale) > 0 {
@@ -81,9 +81,9 @@ func (s *Server) cleanupLoop() {
 			if len(removed) > 0 {
 				log.Printf("Cleaned up offline agents: %v", removed)
 			}
-			// 过期判定：心跳/上报超阈值 → 假在线标离线 + 资源释放（有日志）
+			// Expiry determination: heartbeat/report exceeds threshold → falsely-online marked offline + resource release (with logging)
 			s.expireStaleAgents()
-			// 过期终端录制清理（小时节流，见 recording-design.md D6）
+			// Expired terminal recording cleanup (hourly throttle, see recording-design.md D6)
 			if time.Since(lastRecordingCleanup) > recordingCleanupInterval {
 				lastRecordingCleanup = time.Now()
 				s.cleanupExpiredRecordings()
@@ -94,21 +94,21 @@ func (s *Server) cleanupLoop() {
 	}
 }
 
-// alertCheckLoop 定期检查并生成警告
-// 各间隔/延迟。包级变量仅为测试可注入，默认值即生产取值。
+// alertCheckLoop periodically checks and generates alerts
+// Various intervals/delays. Package-level variables exist only for test injection; the defaults are the production values.
 var (
-	alertCheckStartDelay = 5 * time.Second // 等待服务完全启动
-	alertCheckInterval   = time.Hour       // 每小时检查一次
-	alertCleanupInterval = 24 * time.Hour  // 每天清理旧警告
+	alertCheckStartDelay = 5 * time.Second // wait for the service to fully start
+	alertCheckInterval   = time.Hour       // check once per hour
+	alertCleanupInterval = 24 * time.Hour  // clean up old alerts daily
 )
 
 func (s *Server) alertCheckLoop() {
-	// 启动时立即执行一次（延迟先读到局部量：该 goroutine 不再读包级变量，
-	// 测试注入/恢复与之并发安全；ctx 取消时不再补跑）
+	// Run once immediately at startup (read the delay into a local first: this goroutine no longer reads package-level variables,
+	// making test injection/restore concurrency-safe with it; do not run again when ctx is canceled)
 	delay := alertCheckStartDelay
-	// 一次性延迟任务入 bgWG 计数：它比 alertCheckLoop 本体活得久（外层循环
-	// 收到 ctx.Done 就退出，这个 goroutine 才刚跑 runAlertChecks），不跟踪
-	// 就会在 DB 关闭后写库
+	// Count the one-shot delayed task into bgWG: it outlives alertCheckLoop itself (the outer loop
+	// exits on ctx.Done, while this goroutine has just started runAlertChecks); without tracking
+	// it would write to the DB after it is closed
 	s.goBg(func() {
 		select {
 		case <-time.After(delay):
@@ -135,33 +135,33 @@ func (s *Server) alertCheckLoop() {
 	}
 }
 
-// runAlertChecks 执行警告检查
+// runAlertChecks runs alert checks
 func (s *Server) runAlertChecks() {
 	generator := alert.NewGenerator(s.db, s.notifier, s.cfg.Notification)
 	generator.CheckAllChecks()
 	log.Println("Alert checks completed")
 }
 
-// cleanupOldAlerts 清理旧警告
+// cleanupOldAlerts cleans up old alerts
 func (s *Server) cleanupOldAlerts() {
 	generator := alert.NewGenerator(s.db, s.notifier, s.cfg.Notification)
-	generator.CleanupOldAlerts(30 * 24 * time.Hour) // 保留30天
+	generator.CleanupOldAlerts(30 * 24 * time.Hour) // keep for 30 days
 	log.Println("Old alerts cleaned up")
 }
 
-// metricsCleanupLoop 清理旧的系统指标
+// metricsCleanupLoop cleans up old system metrics
 var (
-	metricsCleanupInterval = 24 * time.Hour // 每天凌晨3点清理
-	// metricsCleanupFirstWait 计算距下次凌晨 3 点的等待时长。
-	// 包级变量仅为测试可注入，默认值即生产取值。
+	metricsCleanupInterval = 24 * time.Hour // clean up daily at 3 AM
+	// metricsCleanupFirstWait computes the wait until the next 3 AM.
+	// The package-level variable exists only for test injection; the default is the production value.
 	metricsCleanupFirstWait = func() time.Duration {
 		return nextMetricsCleanupWait(time.Now())
 	}
 )
 
-// nextMetricsCleanupWait 纯函数版首等时长：传入 now 计算距下一个凌晨 3 点的
-// 等待（已过今天 3 点则顺延明天）。抽出为可注入时间源的纯函数，使「顺延」
-// 分支可在任意钟点被确定性测试（原闭包体内分支只在 03:00 后运行才执行）。
+// nextMetricsCleanupWait is the pure-function first-wait duration: pass now to compute the wait until the next 3 AM
+// (if today's 3 AM has passed, defer to tomorrow). Extracted as a pure function with an injectable time source so the "defer"
+// branch can be deterministically tested at any hour (the original closure-body branch only executed when run after 03:00).
 func nextMetricsCleanupWait(now time.Time) time.Duration {
 	nextCleanup := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location())
 	if nextCleanup.Before(now) {
@@ -174,9 +174,9 @@ func (s *Server) metricsCleanupLoop() {
 	ticker := time.NewTicker(metricsCleanupInterval)
 	defer ticker.Stop()
 
-	// 启动时先等待到下次清理时间（最长近 24h，必须可被 ctx 打断：
-	// 该 goroutine 在 bgWG 里被 Shutdown 等待，裸 Sleep 会让关闭挂到
-	// 次日凌晨 3 点）
+	// At startup, first wait until the next cleanup time (up to nearly 24h; must be interruptible by ctx:
+	// this goroutine is awaited by Shutdown in bgWG, and a bare Sleep would hang shutdown until
+	// 3 AM the next day)
 	select {
 	case <-time.After(metricsCleanupFirstWait()):
 	case <-s.ctx.Done():
@@ -184,7 +184,7 @@ func (s *Server) metricsCleanupLoop() {
 	}
 
 	for {
-		// 清理30天前的数据
+		// clean up data older than 30 days
 		count, err := s.db.CleanupOldMetrics(30 * 24 * time.Hour)
 		if err != nil {
 			log.Printf("Failed to cleanup old metrics: %v", err)
@@ -194,7 +194,7 @@ func (s *Server) metricsCleanupLoop() {
 
 		select {
 		case <-ticker.C:
-			// 继续下一次清理
+			// continue to the next cleanup
 		case <-s.ctx.Done():
 			return
 		}

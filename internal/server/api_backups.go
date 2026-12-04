@@ -18,17 +18,17 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 备份管理 API（设计见 docs/guide/backup-design.md）。
+// Backup management API (design in docs/guide/backup-design.md).
 //
-//	GET    /api/backups/configs                 配置列表
-//	POST   /api/backups/configs                 创建配置（审计）
-//	PUT    /api/backups/configs/{id}            更新配置（审计）
-//	DELETE /api/backups/configs/{id}            删除配置，级联删历史（审计）
-//	POST   /api/backups/configs/{id}/run        立即运行一次（审计）
-//	GET    /api/backups/configs/{id}/runs       该配置运行历史
-//	GET    /api/backups/configs/{id}/files      浏览 agent 备份目录产物
-//	POST   /api/backups/configs/{id}/files/delete  删除单个备份文件（审计）
-//	GET    /api/backups/runs                    全部运行历史
+//	GET    /api/backups/configs                 config list
+//	POST   /api/backups/configs                 create config (audit)
+//	PUT    /api/backups/configs/{id}            update config (audit)
+//	DELETE /api/backups/configs/{id}            delete config, cascade-delete history (audit)
+//	POST   /api/backups/configs/{id}/run        run once immediately (audit)
+//	GET    /api/backups/configs/{id}/runs       run history for that config
+//	GET    /api/backups/configs/{id}/files      browse agent backup directory artifacts
+//	POST   /api/backups/configs/{id}/files/delete  delete a single backup file (audit)
+//	GET    /api/backups/runs                    all run history
 const backupsAPIPrefix = "/api/backups/"
 
 func (s *Server) registerBackupsAPI(mux *http.ServeMux) {
@@ -85,7 +85,7 @@ func (s *Server) handleBackupsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// withBackupConfig 解析 id 参数、加载配置后执行 handler
+// withBackupConfig parses the id parameter, loads the config, then runs the handler
 func (s *Server) withBackupConfig(w http.ResponseWriter, r *http.Request, idStr string, h func(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig)) {
 	id, err := strconv.Atoi(idStr)
 	if err != nil || id <= 0 {
@@ -100,7 +100,7 @@ func (s *Server) withBackupConfig(w http.ResponseWriter, r *http.Request, idStr 
 	h(w, r, cfg)
 }
 
-// backupConfigView 配置视图（Sources 解析为数组）
+// backupConfigView is the config view (Sources parsed into an array)
 type backupConfigView struct {
 	ID         uint     `json:"id"`
 	AgentID    string   `json:"agent_id"`
@@ -147,7 +147,7 @@ func backupConfigToView(cfg *storage.BackupConfig) backupConfigView {
 	}
 }
 
-// backupConfigRequest 创建/更新请求体
+// backupConfigRequest is the create/update request body
 type backupConfigRequest struct {
 	AgentID    string   `json:"agent_id"`
 	Name       string   `json:"name"`
@@ -155,12 +155,12 @@ type backupConfigRequest struct {
 	DestDir    string   `json:"dest_dir"`
 	Schedule   string   `json:"schedule"`
 	Retention  *int     `json:"retention"`
-	RemoteDest string   `json:"remote_dest"` // rclone 远端目标，空=不启用异地（M2 D20）
-	PreHook    string   `json:"pre_hook"`    // 打包前执行的数据库热备命令，空=不执行（M3 D26）
+	RemoteDest string   `json:"remote_dest"` // rclone remote target; empty = cross-site disabled (M2 D20)
+	PreHook    string   `json:"pre_hook"`    // database hot-backup command run before packaging; empty = do not run (M3 D26)
 	Enabled    *bool    `json:"enabled"`
 }
 
-// validateBackupConfigRequest 校验请求体（双端防御：agent 侧还有一道）
+// validateBackupConfigRequest validates the request body (defense at both ends: the agent side has another layer)
 func (req *backupConfigRequest) validate() (string, bool) {
 	if req.AgentID == "" {
 		return "agent_id required", false
@@ -186,17 +186,17 @@ func (req *backupConfigRequest) validate() (string, bool) {
 	return "", true
 }
 
-// requireAgentRclone 配置启用异地时校验目标 agent 有 rclone（M2 D23：
-// 配置期拦截而非运行期才炸）
+// requireAgentRclone when the config enables cross-site, validates that the target agent has rclone (M2 D23:
+// intercept at config time rather than blowing up at runtime)
 func (s *Server) requireAgentRclone(w http.ResponseWriter, r *http.Request, agentID string) bool {
 	agent, ok := s.registry.Get(agentID)
 	if !ok {
-		return true // agent 不存在的报错由调用方处理
+		return true // agent-not-found errors are handled by the caller
 	}
 	cap := agent.GetCapability("backup")
-	// cap 可能为 nil：agent 在线但不具备 backup 能力（如未启用该
-	// capability）。按 rclone 未启用同判 400，避免 nil 解引用 panic
-	// 成 500（S1）。
+	// cap may be nil: the agent is online but lacks the backup capability (e.g. the
+	// capability is not enabled). Treat it the same as rclone not enabled and return 400, avoiding a nil-dereference panic
+	// turning into 500 (S1).
 	enabled := false
 	if cap != nil {
 		enabled, _ = cap.Metadata["rclone"].(bool)
@@ -305,7 +305,7 @@ func (s *Server) handleBackupConfigUpdate(w http.ResponseWriter, r *http.Request
 		enabled = *req.Enabled
 	}
 
-	// 运行中禁止改动，避免终态回填与编辑互相踩
+	// Changes are forbidden while running, avoiding terminal-state write-back and editing stepping on each other
 	if cfg.LastStatus == "running" {
 		s.handleError(w, r, http.StatusConflict, "backup is running")
 		return
@@ -355,7 +355,7 @@ func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request, cfg *st
 		s.handleError(w, r, http.StatusServiceUnavailable, "agent offline")
 		return
 	}
-	// 手动运行不打乱调度节奏：不重算 NextRunAt（调度侧独立推进）
+	// Manual runs do not disturb the scheduling cadence: do not recompute NextRunAt (the scheduler advances independently)
 	if _, err := s.startBackupRun(cfg, "manual"); err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, err.Error())
 		return
@@ -387,7 +387,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request, configID uint)
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"runs": runs})
 }
 
-// handleBackupFiles 浏览 agent 备份目录产物（dir 取自配置，不接受客户端传目录）
+// handleBackupFiles browses agent backup directory artifacts (dir comes from config; client-supplied dirs are not accepted)
 func (s *Server) handleBackupFiles(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig) {
 	if _, ok := s.registry.Get(cfg.AgentID); !ok {
 		s.handleError(w, r, http.StatusServiceUnavailable, "agent offline")
@@ -408,7 +408,7 @@ func (s *Server) handleBackupFiles(w http.ResponseWriter, r *http.Request, cfg *
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"files": files})
 }
 
-// handleBackupFileDelete 删除单个备份文件（文件名走双端正则校验）
+// handleBackupFileDelete deletes a single backup file (the filename goes through double-ended regex validation)
 func (s *Server) handleBackupFileDelete(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig) {
 	var req struct {
 		Name string `json:"name"`
@@ -441,8 +441,8 @@ func (s *Server) handleBackupFileDelete(w http.ResponseWriter, r *http.Request, 
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// handleBackupFileSyncRemote 手动补传单个备份文件到远端（M2 D24：
-// 自动推送失败通知后的面板内动作闭环；rclone 幂等，重复调用安全）
+// handleBackupFileSyncRemote manually re-uploads a single backup file to the remote (M2 D24:
+// the in-panel action loop after an automatic push failure notification; rclone is idempotent, repeated calls are safe)
 func (s *Server) handleBackupFileSyncRemote(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig) {
 	var req struct {
 		Name string `json:"name"`
@@ -476,7 +476,7 @@ func (s *Server) handleBackupFileSyncRemote(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if rpcResp.Status == "error" {
-		// agent 侧错误含 rclone stderr 摘要，透传给用户
+		// The agent-side error contains an rclone stderr summary, passed through to the user
 		msg := rpcResp.Error
 		if msg == "" {
 			msg = "failed to sync file to remote"
@@ -488,8 +488,8 @@ func (s *Server) handleBackupFileSyncRemote(w http.ResponseWriter, r *http.Reque
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "synced"})
 }
 
-// handleBackupRestore 恢复备份到独立目录（M1.5，见 backup-design.md D9-D11）。
-// 双确认：confirmName 必须与 file 完全一致（GitHub 删仓库模式），误触无法触发。
+// handleBackupRestore restores a backup to an independent directory (M1.5, see backup-design.md D9-D11).
+// Double confirmation: confirmName must exactly match file (GitHub delete-repository pattern), so an accidental touch cannot trigger it.
 func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig) {
 	var req struct {
 		File        string `json:"file"`
@@ -525,7 +525,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request, cfg
 		return
 	}
 	rpcResp, err := protocol.DecodeRPCResponse(resp)
-	// agent 侧拒绝（如 destDir 非空）的原始原因透传给用户；解码失败仍用通用文案
+	// The raw reason for an agent-side rejection (e.g. destDir not empty) is passed through to the user; a decode failure still uses the generic message
 	msg := "failed to start restore on agent"
 	if err == nil && rpcResp.Status == "error" && rpcResp.Error != "" {
 		msg = rpcResp.Error
@@ -540,11 +540,11 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request, cfg
 	s.writeJSON(w, http.StatusOK, data)
 }
 
-// backupTaskIDRe 任务 ID 是 agent 生成的受限字符串，转发前先收紧
+// backupTaskIDRe task IDs are restricted strings generated by the agent; tighten before forwarding
 var backupTaskIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// handleBackupTaskGet 转发 backup.task.get，供前端轮询 restore 任务状态与日志
-// （restore 不落 BackupRun 表——那是备份运行的语义）
+// handleBackupTaskGet forwards backup.task.get, for the frontend to poll restore task status and logs
+// (restore does not go into the BackupRun table -- that is backup-run semantics)
 func (s *Server) handleBackupTaskGet(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig, taskID string) {
 	if !backupTaskIDRe.MatchString(taskID) {
 		s.handleError(w, r, http.StatusBadRequest, "invalid task id")
@@ -568,15 +568,15 @@ func (s *Server) handleBackupTaskGet(w http.ResponseWriter, r *http.Request, cfg
 	s.writeJSON(w, http.StatusOK, data)
 }
 
-// backupDownloadChunk server 每次从 agent 拉的分块大小（agent 上限 1MB）
+// backupDownloadChunk is the chunk size the server pulls from the agent each time (agent cap 1MB)
 const backupDownloadChunk = 256 * 1024
 
-// backupDownloadTimeout 下载总超时；大包慢盘也给足余量
+// backupDownloadTimeout is the overall download timeout; big packages on slow disks are still given ample margin
 const backupDownloadTimeout = 15 * time.Minute
 
-// handleBackupFileDownload 分块拉取备份文件并流式转发给浏览器（M1.5 D12）。
-// server 不落盘：每块 base64 解码后直接写 ResponseWriter；首块带回文件总大小
-// 作 Content-Length，客户端中断即停。
+// handleBackupFileDownload pulls the backup file in chunks and streams it to the browser (M1.5 D12).
+// The server does not write to disk: each chunk is base64-decoded then written directly to the ResponseWriter; the first chunk carries the total file size
+// as Content-Length; the transfer stops when the client disconnects.
 func (s *Server) handleBackupFileDownload(w http.ResponseWriter, r *http.Request, cfg *storage.BackupConfig) {
 	name := r.URL.Query().Get("name")
 	if !backupFileNameRe.MatchString(name) {
@@ -632,7 +632,7 @@ func (s *Server) handleBackupFileDownload(w http.ResponseWriter, r *http.Request
 	for {
 		select {
 		case <-ctx.Done():
-			return // 客户端断开或超时，静默截断
+			return // client disconnected or timed out; truncate silently
 		default:
 		}
 		if _, err := w.Write(chunk); err != nil {
@@ -643,7 +643,7 @@ func (s *Server) handleBackupFileDownload(w http.ResponseWriter, r *http.Request
 		}
 		offset += int64(len(chunk))
 		if chunk, _, eof, err = readChunk(offset); err != nil {
-			return // 中途失败：Content-Length 不完整，客户端侧可感知异常
+			return // mid-transfer failure: Content-Length is incomplete, the client side can detect the anomaly
 		}
 	}
 }
@@ -655,7 +655,7 @@ func marshalSources(sources []string) string {
 	return string(b)
 }
 
-// auditBackup 备份审计（路径属配置信息可记；备份文件内容从不入审计）
+// auditBackup backup audit (paths are config information and may be recorded; backup file contents never enter the audit)
 func (s *Server) auditBackup(r *http.Request, action string, configID uint, name string, details map[string]interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

@@ -11,32 +11,32 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 跨机日志联邦检索 API（设计见 docs/guide/logs-design.md M3，D11-D16）。
-// 全局端点（不属单个 agent）：对全部在线且带 logs capability 的 agent
-// 并行转发**既有** logs.query，按主机分组返回——agent 零改动、零存储，
-// server 纯转发不落库（保持 D1/D8 哲学）。
+// Cross-machine federated log search API (design see docs/guide/logs-design.md M3, D11-D16).
+// A global endpoint (not owned by a single agent): fan out the **existing** logs.query in parallel to every online agent
+// with the logs capability, returning results grouped per host -- zero agent changes, zero agent storage,
+// the server only forwards and does not persist (keeping the D1/D8 philosophy).
 //
 //	POST /api/logs/search
 //	     {type, source, tail≤500, since_minutes, grep, agents?[]}
 //	 ←  {results: [{agentId, hostname, ok, truncated?, lines?, error?}],
 //	     skipped: [{agentId, reason}]}
 //
-// 查询浏览性质不记审计（D9 同纪律）；单 agent 失败/超时不整体失败（D13）；
-// 扇出是放大器，并发与在途双重闸门（D12）。
+// Query-type browsing is not audited (same discipline as D9); a single agent failure/timeout does not fail the whole request (D13);
+// fan-out is an amplifier, so concurrency and in-flight get a double gate (D12).
 
-// logsSearchMaxTail 扇出收窄：每机 tail 上限（单机 query 是 2000，D11）
+// logsSearchMaxTail fan-out narrowing: per-host tail cap (single-host query allows 2000, D11)
 const logsSearchMaxTail = 500
 
-// logsSearchMaxConcurrency 扇出并发上限（D12）
+// logsSearchMaxConcurrency fan-out concurrency cap (D12)
 const logsSearchMaxConcurrency = 4
 
-// logsSearchMaxInFlight 端点全局在途请求上限，超出 429（D12）
+// logsSearchMaxInFlight endpoint-global in-flight request cap, beyond it 429 (D12)
 const logsSearchMaxInFlight = 2
 
-// logsSearchInFlight 在途计数（包级，与 logsFollowers 同款先例）
+// logsSearchInFlight in-flight counter (package-level, same precedent as logsFollowers)
 var logsSearchInFlight atomic.Int32
 
-// logsSearchPayload 跨机检索请求体（校验复用 M1 logsQueryPayload 规则）
+// logsSearchPayload cross-machine search request body (validation reuses the M1 logsQueryPayload rules)
 type logsSearchPayload struct {
 	Type         string   `json:"type"`
 	Source       string   `json:"source"`
@@ -46,7 +46,7 @@ type logsSearchPayload struct {
 	Agents       []string `json:"agents"`
 }
 
-// logsSearchResult 单机结果（D14：按 agent 分组，不做跨机时间归并）
+// logsSearchResult per-host result (D14: grouped by agent, no cross-machine time merging)
 type logsSearchResult struct {
 	AgentID   string `json:"agentId"`
 	Hostname  string `json:"hostname"`
@@ -62,7 +62,7 @@ func (s *Server) handleLogsSearch(w http.ResponseWriter, r *http.Request) {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	// 在途闸门：进入即计数，返回前必降（D12）
+	// in-flight gate: counted on entry, always decremented before returning (D12)
 	if logsSearchInFlight.Add(1) > logsSearchMaxInFlight {
 		logsSearchInFlight.Add(-1)
 		s.handleError(w, r, http.StatusTooManyRequests, "too many concurrent searches")
@@ -75,7 +75,7 @@ func (s *Server) handleLogsSearch(w http.ResponseWriter, r *http.Request) {
 		s.handleError(w, r, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	// 复用 M1 校验（type 枚举/源白名单/默认 tail/grep 规则），再叠加扇出收窄（D15/D11）
+	// Reuse the M1 validation (type enum/source allowlist/default tail/grep rules), then add the fan-out narrowing on top (D15/D11)
 	q := logsQueryPayload{Type: p.Type, Source: p.Source, Tail: p.Tail,
 		SinceMinutes: p.SinceMinutes, Grep: p.Grep}
 	if err := validateLogsQuery(&q); err != nil {
@@ -94,8 +94,8 @@ func (s *Server) handleLogsSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 目标筛选（D12）：在线且带 logs capability；agents 指定时取交集。
-	// agent 断开即从注册表注销，缺席即离线（不区分 not-found）
+	// Target filtering (D12): online and carrying the logs capability; when agents is given, take the intersection.
+	// A disconnecting agent is deregistered from the registry, absence means offline (no not-found distinction)
 	all := s.registry.List()
 	inScope := func(a *Agent) bool {
 		if !a.HasCapability("logs") {
@@ -109,10 +109,10 @@ func (s *Server) handleLogsSearch(w http.ResponseWriter, r *http.Request) {
 			targets = append(targets, a)
 		}
 	}
-	// 稳定输出：按 agentId 排序（registry.List 基于	map 遍历无序）
+	// Stable output: sort by agentId (registry.List iterates a	map, order is not deterministic)
 	sort.Slice(targets, func(i, j int) bool { return targets[i].ID < targets[j].ID })
 
-	// skipped 归因（D12）：不可用的目标（离线 / 无 logs capability）
+	// skipped attribution (D12): unavailable targets (offline / no logs capability)
 	var skipped []map[string]interface{}
 	noteSkipped := func(agentID, reason string) {
 		skipped = append(skipped, map[string]interface{}{"agentId": agentID, "reason": reason})
@@ -135,8 +135,8 @@ func (s *Server) handleLogsSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 扇出（D12/D13）：并发 ≤4；单机失败/超时降级为 ok=false，不整体失败；
-	// 全部目标不可用 → 200 空结果 + skipped 说明
+	// Fan-out (D12/D13): concurrency ≤4; a single host failure/timeout degrades to ok=false, never a whole-request failure;
+	// no target available → 200 with empty results + a skipped explanation
 	queryParams := map[string]interface{}{
 		"query": map[string]interface{}{
 			"type": q.Type, "source": q.Source, "tail": q.Tail,
@@ -166,7 +166,7 @@ func (s *Server) handleLogsSearch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// searchOneAgent 单机检索：转发 logs.query，失败降级为 ok=false + error
+// searchOneAgent single-host search: forwards logs.query, failures degrade to ok=false + error
 func (s *Server) searchOneAgent(a *Agent, queryParams map[string]interface{}) logsSearchResult {
 	res := logsSearchResult{AgentID: a.ID, Hostname: a.Hostname}
 	msg, err := s.CallAgent(a.ID, "logs.query", queryParams)
@@ -193,7 +193,7 @@ func (s *Server) searchOneAgent(a *Agent, queryParams map[string]interface{}) lo
 	return res
 }
 
-// containsAgentID 简单包含判断（agents 子集量级小，不值得建 map）
+// containsAgentID simple containment check (the agents subset is small, not worth building a map)
 func containsAgentID(ids []string, id string) bool {
 	for _, v := range ids {
 		if v == id {

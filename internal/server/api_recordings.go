@@ -15,23 +15,23 @@ import (
 	"github.com/cuihairu/cockpit/internal/auth"
 )
 
-// 会话录制 API（见 docs/guide/recording-design.md）：
+// Session recording API (see docs/guide/recording-design.md):
 //
-//	GET    /api/recordings                 列表（倒序，索引不含内容，不审计）
-//	GET    /api/recordings/config          配置读取（M2 D19：开关/保留/异地/rclone 探测）
-//	PUT    /api/recordings/config          配置写入
-//	GET    /api/recordings/{sid}/cast      取 .cast 内容（回放/下载同源，记审计）
-//	POST   /api/recordings/{sid}/sync-remote   手动补推归档（M2 D18，记审计）
-//	DELETE /api/recordings/{sid}           删除文件+元数据（记审计）
+//	GET    /api/recordings                 list (descending, index carries no content, not audited)
+//	GET    /api/recordings/config          read config (M2 D19: toggle/retention/remote/rclone detection)
+//	PUT    /api/recordings/config          write config
+//	GET    /api/recordings/{sid}/cast      fetch the .cast content (playback/download share one origin, audited)
+//	POST   /api/recordings/{sid}/sync-remote   manually re-push the archive (M2 D18, audited)
+//	DELETE /api/recordings/{sid}           delete file+metadata (audited)
 //
-// 录制内容含历史终端输出（可能有敏感信息），取内容必须可追溯（D10）。
+// Recorded content contains historical terminal output (possibly sensitive), so fetching it must be traceable (D10).
 
-// handleRecordings /api/recordings 与 /api/recordings/{sid}[/cast] 分发
+// handleRecordings dispatches /api/recordings and /api/recordings/{sid}[/cast]
 func (s *Server) handleRecordings(w http.ResponseWriter, r *http.Request) {
-	// serveAPI 分发前已剥 /api 前缀，这里必须同样剥掉再比对——此前直接用
-	// r.URL.Path（/api/recordings）与剥前缀路径比较，全部子路径落 404，
-	// Web 录制页（axios baseURL=/api + /recordings）整页不可用
-	//（真机验收发现，2026-09-30）
+	// serveAPI has already stripped the /api prefix before dispatching, so this must strip it the
+	// same way before comparing — previously it compared r.URL.Path (/api/recordings) directly
+	// against the stripped path, so every subpath fell to 404 and the web recordings page
+	// (axios baseURL=/api + /recordings) was entirely unusable (found during on-device acceptance, 2026-09-30)
 	path := strings.TrimPrefix(r.URL.Path, "/api")
 	if path == "/recordings" {
 		if r.Method != http.MethodGet {
@@ -74,20 +74,20 @@ func (s *Server) handleRecordings(w http.ResponseWriter, r *http.Request) {
 	s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
 }
 
-// handleRecordingsList 倒序列表（进行中也在列，duration=0）
+// handleRecordingsList descending list (in-progress recordings included, duration=0)
 func (s *Server) handleRecordingsList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.db.ListTerminalRecordings(200)
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "failed to list recordings")
 		return
 	}
-	// gorm Find 空表恒返回非 nil 空 slice，无需兜底
+	// gorm Find always returns a non-nil empty slice on empty tables, no fallback needed
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"data": list})
 }
 
-// handleRecordingCast 流式返回录制文件（回放与下载同源）。
-// URL 沿用 /{sid}/cast（语义是「取录制内容」）；后缀按 rec.Format 分流
-// （M3 D4：cast=asciinema 流、guac=Guacamole 会话流），前端零改动。
+// handleRecordingCast streams the recording file (playback and download share one origin).
+// The URL keeps /{sid}/cast (the semantics are "fetch the recording content"); the extension
+// branches on rec.Format (M3 D4: cast=asciinema stream, guac=Guacamole session stream), zero frontend changes.
 func (s *Server) handleRecordingCast(w http.ResponseWriter, r *http.Request, sessionID string) {
 	rec, err := s.db.GetTerminalRecording(sessionID)
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *Server) handleRecordingCast(w http.ResponseWriter, r *http.Request, ses
 	io.Copy(w, f)
 }
 
-// handleRecordingDelete 删除录制文件与元数据
+// handleRecordingDelete deletes the recording file and its metadata
 func (s *Server) handleRecordingDelete(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if _, err := s.db.GetTerminalRecording(sessionID); err != nil {
 		s.handleError(w, r, http.StatusNotFound, "recording not found")
@@ -133,8 +133,8 @@ func (s *Server) handleRecordingDelete(w http.ResponseWriter, r *http.Request, s
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleRecordingsConfig 配置读取/写入（M2 D19：补 M1 缺口——两个 Setting
-// 此前无 REST/UI 写入口；异地归档目标同 server 备份 M2 校验规则）
+// handleRecordingsConfig config read/write (M2 D19: closes an M1 gap — two Settings previously
+// had no REST/UI write entry; the remote archive target uses the server backup M2 validation rules)
 func (s *Server) handleRecordingsConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -177,7 +177,7 @@ func (s *Server) handleRecordingsConfig(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 		}
-		// M2 D14：写时严格校验（读时宽松不阻塞录制，写入口必须拦住脏值）
+		// M2 D14: strict validation on write (reads stay lenient and never block recording; the write entry must stop dirty values)
 		if req.RemoteDest != nil {
 			dest := strings.TrimSpace(*req.RemoteDest)
 			if dest != "" && (len(dest) > serverBackupRemoteDestMaxLen ||
@@ -201,8 +201,8 @@ func (s *Server) handleRecordingsConfig(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// handleRecordingSyncRemote 手动补推录制归档（M2 D18：收到失败通知后的
-// 补救路径，rclone copy 幂等；同步执行同 server 备份补推）
+// handleRecordingSyncRemote manually re-pushes the recording archive (M2 D18: the remediation
+// path after receiving a failure notification; rclone copy is idempotent; synchronous, like the server backup re-push)
 func (s *Server) handleRecordingSyncRemote(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if !recordingSessionIDRe.MatchString(sessionID) {
 		s.handleError(w, r, http.StatusBadRequest, "invalid session id")
@@ -229,7 +229,7 @@ func (s *Server) handleRecordingSyncRemote(w http.ResponseWriter, r *http.Reques
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"status": "ok"})
 }
 
-// auditRecording 记录制内容访问审计
+// auditRecording records the recording content access audit
 func (s *Server) auditRecording(r *http.Request, action, sessionID string, details interface{}) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

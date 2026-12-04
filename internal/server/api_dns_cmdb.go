@@ -1,13 +1,13 @@
 package server
 
-// DNS 管理 × Domain 台账写联动（dns-design.md M3，D18-D20）。
-// M1 只有只读联动（zones 列表的 in_cmdb 标注）；本文件把写路径接上：
-//   - zone 级显式登记/移除：POST/DELETE /api/dns/zones/{zid}/cmdb
-//   - 解析记录（A/AAAA/CNAME）CRUD 成功后自动跟随台账行
+// DNS management x Domain registry write linkage (dns-design.md M3, D18-D20).
+// M1 only had read-only linkage (the in_cmdb annotation on the zones list); this file wires up the write path:
+//   - zone-level explicit register/unregister: POST/DELETE /api/dns/zones/{zid}/cmdb
+//   - after DNS records (A/AAAA/CNAME) CRUD succeeds, registry rows follow automatically
 //
-// 原则（D20）：provider 侧是事实源且必须先成功，台账联动尽力而为——
-// 联动失败只记日志，不回滚 DNS 操作、不影响 API 应答；inventory 声明或
-// 手工登记的同名行永不被覆盖（唯一索引 + 预检双保险）。
+// Principle (D20): the provider side is the source of truth and must succeed first; registry linkage is best-effort -
+// a linkage failure only logs, never rolls back the DNS operation or affects the API response; same-name rows declared
+// by inventory or registered manually are never overwritten (unique index + pre-check as double insurance).
 
 import (
 	"context"
@@ -22,16 +22,16 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// dnsCMDBSourceLabel DNS 来源台账行的 labels.source 值（孤儿判定依据）
+// dnsCMDBSourceLabel is the labels.source value for DNS-sourced registry rows (the basis for orphan detection)
 const dnsCMDBSourceLabel = "dns"
 
-// dnsCmdbRecordTypes 参与台账联动的记录类型：能「解析出一个域名」的三类。
-// 口径对齐既有约定（DDNS 只写 A/AAAA、web proxied 仅 A/AAAA/CNAME）；
-// MX/TXT/NS/SRV/CAA 是附属数据不是域名资产，不联动（D18，假设已注明）。
+// dnsCmdbRecordTypes lists the record types that participate in registry linkage: the three types that can "resolve to a domain name".
+// The scope aligns with existing conventions (DDNS only writes A/AAAA; web proxied is A/AAAA/CNAME only);
+// MX/TXT/NS/SRV/CAA are auxiliary data, not domain assets, and are not linked (D18, assumption noted).
 var dnsCmdbRecordTypes = map[string]bool{"A": true, "AAAA": true, "CNAME": true}
 
-// dnsZoneDomainID zone 级台账行确定性 ID；记录级追加 -{rid}。
-// 确定性 ID（同 acme-{id} 先例）让记录删除/更新时无需反查即可定位台账行。
+// dnsZoneDomainID is the deterministic ID for zone-level registry rows; record-level appends -{rid}.
+// Deterministic IDs (same as the acme-{id} precedent) let record delete/update locate the registry row without a reverse lookup.
 func dnsZoneDomainID(zoneID string) string {
 	return "dns-" + zoneID
 }
@@ -40,9 +40,9 @@ func dnsRecordDomainID(zoneID, recordID string) string {
 	return "dns-" + zoneID + "-" + recordID
 }
 
-// dnsRecordFQDN 记录名 → 全名域名。三家 provider 的 ListRecords 已在
-// client 层归一为全名（D14：@ ↔ zone 名互转），这里只做防御性兜底：
-// 空名/@ 视为 zone 本身；不带 zone 后缀的裸子域补全；尾点剥掉。
+// dnsRecordFQDN converts a record name to a fully-qualified domain. All three providers' ListRecords already
+// normalize to full names at the client layer (D14: @ <-> zone name conversion); this is only a defensive fallback:
+// empty name/@ is treated as the zone itself; bare subdomains without the zone suffix are completed; the trailing dot is stripped.
 func dnsRecordFQDN(name, zoneName string) string {
 	zoneName = strings.TrimSuffix(zoneName, ".")
 	name = strings.TrimSuffix(strings.TrimSpace(name), ".")
@@ -55,13 +55,13 @@ func dnsRecordFQDN(name, zoneName string) string {
 	return name + "." + zoneName
 }
 
-// dnsNormDomain 台账比对用归一（与 zones in_cmdb 标注同口径）
+// dnsNormDomain normalizes a domain for registry comparison (same scope as the zones in_cmdb annotation)
 func dnsNormDomain(name string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
 }
 
-// handleDNSZoneCMDB POST/DELETE /api/dns/zones/{zid}/cmdb——zone 级显式
-// 登记/移除 Domain 台账行（D18）
+// handleDNSZoneCMDB handles POST/DELETE /api/dns/zones/{zid}/cmdb - zone-level explicit
+// registration/removal of Domain registry rows (D18)
 func (s *Server) handleDNSZoneCMDB(w http.ResponseWriter, r *http.Request, zoneID string) {
 	switch r.Method {
 	case http.MethodPost:
@@ -73,9 +73,9 @@ func (s *Server) handleDNSZoneCMDB(w http.ResponseWriter, r *http.Request, zoneI
 	}
 }
 
-// handleDNSZoneCMDBRegister 登记zone 到 Domain 台账。同名行已存在（无论是
-// inventory 声明、手工登记还是历史 DNS 来源）一律 409 拒绝——声明态保护，
-// 由用户先清理旧行再登记，面板绝不静默改写别人的行（D20）。
+// handleDNSZoneCMDBRegister registers a zone into the Domain registry. If a same-name row already exists (whether
+// declared by inventory, registered manually, or a historical DNS source), it is always rejected with 409 - declared-state protection:
+// the user must clean up the old row before registering, and the panel never silently overwrites someone else's row (D20).
 func (s *Server) handleDNSZoneCMDBRegister(w http.ResponseWriter, r *http.Request, zoneID string) {
 	provider := s.requireDNS(w, r)
 	if provider == nil {
@@ -109,19 +109,19 @@ func (s *Server) handleDNSZoneCMDBRegister(w http.ResponseWriter, r *http.Reques
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"registered": true, "id": dom.ID})
 }
 
-// handleDNSZoneCMDBUnregister 把 zone 从台账移除（D20）：zone 行 + 该 zone
-// 名下全部 DNS 来源记录行（labels.zone_id 命中）一并清除——这也是孤儿行
-// 的清理出口（zone 已从 provider 消失时本端点不查 provider，照样可清）。
-// 只删 labels.source == dns 的行：ID 命中但来源不是 dns（如 inventory 恰好
-// 声明了 dns- 前缀 ID）时 409 拒绝，避免误删声明态。
+// handleDNSZoneCMDBUnregister removes a zone from the registry (D20): the zone row + all DNS-sourced record rows
+// under that zone (labels.zone_id match) are cleared together - this is also the cleanup outlet for orphan rows
+// (when the zone has already vanished from the provider, this endpoint does not query the provider and can still clean up).
+// Only rows with labels.source == dns are deleted: when the ID matches but the source is not dns (e.g. inventory happens to
+// declare a dns- prefixed ID), it is rejected with 409 to avoid mistakenly deleting declared state.
 func (s *Server) handleDNSZoneCMDBUnregister(w http.ResponseWriter, r *http.Request, zoneID string) {
 	provider := s.requireDNS(w, r)
 	if provider == nil {
 		return
 	}
 	id := dnsZoneDomainID(zoneID)
-	// 单趟读台账：定位 zone 行 + 收集该 zone 的记录行（台账行数量级小，
-	// 与 zones 的 orphans 对账同一读法）
+	// Single pass over the registry: locate the zone row + collect the zone's record rows (the registry row count is small;
+	// same read pattern as the zones orphans reconciliation)
 	domains, err := s.db.ListDomains()
 	if err != nil {
 		log.Printf("[dns-cmdb] unregister %s list failed: %v", zoneID, err)
@@ -134,14 +134,14 @@ func (s *Server) handleDNSZoneCMDBUnregister(w http.ResponseWriter, r *http.Requ
 			zoneRow = d
 		}
 	}
-	// zone 行可能已不在（孤儿记录行残留而 zone 行先清掉了）：只要该 zone
-	// 名下还有 DNS 来源行就照常清；两样都没有才是真正的未登记
+	// The zone row may already be gone (orphan record rows left behind while the zone row was cleaned up first): as long as there are still
+	// DNS-sourced rows under this zone, they are cleaned up as usual; only when neither exists is it truly unregistered
 	if zoneRow != nil && zoneRow.Labels["source"] != dnsCMDBSourceLabel {
 		s.handleError(w, r, http.StatusConflict,
 			fmt.Sprintf("domain id=%s is not DNS-managed (source=%q); remove it in inventory instead", id, zoneRow.Labels["source"]))
 		return
 	}
-	// 先清记录级跟随行再删 zone 行：中途失败 500 且 zone 行保留，可重试
+	// Clear record-level follower rows before deleting the zone row: a mid-way failure returns 500 with the zone row kept, retryable
 	removed := 0
 	for _, d := range domains {
 		if d.ID == id || d.Labels["source"] != dnsCMDBSourceLabel || d.Labels["zone_id"] != zoneID {
@@ -173,8 +173,8 @@ func (s *Server) handleDNSZoneCMDBUnregister(w http.ResponseWriter, r *http.Requ
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"unregistered": zoneRow != nil, "records_removed": removed})
 }
 
-// dnsZoneByID 从 provider 拉全量 zone 找目标（联动与登记的非热路径，zone
-// 数量小；cloudflare 翻页由 client 内聚）。找不到回 404。
+// dnsZoneByID pulls the full zone list from the provider to find the target (a non-hot path for linkage and registration;
+// few zones; cloudflare pagination is encapsulated in the client). Returns 404 if not found.
 func (s *Server) dnsZoneByID(w http.ResponseWriter, r *http.Request, provider dns.Provider, zoneID string) (dns.Zone, bool) {
 	zones, err := provider.ListZones(r.Context())
 	if err != nil {
@@ -190,8 +190,8 @@ func (s *Server) dnsZoneByID(w http.ResponseWriter, r *http.Request, provider dn
 	return dns.Zone{}, false
 }
 
-// auditDNSCMDB 登记/移除审计（联动跟随不单独审计：dns_create/update/delete
-// 已在同一动作留痕，避免翻倍；见 todo 假设注明）
+// auditDNSCMDB audits registration/removal (linkage followers are not audited separately: dns_create/update/delete
+// already leave a trace on the same action, avoiding duplication; see the todo assumption note)
 func (s *Server) auditDNSCMDB(r *http.Request, action, zoneID, domainName string) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -201,8 +201,8 @@ func (s *Server) auditDNSCMDB(r *http.Request, action, zoneID, domainName string
 		fmt.Sprintf("%s/%s", zoneID, domainName), nil, s.getClientIP(r), r.UserAgent())
 }
 
-// linkDNSRecordDomain 记录 CRUD 成功后的台账跟随（upsert）。action 仅用于
-// 日志归因。任何一步失败只记日志——DNS 侧已成功，台账尽力而为（D20）。
+// linkDNSRecordDomain is the registry follower (upsert) after record CRUD succeeds. action is used only for
+// log attribution. Any step failure only logs - the DNS side already succeeded, the registry is best-effort (D20).
 func (s *Server) linkDNSRecordDomain(action, zoneID string, rec *dns.Record) {
 	if rec == nil || !dnsCmdbRecordTypes[rec.Type] {
 		return
@@ -220,8 +220,8 @@ func (s *Server) linkDNSRecordDomain(action, zoneID string, rec *dns.Record) {
 		return
 	}
 	if existing != nil && existing.ID != id {
-		// 同名行属于 inventory 声明/手工登记/其他记录：不覆盖（唯一索引
-		// 是最终防线，这里预检以便留下可读日志）
+		// A same-name row owned by an inventory declaration/manual registration/another record: do not overwrite (the unique index
+		// is the final line of defense; the pre-check here leaves a readable log)
 		log.Printf("[dns-cmdb] %s: skip, %s already owned by id=%s", action, fqdn, existing.ID)
 		return
 	}
@@ -243,15 +243,15 @@ func (s *Server) linkDNSRecordDomain(action, zoneID string, rec *dns.Record) {
 	}
 }
 
-// unlinkDNSRecordDomain 记录删除后的台账跟随（幂等：行不存在不报错）。
-// 失败只记日志（D20）。
+// unlinkDNSRecordDomain is the registry follower after a record is deleted (idempotent: a missing row is not an error).
+// Failures only log (D20).
 func (s *Server) unlinkDNSRecordDomain(zoneID, recordID string) {
 	if err := s.db.DeleteDomain(dnsRecordDomainID(zoneID, recordID)); err != nil {
 		log.Printf("[dns-cmdb] delete unlink %s failed: %v", dnsRecordDomainID(zoneID, recordID), err)
 	}
 }
 
-// dnsZoneByNameID 供记录联动用的 zone 查找（找不到返回 false，调用方跳过）
+// dnsZoneByNameID looks up a zone for record linkage (returns false when not found; the caller skips)
 func (s *Server) dnsZoneByNameID(zoneID string) (dns.Zone, bool) {
 	if s.dns == nil {
 		return dns.Zone{}, false
@@ -268,13 +268,13 @@ func (s *Server) dnsZoneByNameID(zoneID string) (dns.Zone, bool) {
 	return dns.Zone{}, false
 }
 
-// listDNSOrphans 反向对账（D20）：台账中 DNS 来源、但所属 zone 已不在当前
-// provider zone 列表的行（面板外删 zone / 切 provider 后残留）。归属判定
-// 口径：记录级行看 labels.zone（自身域名是子域，不能拿去比 zone 名），
-// zone 级行看自身域名。返回摘要列表；面板不自动删除——由用户经移除登记
-// 处置（DELETE 会把该 zone 的全部 DNS 来源行一并清掉）。
-// dnsOrphan 孤儿行摘要（struct 保证 JSON 键序稳定，便于端到端断言）。
-// zone_id 供前端定向清理（孤儿 zone 不在 zone 下拉列表里）。
+// listDNSOrphans is the reverse reconciliation (D20): DNS-sourced rows in the registry whose zone is no longer in the current
+// provider zone list (leftovers after a zone is deleted outside the panel / the provider is switched). Ownership determination
+// scope: record-level rows use labels.zone (their own domain is a subdomain and must not be compared against zone names),
+// zone-level rows use their own domain. Returns a summary list; the panel does not auto-delete - the user disposes of them
+// via unregistering (DELETE clears all DNS-sourced rows of that zone together).
+// dnsOrphan is an orphan row summary (a struct keeps the JSON key order stable, convenient for end-to-end assertions).
+// zone_id lets the frontend clean up in a targeted way (orphan zones are not in the zone dropdown).
 type dnsOrphan struct {
 	ID     string `json:"id"`
 	Domain string `json:"domain"`

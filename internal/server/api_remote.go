@@ -16,7 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// TerminalSession 终端会话
+// TerminalSession a terminal session
 type TerminalSession struct {
 	ID         string
 	UserID     string
@@ -29,23 +29,23 @@ type TerminalSession struct {
 	ConnID     string
 	CreatedAt  time.Time
 	LastActive time.Time
-	recorder   *castRecorder // 输出流录制（recording-design.md；nil = 未开）
+	recorder   *castRecorder // output stream recording (recording-design.md; nil = off)
 	mu         sync.Mutex
-	writeMu    sync.Mutex // gorilla WS 单写者（与 GuacamoleSession 同款，见 writeWS）
+	writeMu    sync.Mutex // gorilla WS single writer (same pattern as GuacamoleSession, see writeWS)
 	done       chan struct{}
 }
 
-// terminalWriteTimeout 浏览器侧数据面写超时（审核修复批 P1-4）：浏览器
-// 停滞（TCP 零窗口）时 HandleTerminalData 的写跑在 agent readLoop
-// goroutine 上，无 deadline 会卡死该 agent 全部入站帧。包级变量仅为测试
-// 可注入，默认值即生产取值。
+// terminalWriteTimeout browser-side data-plane write timeout (review fix batch P1-4): when the
+// browser stalls (TCP zero window), HandleTerminalData's write runs on the agent readLoop
+// goroutine, and without a deadline it would wedge every inbound frame of that agent. The
+// package-level variable exists only for test injection; the default is the production value.
 var terminalWriteTimeout = 30 * time.Second
 
-// writeWS 线程安全写 WS JSON 帧。gorilla 并发写同一连接会 panic
-// （concurrent write to websocket connection）且 panic 在 agent readLoop
-// goroutine 上无 recover → 全进程退出。四个并发写者：keepalive ping、
-// HandleTerminalData、HandleTerminalClose、handleProxyError，全部收口到这里。
-// 写前设 deadline：浏览器停滞时写失败由各调用方走关闭路径，readLoop 不卡。
+// writeWS writes WS JSON frames in a thread-safe way. gorilla panics on concurrent writes to
+// the same connection ("concurrent write to websocket connection") and that panic has no
+// recover on the agent readLoop goroutine -> whole process exits. The four concurrent writers:
+// keepalive ping, HandleTerminalData, HandleTerminalClose, handleProxyError, all funnel through here.
+// A deadline is set before each write: on browser stall the write fails and each caller takes its close path, so readLoop never wedges.
 func (session *TerminalSession) writeWS(v interface{}) error {
 	session.writeMu.Lock()
 	defer session.writeMu.Unlock()
@@ -59,9 +59,9 @@ var (
 	terminalSessionsMu sync.Mutex
 )
 
-// handleTerminalWebSocket 处理终端 WebSocket 连接
+// handleTerminalWebSocket handles the terminal WebSocket connection
 func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request) {
-	// 从 Sec-WebSocket-Protocol 头获取票据
+	// get the ticket from the Sec-WebSocket-Protocol header
 	protocols := r.Header.Values("Sec-WebSocket-Protocol")
 	if len(protocols) == 0 {
 		http.Error(w, "Missing ticket in Sec-WebSocket-Protocol header", http.StatusBadRequest)
@@ -69,14 +69,14 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 	}
 	ticketID := protocols[0]
 
-	// 验证票据
+	// validate the ticket
 	ticket, valid := s.ticketMgr.ValidateTicket(ticketID)
 	if !valid {
 		http.Error(w, "Invalid or expired ticket", http.StatusUnauthorized)
 		return
 	}
 
-	// 从票据参数获取连接信息
+	// get the connection info from ticket parameters
 	agentID := ticket.Params["agent_id"]
 	host := ticket.Params["host"]
 	portStr := ticket.Params["port"]
@@ -107,7 +107,7 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 升级 WebSocket，接受票据协议
+	// upgrade the WebSocket, accepting the ticket protocol
 	upgrader := websocket.Upgrader{
 		CheckOrigin:  isOriginAllowed,
 		Subprotocols: []string{ticketID},
@@ -141,8 +141,8 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 	terminalByConn[connID] = session
 	terminalSessionsMu.Unlock()
 
-	// 会话台账登记（D-2026-10-12-4）：terminal 会话 ID 与控制面同源，
-	// 状态随建立/成功/失败/关闭推进（pending→connected→closed/failed）。
+	// session ledger registration (D-2026-10-12-4): the terminal session ID shares a source with the
+	// control plane; status advances with establishment/success/failure/close (pending→connected→closed/failed).
 	s.remoteSessions.Register(sessionID, ticket.UserID, ticket.Username, RemoteSessionRequest{
 		AgentID:  agentID,
 		Protocol: remoteProtocol,
@@ -150,7 +150,7 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 		Port:     port,
 	})
 
-	// 输出流录制（开关默认开；失败仅记日志，不影响远控主链路）
+	// output stream recording (toggle defaults on; failures only log and never disturb the remote-control main path)
 	if s.recordingEnabled() {
 		session.recorder = s.startRecording(session)
 	}
@@ -166,8 +166,8 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 		"connId":    connID,
 		"protocol":  string(remoteProtocol),
 	}
-	// SSH 凭据随 proxy_new 下发到 agent（agent 侧终结 SSH 协议）。
-	// 口令只经加密 WS 通道传输，不落盘、不进日志/审计。
+	// SSH credentials travel to the agent with proxy_new (the agent side terminates the SSH protocol).
+	// Passphrases ride only the encrypted WS channel — never written to disk, never in logs/audit.
 	if remoteProtocol == protocol.RemoteProtocolSSH {
 		if v := ticket.Params["username"]; v != "" {
 			proxyNew["username"] = v
@@ -183,7 +183,7 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 
 	if err := agent.SendMessage(msg); err != nil {
 		log.Printf("Failed to send proxy start message: %v", err)
-		session.recorder.Close() // 已开的录制文件与元数据行照常收尾（其余出口都走这条）
+		session.recorder.Close() // the already-opened recording file and metadata row get closed out as usual (every other exit goes through this)
 		session.writeWS(map[string]interface{}{
 			"type":    "error",
 			"message": "Failed to establish connection to agent",
@@ -196,7 +196,7 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 		s.remoteSessions.UpdateStatus(sessionID, RemoteSessionStatusFailed, "agent unreachable")
 		return
 	}
-	// proxy_new 已下发：会话建立（浏览器 ↔ agent 数据面就绪）
+	// proxy_new dispatched: session established (browser <-> agent data plane ready)
 	_ = s.remoteSessions.UpdateStatus(sessionID, RemoteSessionStatusConnected, "")
 
 	session.writeWS(map[string]interface{}{
@@ -208,7 +208,7 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request)
 	s.terminalKeepaliveLoop(session)
 }
 
-// terminalSendLoop 浏览器 → Agent 数据转发
+// terminalSendLoop browser -> Agent data forwarding
 func (s *Server) terminalSendLoop(session *TerminalSession) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -230,7 +230,7 @@ func (s *Server) terminalSendLoop(session *TerminalSession) {
 			return
 		}
 
-		// 更新最后活跃时间
+		// refresh last-active time
 		session.mu.Lock()
 		session.LastActive = time.Now()
 		session.mu.Unlock()
@@ -284,10 +284,10 @@ func (s *Server) terminalSendLoop(session *TerminalSession) {
 	}
 }
 
-// terminalKeepalive 间隔。包级变量仅为测试可注入，默认值即生产取值。
+// terminalKeepalive interval. The package-level variable exists only for test injection; the default is the production value.
 var terminalKeepaliveInterval = 30 * time.Second
 
-// terminalKeepaliveLoop 超时管理
+// terminalKeepaliveLoop timeout management
 func (s *Server) terminalKeepaliveLoop(session *TerminalSession) {
 	ticker := time.NewTicker(terminalKeepaliveInterval)
 	defer ticker.Stop()
@@ -305,7 +305,7 @@ func (s *Server) terminalKeepaliveLoop(session *TerminalSession) {
 				return
 			}
 
-			// 获取实际的活动时间
+			// get the actual activity time
 			session.mu.Lock()
 			lastActive := session.LastActive
 			session.mu.Unlock()
@@ -319,7 +319,7 @@ func (s *Server) terminalKeepaliveLoop(session *TerminalSession) {
 	}
 }
 
-// sendCloseToAgent 发送关闭消息给 Agent
+// sendCloseToAgent sends the close message to the Agent
 func (s *Server) sendCloseToAgent(session *TerminalSession) {
 	agent, exists := s.registry.Get(session.AgentID)
 	if exists {
@@ -333,16 +333,16 @@ func (s *Server) sendCloseToAgent(session *TerminalSession) {
 	}
 }
 
-// closeTerminalSession 关闭终端会话
+// closeTerminalSession closes the terminal session
 func (s *Server) closeTerminalSession(session *TerminalSession) {
-	session.recorder.Close() // 幂等，与 HandleTerminalClose 双出口都可调
+	session.recorder.Close() // idempotent, callable from both exits including HandleTerminalClose
 	session.ClientWS.Close()
 	terminalSessionsMu.Lock()
 	delete(terminalSessions, session.ID)
 	delete(terminalByConn, session.ConnID)
 	terminalSessionsMu.Unlock()
 	log.Printf("Terminal session closed: %s", session.ID)
-	// 台账收口：关闭即终态（与审计结束同刻回填）
+	// ledger finalization: close means terminal state (back-filled at the same moment the audit end is written)
 	_ = s.remoteSessions.UpdateStatus(session.ID, RemoteSessionStatusClosed, "")
 
 	s.auditRemoteEnd(session.UserID, session.Username, "", "",
@@ -356,7 +356,7 @@ func (s *Server) closeTerminalSession(session *TerminalSession) {
 		})
 }
 
-// HandleTerminalData 处理从 Agent 转发到浏览器终端的数据
+// HandleTerminalData handles data forwarded from the Agent to the browser terminal
 func (s *Server) HandleTerminalData(connID string, data []byte) error {
 	terminalSessionsMu.Lock()
 	session, exists := terminalByConn[connID]
@@ -366,7 +366,7 @@ func (s *Server) HandleTerminalData(connID string, data []byte) error {
 		return nil
 	}
 
-	// 录制输出流（agent → 浏览器方向的唯一出口）
+	// record the output stream (the sole exit in the agent -> browser direction)
 	session.recorder.WriteOutput(data)
 
 	return session.writeWS(map[string]interface{}{
@@ -375,7 +375,7 @@ func (s *Server) HandleTerminalData(connID string, data []byte) error {
 	})
 }
 
-// HandleTerminalClose 处理终端连接关闭
+// HandleTerminalClose handles terminal connection close
 func (s *Server) HandleTerminalClose(connID string, reason string) {
 	terminalSessionsMu.Lock()
 	session, exists := terminalByConn[connID]
@@ -389,18 +389,18 @@ func (s *Server) HandleTerminalClose(connID string, reason string) {
 		return
 	}
 
-	session.recorder.Close() // agent 侧关闭路径也即时回填（不等 keepalive 兜底）
+	session.recorder.Close() // the agent-side close path also back-fills immediately (no waiting for the keepalive fallback)
 	session.writeWS(map[string]interface{}{
 		"type":    "close",
 		"message": reason,
 	})
 	session.ClientWS.Close()
 	log.Printf("Terminal connection closed: %s, reason: %s", connID, reason)
-	// 台账收口（agent 先断时立即回填，不等 keepalive 兜底）
+	// ledger finalization (back-filled immediately when the agent disconnects first, no waiting for the keepalive fallback)
 	_ = s.remoteSessions.UpdateStatus(session.ID, RemoteSessionStatusClosed, "")
 }
 
-// registerRemoteAPI 注册远程连接 API
+// registerRemoteAPI registers the remote-connection API
 func (s *Server) registerRemoteAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/remote/tickets", s.authService().Middleware(s.handleTicketCreate))
 	mux.HandleFunc("/api/remote/terminal", s.handleTerminalWebSocket)
@@ -408,7 +408,7 @@ func (s *Server) registerRemoteAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/remote/sessions/", s.authService().Middleware(s.handleRemoteSession))
 }
 
-// handleTicketCreate 创建短期 WebSocket 连接票据
+// handleTicketCreate creates a short-lived WebSocket connection ticket
 func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -421,12 +421,12 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		Port       int    `json:"port"`
 		Protocol   string `json:"protocol"` // ssh, telnet, vnc, rdp
 		Username   string `json:"username,omitempty"`
-		Password   string `json:"password,omitempty"`    // SSH 口令 / VNC 密码等
-		PrivateKey string `json:"private_key,omitempty"` // SSH PEM 私钥（优先于 Password）
+		Password   string `json:"password,omitempty"`    // SSH passphrase / VNC password etc.
+		PrivateKey string `json:"private_key,omitempty"` // SSH PEM private key (takes precedence over Password)
 		Domain     string `json:"domain,omitempty"`
 		Width      int    `json:"width,omitempty"`
 		Height     int    `json:"height,omitempty"`
-		UseSaved   bool   `json:"use_saved,omitempty"` // 用保险箱已存凭据填充缺失项（egress 校验照旧先行）
+		UseSaved   bool   `json:"use_saved,omitempty"` // fill missing fields from vault-stored credentials (egress validation still runs first)
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -456,7 +456,7 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 检查 Agent 是否在线
+	// check that the agent is online
 	if _, exists := s.registry.Get(req.AgentID); !exists {
 		s.auditRemoteFailure(
 			userInfo.UserID,
@@ -475,7 +475,7 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 校验目标是否在 allow-list 和 Agent 出口策略内（除非显式允许任意目标）
+	// validate that the target is inside the allow-list and the Agent egress policy (unless arbitrary targets are explicitly allowed)
 	egressMatch, reason := s.matchRemoteEgress(req.AgentID, req.Host, req.Port)
 	if egressMatch == nil {
 		s.auditRemoteFailure(
@@ -500,8 +500,8 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 保险箱注入（use_saved）：egress 校验已先行通过，凭据只填充请求里
-	// 缺失的字段——现场显式传入的值优先。解密结果不进日志/审计。
+	// vault injection (use_saved): egress validation has already passed; credentials only fill the
+	// fields missing from the request — values passed explicitly in the call win. Decryption results never reach logs/audit.
 	authSource := ""
 	if req.UseSaved {
 		cred, err := s.db.GetRemoteCredential(userInfo.UserID, req.AgentID, req.Host, req.Protocol, req.Port)
@@ -540,7 +540,7 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		authSource = "user"
 	}
 
-	// 构建票据参数
+	// build the ticket parameters
 	params := map[string]string{
 		"agent_id": req.AgentID,
 		"host":     req.Host,
@@ -566,7 +566,7 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		params["height"] = strconv.Itoa(req.Height)
 	}
 
-	// 生成票据
+	// generate the ticket
 	ticket, err := s.ticketMgr.GenerateTicket(userInfo.UserID, userInfo.Username, params)
 	if err != nil {
 		s.auditRemoteFailure(
@@ -587,7 +587,7 @@ func (s *Server) handleTicketCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 远控会话开始审计（不写 password）
+	// remote-session start audit (password never recorded)
 	s.auditRemoteStart(
 		audit.ActionRemoteStart,
 		userInfo.UserID,
@@ -642,8 +642,8 @@ func (s *Server) handleRemoteSession(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeJSON(w, http.StatusOK, session)
 	case http.MethodDelete:
-		// 活会话优先真正终止（断开数据面，状态落 closed）；仅台账记录才
-		// 走软删（D-2026-10-12-4：DELETE 语义从「删登记」收口为「先终止后删登记」）
+		// a live session is terminated for real first (data plane disconnected, status lands on closed); only
+		// ledger-only records take the soft delete (D-2026-10-12-4: DELETE semantics narrowed from "delete the record" to "terminate first, then delete the record")
 		if s.terminateLiveSession(id) {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -688,9 +688,9 @@ func (s *Server) handleRemoteSessionCreate(w http.ResponseWriter, r *http.Reques
 	s.writeJSON(w, http.StatusCreated, session)
 }
 
-// terminateLiveSession 终止一个活会话（terminal 或 guacamole），返回是否命中。
-// 关闭动作本身收口在两条链路各自的 close 函数（幂等 + 审计 + 台账状态），
-// 这里只做定位——按会话 ID 在两个数据面索引里查。
+// terminateLiveSession terminates a live session (terminal or guacamole) and reports whether it hit.
+// The close action itself is funneled into each path's own close function (idempotent + audit + ledger status);
+// this only locates the session — looking the session ID up in the two data-plane indexes.
 func (s *Server) terminateLiveSession(id string) bool {
 	terminalSessionsMu.Lock()
 	ts, ok := terminalSessions[id]

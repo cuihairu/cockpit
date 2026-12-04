@@ -12,11 +12,11 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// ACME 续期巡检（设计见 docs/guide/acme-design.md D7/D8）：
-// 模式与 drift/smart/ddns 同构（每分钟醒来对比间隔，Setting 动态可改，
-// 0 = 关闭）。每轮对 AutoRenew 且已签发的证书判断临期
-// （ExpiresAt - now < RenewBeforeDays），临期重签；失败置 failed +
-// 告警（真去重），并按 LastRenewAt 做 1h 失败节流防触 CA 限频。
+// ACME renewal patrol (design in docs/guide/acme-design.md D7/D8):
+// patterned after drift/smart/ddns (wake every minute and compare against the interval; Setting is dynamically adjustable,
+// 0 = disabled). Each round checks issued certificates with AutoRenew for upcoming expiry
+// (ExpiresAt - now < RenewBeforeDays), re-issuing when near expiry; on failure set failed +
+// alert (truly deduplicated), and throttle failures by LastRenewAt for 1h to avoid triggering CA rate limits.
 
 const ACMEIntervalSettingKey = "acme.scan_interval_seconds"
 
@@ -26,19 +26,19 @@ const (
 	acmeDefaultInterval    = 3600
 )
 
-// acmeRenewRetryAfter 签发失败后的重试节流（D8：LE 失败验证限频
-// 5 次/小时/账户/主机名，1h 节流保证巡检连续失败不会撞上去）
+// acmeRenewRetryAfter throttles retries after a failed issuance (D8: LE failed-validation limit
+// is 5 times/hour/account/hostname; the 1h throttle ensures consecutive patrol failures never hit it)
 const acmeRenewRetryAfter = time.Hour
 
 var (
-	acmeScanTick      = time.Minute      // 醒来对比间隔的节奏
-	acmeScanStartWait = 30 * time.Second // 启动后先等一轮再首扫
+	acmeScanTick      = time.Minute      // wake cadence for comparing the interval
+	acmeScanStartWait = 30 * time.Second // wait one round after startup before the first scan
 )
 
 var errACMEIntervalRange = fmt.Errorf("scan_interval_seconds out of range [%d, %d]",
 	acmeMinIntervalSeconds, acmeMaxIntervalSeconds)
 
-// GetAcmeScanInterval 读巡检间隔；未配置/非法用默认值（0 合法 = 关闭）
+// GetAcmeScanInterval reads the patrol interval; unconfigured/invalid uses the default (0 is valid = disabled)
 func (s *Server) GetAcmeScanInterval() int {
 	v, err := s.db.GetSetting(ACMEIntervalSettingKey)
 	if err != nil || v == "" {
@@ -51,7 +51,7 @@ func (s *Server) GetAcmeScanInterval() int {
 	return n
 }
 
-// SetAcmeScanInterval 校验并写入巡检间隔（0 = 关闭，合法）
+// SetAcmeScanInterval validates and writes the patrol interval (0 = disabled, valid)
 func (s *Server) SetAcmeScanInterval(seconds int) error {
 	if seconds != 0 && (seconds < acmeMinIntervalSeconds || seconds > acmeMaxIntervalSeconds) {
 		return errACMEIntervalRange
@@ -59,10 +59,10 @@ func (s *Server) SetAcmeScanInterval(seconds int) error {
 	return s.db.SetSetting(ACMEIntervalSettingKey, strconv.Itoa(seconds))
 }
 
-// acmeScanLoop 定时续期循环（每分钟醒来对比间隔，间隔可动态改）
+// acmeScanLoop is the periodic renewal loop (wake every minute and compare the interval; the interval is dynamically adjustable)
 func (s *Server) acmeScanLoop() {
-	// 启动等待改局部量 + ctx 可中断 select（driftScanLoop 同款）：关停不
-	// 留启动宽限期的僵尸 goroutine，泄漏循环也不再跨测试边界读包级节奏变量
+	// Startup wait uses locals + a ctx-interruptible select (same as driftScanLoop): shutdown leaves no
+	// zombie goroutine in the startup grace period, and leaked loops no longer read package-level cadence variables across test boundaries
 	startWait, tick := acmeScanStartWait, acmeScanTick
 	select {
 	case <-time.After(startWait):
@@ -78,7 +78,7 @@ func (s *Server) acmeScanLoop() {
 		case <-ticker.C:
 			interval := s.GetAcmeScanInterval()
 			if interval <= 0 {
-				continue // 关闭巡检
+				continue // disable patrol
 			}
 			if !lastScan.IsZero() && time.Since(lastScan) < time.Duration(interval)*time.Second {
 				continue
@@ -91,9 +91,9 @@ func (s *Server) acmeScanLoop() {
 	}
 }
 
-// scanACMEOnce 扫一轮：临期的 issued 证书续签；failed 证书节流后重试
-// （否则一次失败证书就永远卡死；1h 节流防撞 CA 失败限频，D8）。
-// pending 需用户手动首签（创建 ≠ 立即签发的语义预期）。
+// scanACMEOnce runs one round: re-sign issued certificates near expiry; retry failed certificates after throttling
+// (otherwise one failed certificate would be stuck forever; the 1h throttle avoids hitting CA failure rate limits, D8).
+// pending requires a manual first issuance by the user (creating ≠ immediately issuing is the intended semantics).
 func (s *Server) scanACMEOnce() {
 	certs, err := s.db.ListAcmeCerts()
 	if err != nil || len(certs) == 0 {
@@ -112,13 +112,13 @@ func (s *Server) scanACMEOnce() {
 		}
 		switch cert.Status {
 		case "issued":
-			// 未临期跳过（剩余有效期 ≥ RenewBeforeDays）
+			// Skip if not near expiry (remaining validity ≥ RenewBeforeDays)
 			if time.Until(cert.ExpiresAt) >= time.Duration(cert.RenewBeforeDays)*24*time.Hour {
 				continue
 			}
 		case "failed":
-			// 失败节流（D8）：上次签发尝试距今不足 1h 跳过——
-			// 手动 issue 不节流，用户明确意图优先
+			// Failure throttle (D8): skip if the last issuance attempt was less than 1h ago --
+			// manual issue is not throttled; explicit user intent takes precedence
 			if cert.LastRenewAt > 0 && now.Sub(time.Unix(cert.LastRenewAt, 0)) < acmeRenewRetryAfter {
 				continue
 			}
@@ -134,8 +134,8 @@ func (s *Server) scanACMEOnce() {
 	}
 }
 
-// runACMEIssue 单条签发/重签全流程：调 issuer → 回写状态与产物 →
-// 联动观测表（D6）→ 失败告警（真去重）。issue 端点与巡检共用。
+// runACMEIssue runs the full single-cert issuance/re-issuance flow: call issuer → write back status and output →
+// link the observation table (D6) → alert on failure (truly deduplicated). Shared by the issue endpoint and the patrol.
 func (s *Server) runACMEIssue(cert *storage.AcmeCert, generator *alert.Generator, now time.Time) (*IssuedResult, error) {
 	if s.acme == nil {
 		return nil, errors.New("acme issuer not available")
@@ -164,14 +164,14 @@ func (s *Server) runACMEIssue(cert *storage.AcmeCert, generator *alert.Generator
 		return res, err
 	}
 	s.upsertAcmeCertObservation(cert)
-	s.maybeDeployAcmeCert(cert) // 绑定了部署目标则推送（D14，失败不回滚签发状态）
+	s.maybeDeployAcmeCert(cert) // push if a deploy target is bound (D14; failure does not roll back issuance status)
 	return res, nil
 }
 
-// upsertAcmeCertObservation 签发成功后联动证书观测表（D6）：probe 的
-// TLS 探测对该域名继续独立观测，两层互补；观测记录用确定性 ID
-// acme-{配置ID}（幂等），Labels["source"]="acme" 标记来源。
-// 失败只记日志（观测联动不是签发的关键路径）。
+// upsertAcmeCertObservation links the certificate observation table after a successful issuance (D6): probe's
+// TLS probe continues independent observation of the domain, the two layers complement each other; the observation record uses a deterministic ID
+// acme-{config ID} (idempotent), with Labels["source"]="acme" marking the source.
+// Failures are only logged (observation linking is not on the critical path of issuance).
 func (s *Server) upsertAcmeCertObservation(cert *storage.AcmeCert) {
 	id := fmt.Sprintf("acme-%d", cert.ID)
 	existing, err := s.db.GetCertificate(id)
