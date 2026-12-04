@@ -20,34 +20,34 @@ import (
 
 // ============ Compose Stack Provider ============
 //
-// 管理 Agent 主机上的 Docker Compose Stack（compose-file-first：
-// <dir>/<name>/compose.yml 是真相源，数据库只做索引缓存）。
-// 部署动作 shell out 到 `docker compose` CLI（Dockge/Komodo 同款做法），
-// up/down/remove 以异步任务执行，规避 server 端 30s RPC 响应超时。
+// Manages Docker Compose stacks on the agent host (compose-file-first:
+// <dir>/<name>/compose.yml is the source of truth, the database is only an index cache).
+// Deploy actions shell out to the `docker compose` CLI (the Dockge/Komodo approach);
+// up/down/remove run as async tasks, dodging the server-side 30s RPC response timeout.
 
 var (
-	// stackNameRe stack 名称约束：同时满足 compose project name 的安全子集，
-	// 且排除路径分隔符/点号，杜绝路径穿越
+	// stackNameRe stack name constraints: simultaneously satisfy the safe subset of compose project names,
+	// and exclude path separators/dots, ruling out path traversal
 	stackNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
-	// 识别为 stack 的 compose 文件，按优先级排列；保存时统一规范为 compose.yml
+	// Compose files recognized as a stack, in priority order; saves are normalized to compose.yml
 	stackComposeFiles = []string{"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
 )
 
 const (
-	stackFileLimit = 512 * 1024 // compose/.env 单文件上限
-	stackLogLimit  = 200 * 1024 // 任务日志内存环形缓冲上限
-	stackMaxTasks  = 4          // 同时运行的任务数上限
-	stackLogTail   = 1 << 20    // 同步读取 compose logs 的上限 1MB
+	stackFileLimit = 512 * 1024 // per-file limit for compose/.env
+	stackLogLimit  = 200 * 1024 // task log in-memory ring buffer cap
+	stackMaxTasks  = 4          // max concurrently running tasks
+	stackLogTail   = 1 << 20    // 1MB cap for synchronous compose logs reads
 
 	stackTaskRunning = "running"
 	stackTaskSuccess = "success"
 	stackTaskFailed  = "failed"
 
-	stackReservedDir = ".cockpit" // 每 stack 的保留目录（部署日志、临时文件）
+	stackReservedDir = ".cockpit" // reserved directory per stack (deploy logs, temp files)
 )
 
-// ComposeAvailable 检测 docker compose CLI 是否可用
+// ComposeAvailable detects whether the docker compose CLI is available
 func ComposeAvailable() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -55,14 +55,14 @@ func ComposeAvailable() bool {
 	return cmd.Run() == nil
 }
 
-// StackConfig Stack Provider 配置
+// StackConfig is the Stack Provider configuration
 type StackConfig struct {
-	Dir        string           // stacks 根目录，默认 /var/lib/cockpit/stacks
-	Docker     docker.DockerAPI // 用于按 compose label 过滤容器状态
-	ComposeBin []string         // compose 命令，默认 ["docker", "compose"]；测试可注入
-	GitBin     []string         // git 命令，默认 ["git"]；测试可注入
-	Now        func() time.Time // 可注入时钟
-	NewID      func() string    // 可注入任务 ID 生成器
+	Dir        string           // stacks root directory, default /var/lib/cockpit/stacks
+	Docker     docker.DockerAPI // used to filter container state by compose label
+	ComposeBin []string         // compose command, default ["docker", "compose"]; test-injectable
+	GitBin     []string         // git command, default ["git"]; test-injectable
+	Now        func() time.Time // injectable clock
+	NewID      func() string    // injectable task ID generator
 }
 
 // StackProvider Compose Stack Provider
@@ -73,20 +73,20 @@ type StackProvider struct {
 	gitCmd     []string
 	now        func() time.Time
 	newID      func() string
-	baseline   BaselineRecorder // 漂移基线挂钩（见 drift-design.md D7），nil 不记录
+	baseline   BaselineRecorder // drift baseline hook (see drift-design.md D7), nil records nothing
 
 	mu         sync.Mutex
 	tasks      map[string]*stackTask
 	stackLocks map[string]*sync.Mutex
-	// 任务日志 follow（P2 ②，见 stack_task_follow.go）：sender/closer 由
-	// providers.go 注入（proxy_data 通道），taskFollows 是进行中的会话表
+	// Task log follow (P2 ②, see stack_task_follow.go): sender/closer are injected by
+	// providers.go (proxy_data channel); taskFollows is the in-progress session table
 	taskSender  func(proxyID string, data []byte)
 	taskCloser  func(proxyID, reason string)
 	taskFollows map[string]*taskFollowSession
 	sem         chan struct{}
 }
 
-// SetBaseline 注入漂移基线挂钩（providers.go 接线用）
+// SetBaseline injects the drift baseline hook (for providers.go wiring)
 func (p *StackProvider) SetBaseline(b BaselineRecorder) { p.baseline = b }
 
 func NewStackProvider(cfg StackConfig) *StackProvider {
@@ -178,26 +178,26 @@ func paramString(params map[string]interface{}, key string) string {
 	return v
 }
 
-// ============ 数据结构（JSON 输出统一 camelCase） ============
+// ============ Data structures (JSON output uniformly camelCase) ============
 
-// StackPort 一条已发布端口映射（仅 hostPort>0 的条目进入列表）
+// StackPort is one published port mapping (only hostPort>0 entries enter the list)
 type StackPort struct {
 	HostPort      int    `json:"hostPort"`
 	ContainerPort int    `json:"containerPort"`
 	Proto         string `json:"proto"` // tcp/udp/sctp
 }
 
-// StackService stack 内的单个服务容器
+// StackService is a single service container within a stack
 type StackService struct {
 	Name        string      `json:"name"`
 	Image       string      `json:"image"`
 	State       string      `json:"state"`
 	Status      string      `json:"status"`
 	ContainerID string      `json:"containerId"`
-	Ports       []StackPort `json:"ports,omitempty"` // 已发布端口（inventory 联动用，P2 ③）
+	Ports       []StackPort `json:"ports,omitempty"` // published ports (for inventory integration, P2 ③)
 }
 
-// StackSummary 单个 stack 的状态总览
+// StackSummary is the state overview of a single stack
 type StackSummary struct {
 	Name       string         `json:"name"`
 	Running    int            `json:"running"`
@@ -205,12 +205,12 @@ type StackSummary struct {
 	Services   []StackService `json:"services"`
 	LastAction string         `json:"lastAction,omitempty"`
 	LastStatus string         `json:"lastStatus,omitempty"`
-	// LastDeployedAt 最近一次部署完成时间（unix 秒，0 = 从未部署）
+	// LastDeployedAt is the last deploy completion time (unix seconds, 0 = never deployed)
 	LastDeployedAt int64  `json:"lastDeployedAt"`
 	ComposeFile    string `json:"composeFile,omitempty"`
 }
 
-// StackFile stack 的 compose/.env 文件内容
+// StackFile is a stack's compose/.env file content
 type StackFile struct {
 	Name        string `json:"name"`
 	Compose     string `json:"compose"`
@@ -219,7 +219,7 @@ type StackFile struct {
 	ModifiedAt  int64  `json:"modifiedAt"`
 }
 
-// stackTask 异步部署任务
+// stackTask is an async deploy task
 type stackTask struct {
 	ID         string
 	Stack      string
@@ -230,16 +230,16 @@ type stackTask struct {
 	FinishedAt time.Time
 }
 
-// stackLastTask 落盘的任务元数据（.cockpit/last-task.json），
-// agent 重启后任务内存态丢失，靠它维持列表里的最近部署信息
+// stackLastTask is the persisted task metadata (.cockpit/last-task.json);
+// after an agent restart the in-memory task state is lost; it keeps the recent deploy info in the list
 type stackLastTask struct {
 	Action     string `json:"action"`
 	Status     string `json:"status"`
 	FinishedAt int64  `json:"finishedAt"`
 }
 
-// cappedBuffer 只保留最后 limit 字节的环形缓冲。Write/String 会被不同
-// 协程并发调用（任务执行协程写日志、GetTask 轮询读），内部自持锁。
+// cappedBuffer is a ring buffer keeping only the last limit bytes. Write/String are called
+// concurrently by different goroutines (task executor writes logs, GetTask polls reads); it holds its own lock.
 type cappedBuffer struct {
 	mu    sync.Mutex
 	limit int
@@ -262,9 +262,9 @@ func (b *cappedBuffer) String() string {
 	return string(b.buf)
 }
 
-// ============ 路径安全 ============
+// ============ Path safety ============
 
-// stackDir 校验名称并返回 stack 目录（名称正则排除分隔符，Join 后无需再校验前缀）
+// stackDir validates the name and returns the stack directory (the name regex excludes separators, no prefix re-check needed after Join)
 func (p *StackProvider) stackDir(name string) (string, error) {
 	if !stackNameRe.MatchString(name) {
 		return "", fmt.Errorf("invalid stack name: %q", name)
@@ -272,7 +272,7 @@ func (p *StackProvider) stackDir(name string) (string, error) {
 	return filepath.Join(p.dir, name), nil
 }
 
-// findComposeFile 返回 stack 目录内优先级最高的 compose 文件名，不存在返回 ""
+// findComposeFile returns the highest-priority compose file name in the stack directory, "" if none exists
 func findComposeFile(dir string) string {
 	for _, f := range stackComposeFiles {
 		if st, err := os.Stat(filepath.Join(dir, f)); err == nil && !st.IsDir() {
@@ -282,9 +282,9 @@ func findComposeFile(dir string) string {
 	return ""
 }
 
-// ============ 列表与状态 ============
+// ============ Listing and status ============
 
-// ListStacks 列出所有 stack（目录即 stack，无 compose 文件的目录跳过）
+// ListStacks lists all stacks (directory = stack; directories without a compose file are skipped)
 func (p *StackProvider) ListStacks() ([]StackSummary, error) {
 	entries, err := os.ReadDir(p.dir)
 	if err != nil {
@@ -294,7 +294,7 @@ func (p *StackProvider) ListStacks() ([]StackSummary, error) {
 		return nil, fmt.Errorf("read stacks dir: %w", err)
 	}
 
-	// 一次容器列表调用覆盖所有 stack（按 compose project label 分组）
+	// One container list call covers all stacks (grouped by compose project label)
 	byProject := map[string][]docker.ContainerInfo{}
 	if p.docker != nil {
 		if containers, err := p.docker.ListContainers(true); err == nil {
@@ -324,7 +324,7 @@ func (p *StackProvider) ListStacks() ([]StackSummary, error) {
 	return result, nil
 }
 
-// StatusStack 单个 stack 的状态明细
+// StatusStack is the detailed state of a single stack
 func (p *StackProvider) StatusStack(name string) (*StackSummary, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -363,8 +363,8 @@ func (p *StackProvider) buildSummary(name, composeFile string, containers []dock
 			summary.Running++
 		}
 		summary.Total++
-		// 已发布端口（hostPort>0）随服务上报；未发布的端口仅容器网络内可达，
-		// probe 无法触达，不进列表
+		// Published ports (hostPort>0) are reported with the service; unpublished ports are reachable only inside
+		// the container network, unreachable by probe, so they don't enter the list
 		ports := make([]StackPort, 0, len(cnt.Ports))
 		for _, p := range cnt.Ports {
 			if p.HostPort > 0 {
@@ -376,7 +376,7 @@ func (p *StackProvider) buildSummary(name, composeFile string, containers []dock
 			}
 		}
 		summary.Services = append(summary.Services, StackService{
-			// 服务名取 compose service label，缺失时退化为容器名
+			// Service name comes from the compose service label, degrading to the container name when missing
 			Name:        firstNonEmpty(cnt.Labels["com.docker.compose.service"], cnt.Name),
 			Image:       cnt.Image,
 			State:       state,
@@ -414,7 +414,7 @@ func readLastTask(cockpitDir string) *stackLastTask {
 
 func (p *StackProvider) persistLastTask(stack string, task *stackTask) {
 	stackDir := filepath.Join(p.dir, stack)
-	// stack 已被删除（remove 任务）时不重建目录
+	// Don't recreate the directory when the stack was already deleted (remove task)
 	if _, err := os.Stat(stackDir); err != nil {
 		return
 	}
@@ -423,13 +423,13 @@ func (p *StackProvider) persistLastTask(stack string, task *stackTask) {
 		return
 	}
 	lt := stackLastTask{Action: task.Action, Status: task.Status, FinishedAt: task.FinishedAt.Unix()}
-	data, _ := json.Marshal(lt) // 纯标量结构体，Marshal 不会失败
+	data, _ := json.Marshal(lt) // pure scalar struct, Marshal cannot fail
 	_ = os.WriteFile(filepath.Join(dir, "last-task.json"), data, 0o644)
 }
 
-// ============ 文件读写 ============
+// ============ File read/write ============
 
-// GetStackFile 读取 compose/.env 内容
+// GetStackFile reads the compose/.env content
 func (p *StackProvider) GetStackFile(name string) (*StackFile, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -456,8 +456,8 @@ func (p *StackProvider) GetStackFile(name string) (*StackFile, error) {
 	return result, nil
 }
 
-// SaveStackFile 保存 compose/.env，保存前先过 `docker compose config -q` 校验，
-// 失败不落盘。首次保存时返回 created=true 供 server 记审计。
+// SaveStackFile saves compose/.env, validating via `docker compose config -q` before saving;
+// on failure nothing is written. First save returns created=true for server audit logging.
 func (p *StackProvider) SaveStackFile(params map[string]interface{}) (map[string]interface{}, error) {
 	name := stackParam(params)
 	compose, _ := params["compose"].(string)
@@ -489,7 +489,7 @@ func (p *StackProvider) SaveStackFile(params map[string]interface{}) (map[string
 		return nil, fmt.Errorf("create stack dir: %w", err)
 	}
 
-	// 先写临时文件再校验，避免校验失败留下损坏的 compose.yml
+	// Write the temp file first, then validate, so a failed validation doesn't leave a broken compose.yml
 	tmp := filepath.Join(cockpitDir, "compose.yml.tmp")
 	if err := os.WriteFile(tmp, []byte(compose), 0o644); err != nil {
 		return nil, fmt.Errorf("write compose temp file: %w", err)
@@ -499,7 +499,7 @@ func (p *StackProvider) SaveStackFile(params map[string]interface{}) (map[string
 		return nil, err
 	}
 
-	// 统一规范为 compose.yml，清理旧命名
+	// Normalize to compose.yml, cleaning up old naming
 	for _, f := range stackComposeFiles {
 		if f != "compose.yml" {
 			os.Remove(filepath.Join(dir, f))
@@ -524,8 +524,8 @@ func (p *StackProvider) SaveStackFile(params map[string]interface{}) (map[string
 	return map[string]interface{}{"status": "saved", "created": !existed}, nil
 }
 
-// validateCompose 用 `docker compose config -q` 校验 YAML；
-// --project-directory 保证文件内的相对路径按 stack 目录解析
+// validateCompose validates YAML via `docker compose config -q`;
+// --project-directory ensures relative paths inside the file resolve against the stack directory
 func (p *StackProvider) validateCompose(dir, composeFile string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -538,13 +538,13 @@ func (p *StackProvider) validateCompose(dir, composeFile string) error {
 	return nil
 }
 
-// composeArgs 拼接 compose 子命令参数（composeBin[1:] 之后的部分）
+// composeArgs joins compose subcommand args (the part after composeBin[1:])
 func (p *StackProvider) composeArgs(args ...string) []string {
 	rest := append([]string{}, p.composeBin[1:]...)
 	return append(rest, args...)
 }
 
-// ============ 异步任务 ============
+// ============ Async tasks ============
 
 func (p *StackProvider) stackLock(name string) *sync.Mutex {
 	p.mu.Lock()
@@ -555,7 +555,7 @@ func (p *StackProvider) stackLock(name string) *sync.Mutex {
 	return p.stackLocks[name]
 }
 
-// UpStack 异步执行 compose up -d
+// UpStack runs compose up -d asynchronously
 func (p *StackProvider) UpStack(name string) (map[string]interface{}, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -569,7 +569,7 @@ func (p *StackProvider) UpStack(name string) (map[string]interface{}, error) {
 	})
 }
 
-// DownStack 异步执行 compose down
+// DownStack runs compose down asynchronously
 func (p *StackProvider) DownStack(name string) (map[string]interface{}, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -583,7 +583,7 @@ func (p *StackProvider) DownStack(name string) (map[string]interface{}, error) {
 	})
 }
 
-// RestartStack 异步执行 compose restart（仅作用于已在运行的服务）
+// RestartStack runs compose restart asynchronously (only affects already-running services)
 func (p *StackProvider) RestartStack(name string) (map[string]interface{}, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -597,7 +597,7 @@ func (p *StackProvider) RestartStack(name string) (map[string]interface{}, error
 	})
 }
 
-// PullStack 异步执行 compose pull（拉取最新镜像，不重建容器）
+// PullStack runs compose pull asynchronously (pulls latest images, does not recreate containers)
 func (p *StackProvider) PullStack(name string) (map[string]interface{}, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -611,17 +611,17 @@ func (p *StackProvider) PullStack(name string) (map[string]interface{}, error) {
 	})
 }
 
-// StackInfo agent 侧自检信息（M1.5）：stacks 目录状态 + compose CLI 版本
+// StackInfo agent-side self-check info (M1.5): stacks directory state + compose CLI version
 type StackInfo struct {
 	Dir         string `json:"dir"`
 	DirWritable bool   `json:"dirWritable"`
 	DirError    string `json:"dirError,omitempty"`
-	// ComposeVersion docker compose 版本输出，探测失败为空
+	// ComposeVersion docker compose version output, empty when probing fails
 	ComposeVersion string `json:"composeVersion,omitempty"`
 }
 
-// InfoStack 检查 stacks 目录可写性与 compose CLI 版本。
-// 低频调用（列表页自检提示），每次实时探测、不做缓存。
+// InfoStack checks stacks directory writability and the compose CLI version.
+// Low-frequency call (list page self-check hint); probes live every time, no caching.
 func (p *StackProvider) InfoStack() *StackInfo {
 	info := &StackInfo{Dir: p.dir}
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
@@ -641,9 +641,9 @@ func (p *StackProvider) InfoStack() *StackInfo {
 	return info
 }
 
-// probeComposeVersion 返回 docker compose 版本字符串，失败返回空。
-// composeBin 形如 ["docker", "compose"]：executable 取首位，其余拼接
-// "compose version --short"。
+// probeComposeVersion returns the docker compose version string, empty on failure.
+// composeBin looks like ["docker", "compose"]: the executable is the first element, the rest joins
+// "compose version --short".
 func (p *StackProvider) probeComposeVersion() string {
 	args := append([]string{}, p.composeBin[1:]...)
 	args = append(args, "version", "--short")
@@ -654,7 +654,7 @@ func (p *StackProvider) probeComposeVersion() string {
 	return strings.TrimSpace(string(out))
 }
 
-// RemoveStack 异步删除：先 down（失败则中止，保留目录），再删目录
+// RemoveStack async removal: down first (abort on failure, keep the directory), then delete the directory
 func (p *StackProvider) RemoveStack(name string) (map[string]interface{}, error) {
 	dir, err := p.stackDir(name)
 	if err != nil {
@@ -680,8 +680,8 @@ func (p *StackProvider) RemoveStack(name string) (map[string]interface{}, error)
 	})
 }
 
-// launchTask 启动异步任务：每 stack 一把互斥锁（TryLock 忙拒绝）+
-// 全局信号量限并发。锁在同步段获取，保证「启动后立刻再启动」必得 busy。
+// launchTask starts an async task: one mutex per stack (TryLock busy rejection) +
+// a global semaphore for concurrency. The lock is acquired in the synchronous section, so "start then immediately start again" always gets busy.
 func (p *StackProvider) launchTask(stack, action string, run func(*stackTask) error) (map[string]interface{}, error) {
 	lock := p.stackLock(stack)
 	if !lock.TryLock() {
@@ -712,9 +712,9 @@ func (p *StackProvider) launchTask(stack, action string, run func(*stackTask) er
 		defer lock.Unlock()
 
 		err := run(task)
-		// 终态字段在锁内更新：GetTask 轮询会并发读取。
-		// last-task.json 也在锁内落盘：保证轮询观察到终态时文件已写完，
-		// 否则 GetTask 返回 failed 后立刻读文件会看到旧内容/不存在。
+		// Terminal-state fields are updated under the lock: GetTask polling reads them concurrently.
+		// last-task.json is also persisted under the lock: when polling observes the terminal state the file is fully written,
+		// otherwise reading it right after GetTask returns failed could see stale content / nothing.
 		p.mu.Lock()
 		task.FinishedAt = p.now()
 		if err != nil {
@@ -730,7 +730,7 @@ func (p *StackProvider) launchTask(stack, action string, run func(*stackTask) er
 	return map[string]interface{}{"taskId": task.ID, "status": "started"}, nil
 }
 
-// runCompose 执行 compose 子命令，输出写入任务日志
+// runCompose executes a compose subcommand, writing output to the task log
 func (p *StackProvider) runCompose(task *stackTask, dir string, args ...string) error {
 	full := p.composeArgs("-p", task.Stack, "--project-directory", dir, "-f", findComposeFile(dir))
 	full = append(full, args...)
@@ -741,8 +741,8 @@ func (p *StackProvider) runCompose(task *stackTask, dir string, args ...string) 
 	return cmd.Run()
 }
 
-// pruneTasksLocked 清理最早的已完成任务，防止 tasks map 无限增长。
-// 调用方需持有 p.mu。
+// pruneTasksLocked prunes the earliest finished tasks, preventing unbounded growth of the tasks map.
+// The caller must hold p.mu.
 func (p *StackProvider) pruneTasksLocked() {
 	const keep = 100
 	if len(p.tasks) <= keep {
@@ -762,7 +762,7 @@ func (p *StackProvider) pruneTasksLocked() {
 	}
 }
 
-// GetTask 查询任务状态
+// GetTask queries task status
 func (p *StackProvider) GetTask(taskID string) (map[string]interface{}, error) {
 	if taskID == "" {
 		return nil, fmt.Errorf("taskId required")
@@ -773,8 +773,8 @@ func (p *StackProvider) GetTask(taskID string) (map[string]interface{}, error) {
 	if !ok {
 		return nil, fmt.Errorf("task not found: %s", taskID)
 	}
-	// 任务字段在锁内读取：执行协程会并发写终态（cappedBuffer 自持锁
-	// 只保护日志缓冲本身）
+	// Task fields are read under the lock: the executor goroutine concurrently writes terminal state (cappedBuffer
+	// holds its own lock protecting only the log buffer)
 	return map[string]interface{}{
 		"id":         task.ID,
 		"stack":      task.Stack,
@@ -786,9 +786,9 @@ func (p *StackProvider) GetTask(taskID string) (map[string]interface{}, error) {
 	}, nil
 }
 
-// ============ 同步日志 ============
+// ============ Synchronous logs ============
 
-// StackLogs 读取 compose logs（同步，30s 超时）
+// StackLogs reads compose logs (synchronous, 30s timeout)
 func (p *StackProvider) StackLogs(params map[string]interface{}) (map[string]interface{}, error) {
 	name := stackParam(params)
 	dir, err := p.stackDir(name)

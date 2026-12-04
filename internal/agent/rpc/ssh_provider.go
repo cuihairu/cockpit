@@ -9,13 +9,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// passwdPath 覆盖率注入点（同 internal/agent agent.go goos 范式）：默认
-// 生产路径，同包测试注入不存在路径覆盖「读不到 passwd → 兜底 root」分支，
-// 注入前后 defer 恢复。读方仅 inferUsername（RPC 测试同步调用）。
+// passwdPath is a coverage injection point (same pattern as internal/agent agent.go goos): default is the
+// production path; same-package tests inject a nonexistent path to cover the "cannot read passwd → fall
+// back to root" branch, restoring via defer before/after injection. The only reader is inferUsername (synchronous RPC test calls).
 var passwdPath = "/etc/passwd"
 
-// SSHProvider 远程 SSH 密钥管理 Provider。
-// 提供 getDefaultKey action：返回默认 SSH 私钥 PEM，供 guacd 认证。
+// SSHProvider is the remote SSH key management Provider.
+// It provides the getDefaultKey action: returns the default SSH private key PEM for guacd authentication.
 type SSHProvider struct {
 	keyDir string
 }
@@ -35,25 +35,25 @@ func (p *SSHProvider) Call(action string, params map[string]interface{}) (interf
 	}
 }
 
-// getDefaultKey 返回默认 SSH 私钥 PEM 和对应的用户名。
+// getDefaultKey returns the default SSH private key PEM and the matching username.
 func (p *SSHProvider) getDefaultKey() (interface{}, error) {
 	dir := p.keyDir
 	if dir == "" {
 		dir = defaultSSHDir()
 	}
 
-	// 按优先级扫描
+	// Scan in priority order
 	for _, name := range []string{"id_ed25519", "id_rsa", "id_ecdsa", "id_dsa"} {
 		keyPath := filepath.Join(dir, name)
 		data, err := os.ReadFile(keyPath)
 		if err != nil {
 			continue
 		}
-		// 验证是有效私钥
+		// Verify it is a valid private key
 		if _, err := ssh.ParsePrivateKey(data); err != nil {
 			continue
 		}
-		// 推断用户名：优先用 SUDO_USER，其次 root
+		// Infer the username: prefer SUDO_USER, then root
 		username := inferUsername()
 		return map[string]interface{}{
 			"privateKey": string(data),
@@ -85,7 +85,7 @@ func inferUsername() string {
 	if u := os.Getenv("USER"); u != "" {
 		return u
 	}
-	// 读 /etc/passwd 的当前 UID（passwdPath 见包级注入点注释）
+	// Read the current UID from /etc/passwd (for passwdPath see the package-level injection point comment)
 	if out, err := os.ReadFile(passwdPath); err == nil {
 		for _, line := range strings.Split(string(out), "\n") {
 			parts := strings.Split(line, ":")

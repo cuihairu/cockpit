@@ -8,27 +8,27 @@ import type { StackGitStatus } from '@/types'
 import { PermGuard } from '@/components/PermGuard'
 import { extractApiError } from './shared'
 
-// GitBar（P2 ① Git-to-deploy）：按 agent 展示 stacks 仓库接入状态与 drift，
-// 提供「接入仓库 / 拉取更新」入口。设计口径：
-//  - 未接入（not-a-repo）是常态：只展示一条低调的接入入口，不告警；
-//  - agent 无 git（git-unavailable）：warning 提示，不提供操作；
-//  - drift（本地改动 vs 仓库）：warning 列出改动文件——stack.file.save 的
-//    UI 编辑天然是 drift，提示而非阻止；
-//  - behind>0（上次 fetch 时点远端有新提交）：info + 拉取按钮；
-//  - pull 409（脏树冲突）：引导先处理 drift；
-//  - 老 agent 不认识 git.status（502）：静默跳过，不制造噪音。
+// GitBar (P2 ① Git-to-deploy): shows per agent the stacks repo attach status and drift,
+// with "attach repo / pull updates" entries. Design intent:
+//  - Not attached (not-a-repo) is the normal state: show only one low-key attach entry, no alert;
+//  - Agent without git (git-unavailable): warning notice, no actions offered;
+//  - Drift (local changes vs repo): warning lists the changed files — UI edits from
+//    stack.file.save are drift by nature, notify rather than block;
+//  - behind>0 (remote had new commits at last fetch): info + pull button;
+//  - pull 409 (dirty tree conflict): guide the user to resolve drift first;
+//  - Old agent does not know git.status (502): skip silently, no noise.
 
 interface GitAgent {
   id: string
   hostname: string
 }
 
-// drift 列表最多展示的条数（超出折叠为「等 N 处改动」）
+// Max entries shown in the drift list (beyond that collapses into "and N more changes")
 const DRIFT_PREVIEW_LIMIT = 5
 
 const GitBar = ({ agents }: { agents: GitAgent[] }) => {
   const queryClient = useQueryClient()
-  // 接入弹窗：null = 关闭；否则记录待接入的 agent
+  // Attach modal: null = closed; otherwise records the agent pending attach
   const [attachAgent, setAttachAgent] = useState<GitAgent | null>(null)
   const [form] = Form.useForm<{ remote: string; branch: string }>()
 
@@ -45,7 +45,7 @@ const GitBar = ({ agents }: { agents: GitAgent[] }) => {
     void queryClient.invalidateQueries({ queryKey: ['stacks'] })
   }
 
-  // pull / 接入共用一个 mutation：payload 为空 = 已接入仓库的拉取
+  // pull / attach share one mutation: empty payload = pull of an already attached repo
   const pullMutation = useMutation({
     mutationFn: (vars: { agentId: string; payload?: { remote: string; branch: string } }) =>
       api.pullStackGit(vars.agentId, vars.payload),
@@ -79,11 +79,11 @@ const GitBar = ({ agents }: { agents: GitAgent[] }) => {
         }
       })
       .catch(() => {
-        // 表单校验错误已就地展示
+        // Form validation errors are already shown inline
       })
   }
 
-  // 组装每行的告警内容；未加载完成 / 老 agent 报错的查询跳过
+  // Assemble each row's alert content; skip queries still loading / erroring on old agents
   const rows: { agent: GitAgent; status: StackGitStatus }[] = []
   agents.forEach((agent, i) => {
     const st = statuses[i]?.data
@@ -110,7 +110,7 @@ const GitBar = ({ agents }: { agents: GitAgent[] }) => {
           )
         }
         if (!status.enabled) {
-          // not-a-repo：低调接入入口
+          // not-a-repo: low-key attach entry
           return (
             <Alert
               key={agent.id}
@@ -178,7 +178,7 @@ const GitBar = ({ agents }: { agents: GitAgent[] }) => {
         )
       })}
 
-      {/* 接入仓库弹窗：远端必填，分支默认 main（要求远端分支已存在） */}
+      {/* Attach repo modal: remote required, branch defaults to main (remote branch must already exist) */}
       <Modal
         title={attachAgent ? `接入 Git 仓库 — ${attachAgent.hostname}` : '接入 Git 仓库'}
         open={!!attachAgent}

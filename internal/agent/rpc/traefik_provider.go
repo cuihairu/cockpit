@@ -15,42 +15,42 @@ import (
 
 // ============ Traefik Proxy Provider ============
 //
-// Traefik 站点可视化下发（见 proxy-design.md M2 D11-D16）：只走 file
-// provider 动态目录，每站点一个 YAML 片段文件，与 nginx conf.d 片段
-// 模式同构，D2「自己名下片段、用户配置零接触」原样成立。
-// 无 nginx -t/reload 等价物——渲染后 yaml.Unmarshal 自检（失败不落盘），
-// file provider 热加载；坏文件冻结整目录热更新、修复即自动解冻（D13
-// 真机实测口径，非局部隔离）。
+// Traefik site visual publishing (see proxy-design.md M2 D11-D16): only the file
+// provider dynamic directory is used, one YAML snippet file per site, isomorphic with the nginx conf.d snippet
+// pattern; D2 "snippets under our own name, zero touch on user config" holds as-is.
+// No nginx -t/reload equivalent — after rendering, a yaml.Unmarshal self-check (no write on failure);
+// the file provider hot-reloads; a bad file freezes hot updates for the whole directory and the freeze lifts automatically once fixed (D13
+// real-machine tested behavior, not local isolation).
 
 const (
-	// traefikVersionTimeout traefik version 探测超时
+	// traefikVersionTimeout traefik version probe timeout
 	traefikVersionTimeout = 5 * time.Second
-	// traefikDynamicDirDefault file provider 动态目录缺省值
+	// traefikDynamicDirDefault file provider dynamic directory default
 	traefikDynamicDirDefault = "/etc/traefik/dynamic"
-	// traefikStaticConfig 静态配置文件（读 providers.file.directory）
+	// traefikStaticConfig static config file (reads providers.file.directory)
 	traefikStaticConfig = "/etc/traefik/traefik.yml"
-	// traefikStaticConfigYaml 同上的 .yaml 拼写
+	// traefikStaticConfigYaml the .yaml spelling of the above
 	traefikStaticConfigYaml = "/etc/traefik/traefik.yaml"
 )
 
-// traefikFileRe 片段文件名（与 nginx 同构，扩展名 .yml）
+// traefikFileRe snippet file name (isomorphic with nginx, .yml extension)
 var traefikFileRe = regexp.MustCompile(`^cockpit-site-([a-z0-9][a-z0-9_-]{0,63})\.yml$`)
 
-// traefikStaticConfigs 静态配置候选路径（测试注入用）
+// traefikStaticConfigs static config candidate paths (for test injection)
 var traefikStaticConfigs = []string{traefikStaticConfig, traefikStaticConfigYaml}
 
-// TraefikProvider Traefik 动态配置管理 Provider
+// TraefikProvider Traefik dynamic config management Provider
 type TraefikProvider struct {
-	dir      string // file provider 动态目录
+	dir      string // file provider dynamic directory
 	run      Commander
-	baseline BaselineRecorder // 漂移基线挂钩（见 drift-design.md D7），nil 不记录
+	baseline BaselineRecorder // drift baseline hook (see drift-design.md D7), nil means no recording
 }
 
-// SetBaseline 注入漂移基线挂钩（providers.go 接线用）
+// SetBaseline injects the drift baseline hook (wired in providers.go)
 func (p *TraefikProvider) SetBaseline(b BaselineRecorder) { p.baseline = b }
 
-// NewTraefikProvider dir 传 capability metadata 里的 dynamicDir（探测阶段定），
-// 空值回退缺省目录；run 为 nil 用 exec
+// NewTraefikProvider dir receives the dynamicDir from capability metadata (decided at probe time),
+// empty falls back to the default directory; run nil uses exec
 func NewTraefikProvider(dir string, run Commander) *TraefikProvider {
 	if dir == "" {
 		dir = traefikDynamicDirDefault
@@ -84,11 +84,11 @@ func (p *TraefikProvider) Call(action string, params map[string]interface{}) (in
 	}
 }
 
-// DetectTraefik 探测动态目录（D12）：COCKPIT_TRAEFIK_DIR 覆盖（同
-// COCKPIT_NGINX_CONF_DIR 惯例）→ 静态配置的 providers.file.directory →
-// 缺省 /etc/traefik/dynamic；目录存在即通过。不依赖 LookPath——Traefik
-// 多为容器化宿主无二进制，目录（含 docker 挂载的宿主侧路径）才是事实源；
-// 写权限失败在 apply 时诚实报错。返回目录供 capability metadata。
+// DetectTraefik probes the dynamic directory (D12): COCKPIT_TRAEFIK_DIR override (same
+// convention as COCKPIT_NGINX_CONF_DIR) → the static config's providers.file.directory →
+// default /etc/traefik/dynamic; the directory existing is enough to pass. Does not rely on LookPath — Traefik
+// hosts are mostly containerized without a binary; the directory (including host-side paths mounted via docker) is the source of truth;
+// write-permission failure is reported honestly at apply time. Returns the directory for capability metadata.
 func DetectTraefik() (dir string, ok bool) {
 	if v := os.Getenv("COCKPIT_TRAEFIK_DIR"); v != "" {
 		if st, err := os.Stat(v); err == nil && st.IsDir() {
@@ -106,8 +106,8 @@ func DetectTraefik() (dir string, ok bool) {
 	return "", false
 }
 
-// traefikDirFromStatic 依次读候选静态配置，取 providers.file.directory；
-// 均缺失或解析失败返回空串
+// traefikDirFromStatic reads candidate static configs in order and takes providers.file.directory;
+// returns the empty string when all are missing or fail to parse
 func traefikDirFromStatic(paths []string) string {
 	for _, cfg := range paths {
 		b, err := os.ReadFile(cfg)
@@ -128,10 +128,10 @@ func traefikDirFromStatic(paths []string) string {
 	return ""
 }
 
-// ============ RPC 实现 ============
+// ============ RPC implementation ============
 
-// Status 概览：动态目录 + 站点数。version 仅当宿主机恰有 traefik 二进制
-// 时非空（容器化部署常见为空，面板显示「-」，D16）
+// Status overview: dynamic directory + site count. version is non-empty only when the host happens to have the traefik binary
+// (commonly empty for containerized deployments; the panel shows "-", D16)
 func (p *TraefikProvider) Status() (interface{}, error) {
 	sites, err := p.loadSites()
 	if err != nil {
@@ -143,12 +143,12 @@ func (p *TraefikProvider) Status() (interface{}, error) {
 		"version":    p.detectVersion(),
 		"confDir":    p.dir,
 		"siteCount":  len(sites),
-		"reloadMode": "hot", // file provider 热加载，无 reload 命令
+		"reloadMode": "hot", // file provider hot reload, no reload command
 	}, nil
 }
 
-// detectVersion traefik version 首行（容器化宿主常无此命令，失败返回空）。
-// v2 输出首行形如 "Version:      v2.9.6"，v3 为裸版本号，两种都兼容。
+// detectVersion first line of traefik version (containerized hosts usually lack the command; returns empty on failure).
+// v2 output's first line looks like "Version:      v2.9.6", v3 is a bare version number; both are compatible.
 func (p *TraefikProvider) detectVersion() string {
 	ctx, cancel := context.WithTimeout(context.Background(), traefikVersionTimeout)
 	defer cancel()
@@ -166,7 +166,7 @@ func (p *TraefikProvider) detectVersion() string {
 	return line
 }
 
-// Sites 列出 cockpit 名下站点（解析 meta；损坏条目跳过）
+// Sites lists sites owned by cockpit (parses meta; corrupted entries skipped)
 func (p *TraefikProvider) Sites() (interface{}, error) {
 	sites, err := p.loadSites()
 	if err != nil {
@@ -186,7 +186,7 @@ func (p *TraefikProvider) Sites() (interface{}, error) {
 	return map[string]interface{}{"sites": out}, nil
 }
 
-// GetSite 查看站点元数据与渲染后的配置全文
+// GetSite views the site metadata and the full rendered config
 func (p *TraefikProvider) GetSite(name string) (interface{}, error) {
 	if !proxyNameRe.MatchString(name) {
 		return nil, fmt.Errorf("invalid site name %q", name)
@@ -202,27 +202,27 @@ func (p *TraefikProvider) GetSite(name string) (interface{}, error) {
 	return map[string]interface{}{"name": name, "site": site, "content": string(content)}, nil
 }
 
-// ApplySite 校验 → 渲染 → yaml 自检（失败不落盘）→ 原子写（D13）。
-// file provider 热加载无 reload 分支：自检保证落盘产物永远合法；若目录里
-// 已有（外来的）坏文件，热更新整目录冻结、存量站点 last-good 照常服务，
-// 本方法覆盖坏片段即解冻——无「apply 失败站点照旧」的回滚需求。
+// ApplySite validate → render → yaml self-check (no write on failure) → atomic write (D13).
+// The file provider's hot reload has no reload branch: the self-check guarantees the written artifact is always valid; if the directory
+// already contains a (foreign) bad file, hot updates freeze for the whole directory while existing sites keep serving last-good,
+// and this method overwriting the bad snippet unfreezes it — no "site stays as-is when apply fails" rollback need.
 func (p *TraefikProvider) ApplySite(site *ProxySite) (interface{}, error) {
 	if err := site.validate(); err != nil {
 		return nil, err
 	}
-	// extra 是 nginx 特有直通口；traefik 拒绝渲染任意 YAML 片段（D14 注入面）
+	// extra is an nginx-specific passthrough; traefik refuses to render arbitrary YAML snippets (D14 injection surface)
 	if strings.TrimSpace(site.Extra) != "" {
 		return nil, fmt.Errorf("extra directives are not supported by the traefik backend")
 	}
 
 	written := renderTraefikSite(site)
-	// 渲染后自检（D13）：渲染器保证输出合法，注入点供测试覆盖防御分支
+	// Post-render self-check (D13): the renderer guarantees valid output; the injection point lets tests cover the defensive branch
 	if err := traefikSelfCheck(written); err != nil {
 		return nil, fmt.Errorf("rendered config failed self-check: %w", err)
 	}
 
 	path := p.sitePath(site.Name)
-	// 临时文件 + rename 原子写：热加载 watch 到的片段要么旧要么新，无半写状态
+	// temp file + rename atomic write: the snippet hot reload watches is either old or new, never half-written
 	tmp := path + ".cockpit-tmp"
 	if err := os.WriteFile(tmp, written, 0o644); err != nil {
 		return nil, fmt.Errorf("write config: %w", err)
@@ -231,14 +231,14 @@ func (p *TraefikProvider) ApplySite(site *ProxySite) (interface{}, error) {
 		_ = os.Remove(tmp)
 		return nil, fmt.Errorf("write config: %w", err)
 	}
-	// 落盘成功即生效（热加载），登记基线（基线 = 线上实际生效的内容）
+	// Written to disk takes effect immediately (hot reload); record the baseline (baseline = what is actually live)
 	if p.baseline != nil {
 		p.baseline.Record("traefik", site.Name, written)
 	}
 	return map[string]interface{}{"name": site.Name, "file": filepath.Base(path)}, nil
 }
 
-// DeleteSite 删片段文件；热加载无回滚分支，删除失败原样返回错误
+// DeleteSite deletes the snippet file; hot reload has no rollback branch, delete failure returns the error as-is
 func (p *TraefikProvider) DeleteSite(name string) (interface{}, error) {
 	if !proxyNameRe.MatchString(name) {
 		return nil, fmt.Errorf("invalid site name %q", name)
@@ -256,13 +256,13 @@ func (p *TraefikProvider) DeleteSite(name string) (interface{}, error) {
 	return map[string]interface{}{}, nil
 }
 
-// ============ 内部 ============
+// ============ internal ============
 
 func (p *TraefikProvider) sitePath(name string) string {
 	return filepath.Join(p.dir, "cockpit-site-"+name+".yml")
 }
 
-// loadSites 扫描动态目录的 cockpit 片段，解析每个文件头部的 meta；损坏条目跳过
+// loadSites scans the dynamic directory for cockpit snippets, parsing each file's header meta; corrupted entries skipped
 func (p *TraefikProvider) loadSites() ([]ProxySite, error) {
 	matches, err := filepath.Glob(filepath.Join(p.dir, "cockpit-site-*.yml"))
 	if err != nil {
@@ -280,14 +280,14 @@ func (p *TraefikProvider) loadSites() ([]ProxySite, error) {
 		}
 		site, err := parseMeta(b)
 		if err != nil {
-			continue // meta 损坏（可能被手工改过）不中断列表
+			continue // corrupted meta (possibly hand-edited) does not abort the list
 		}
 		sites = append(sites, *site)
 	}
 	return sites, nil
 }
 
-// ============ 渲染（D14 映射）============
+// ============ rendering (D14 mapping)============
 
 type traefikDynamicConfig struct {
 	HTTP *traefikHTTP `yaml:"http,omitempty"`
@@ -336,10 +336,10 @@ type traefikCertificate struct {
 	KeyFile  string `yaml:"keyFile"`
 }
 
-// renderTraefikSite 渲染片段：首行 meta 注释 + 动态配置 YAML。
-// router/service/middleware 命名 cockpit-<site>——冲突域在 Traefik 全局
-// 命名空间，加前缀避免与用户动态文件撞名。websocket 字段 no-op
-// （Traefik 原生透传 WS，字段保留兼容面板）。
+// renderTraefikSite renders the snippet: first-line meta comment + dynamic config YAML.
+// router/service/middleware are named cockpit-<site> — the collision domain is Traefik's global
+// namespace; the prefix avoids clashing with user dynamic files. The websocket field is a no-op
+// (Traefik passes WS through natively; the field is kept for panel compatibility).
 func renderTraefikSite(s *ProxySite) []byte {
 	meta, _ := json.Marshal(s)
 	hostRule := fmt.Sprintf("Host(`%s`)", s.ServerNames[0])
@@ -356,7 +356,7 @@ func renderTraefikSite(s *ProxySite) []byte {
 	cfg.HTTP.Services["cockpit-"+s.Name] = svc
 
 	if s.Scheme == "https" {
-		// 80 router：同 rule 挂 redirectScheme 永久跳转（不碰静态配置）
+		// 80 router: same rule with a redirectScheme permanent redirect attached (static config untouched)
 		cfg.HTTP.Routers["cockpit-"+s.Name+"-web"] = traefikRouter{
 			Rule:        hostRule,
 			EntryPoints: []string{"web"},
@@ -368,7 +368,7 @@ func renderTraefikSite(s *ProxySite) []byte {
 				RedirectScheme: traefikRedirectScheme{Scheme: "https", Permanent: true},
 			},
 		}
-		// 443 router：tls 开启；证书文件引用声明在同一文件的顶层 tls 段
+		// 443 router: tls on; the certificate file references are declared in the same file's top-level tls section
 		cfg.HTTP.Routers["cockpit-"+s.Name+"-websecure"] = traefikRouter{
 			Rule:        hostRule,
 			EntryPoints: []string{"websecure"},
@@ -386,16 +386,16 @@ func renderTraefikSite(s *ProxySite) []byte {
 		}
 	}
 
-	// yaml.Marshal 对纯结构体恒成功
+	// yaml.Marshal always succeeds on a pure struct
 	b, _ := yaml.Marshal(&cfg)
 	return append([]byte(nginxMetaPrefix+string(meta)+"\n"), b...)
 }
 
-// traefikSelfCheck 可注入（测试覆盖渲染后自检失败的防御分支）
+// traefikSelfCheck is injectable (tests cover the post-render self-check failure defensive branch)
 var traefikSelfCheck = checkTraefikYAML
 
-// checkTraefikYAML 自检（D13）：剥离 meta 行后必须解析为合法动态配置，
-// 且每个 router 引用的 service 存在
+// checkTraefikYAML self-check (D13): after stripping the meta line it must parse as a valid dynamic config,
+// and every router's referenced service must exist
 func checkTraefikYAML(content []byte) error {
 	text := string(content)
 	if idx := strings.Index(text, "\n"); idx >= 0 {

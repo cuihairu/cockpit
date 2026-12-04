@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// ============ System Provider (内置) ============
+// ============ System Provider (built-in) ============
 
 type SystemProvider struct {
 	startTime time.Time
@@ -37,7 +37,7 @@ func (p *SystemProvider) Call(action string, params map[string]interface{}) (int
 }
 
 func (p *SystemProvider) Status(params map[string]interface{}) (interface{}, error) {
-	// 计算 Agent 运行时间
+	// Compute the agent's uptime
 	uptime := time.Since(p.startTime)
 
 	return map[string]interface{}{

@@ -39,23 +39,23 @@ import {
   serviceStatusColor,
 } from './shared'
 
-// 等宽字体
+// Monospace font
 const MONO_FONT = "'Cascadia Code', 'Fira Code', 'Consolas', monospace"
 
 const Stacks = () => {
   const queryClient = useQueryClient()
 
-  // 详情抽屉
+  // Detail drawer
   const [detailStack, setDetailStack] = useState<StackView | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
-  // 新建 Stack 弹窗
+  // Create Stack modal
   const [createOpen, setCreateOpen] = useState(false)
-  // 深色终端弹窗（新建时 YAML 校验错误输出）
+  // Dark terminal modal (YAML validation error output at create time)
   const [terminal, setTerminal] = useState<{ title: string; content: string } | null>(null)
 
   const [form] = Form.useForm<{ agentId: string; name: string; compose: string }>()
 
-  // Stack 列表（聚合所有 agent）
+  // Stack list (aggregated across all agents)
   const {
     data: stacksData,
     isFetching: stacksLoading,
@@ -65,9 +65,9 @@ const Stacks = () => {
     queryFn: () => api.getStacks(),
   })
   const stacks = useMemo(() => stacksData?.stacks ?? [], [stacksData])
-  // 各 agent 的 stacks 目录自检信息（M1.5）
+  // Per-agent stacks directory self-check info (M1.5)
   const agentInfo = useMemo(() => stacksData?.agentInfo ?? {}, [stacksData])
-  // 目录不可写 / compose 缺失的 agent 告警
+  // Agents with an unwritable directory / missing compose to alert on
   const dirIssues = useMemo(
     () =>
       Object.entries(agentInfo).filter(
@@ -76,7 +76,7 @@ const Stacks = () => {
     [agentInfo],
   )
 
-  // 在线且有 Docker 能力的 agent（新建 Stack 时可选）
+  // Online agents with Docker capability (selectable when creating a Stack)
   const { data: agents = [], isFetching: agentsLoading } = useQuery({
     queryKey: ['agents'],
     queryFn: () => api.getAgents(),
@@ -91,7 +91,7 @@ const Stacks = () => {
     [agents],
   )
 
-  // 新建 Stack：保存初始 compose.yml（后端校验 YAML 通过后落盘）
+  // Create Stack: save the initial compose.yml (persisted after backend YAML validation passes)
   const createMutation = useMutation({
     mutationFn: (values: { agentId: string; name: string; compose: string }) =>
       api.saveStackCompose(values.agentId, values.name, { compose: values.compose }),
@@ -114,15 +114,15 @@ const Stacks = () => {
     },
   })
 
-  // 本地上传 compose.yml：读文件文本灌入 compose 字段（返回 false 阻止
-  // antd Upload 的上传流程——内容走既有 saveStackCompose API，不走 multipart）
+  // Local compose.yml upload: read the file text into the compose field (return false blocks
+  // antd Upload's upload flow — content goes through the existing saveStackCompose API, not multipart)
   const handleComposeUpload = (file: RcFile) => {
     readComposeFile(file)
       .then((text) => {
         form.setFieldValue('compose', text)
         message.success(`已载入 ${file.name}`)
       })
-      // readComposeFile 契约只 throw Error，直接取 message 不留无分支
+      // readComposeFile contract only throws Error, so take message directly — leaves no uncovered branch
       .catch((err) => message.error(`读取失败: ${(err as Error).message}`))
     return false
   }
@@ -132,7 +132,7 @@ const Stacks = () => {
     setDetailOpen(true)
   }
 
-  // 列表列定义
+  // List column definitions
   const columns: ColumnsType<StackView> = [
     {
       title: 'Stack 名称',
@@ -230,7 +230,7 @@ const Stacks = () => {
           </Space>
         }
       >
-        {/* 目录自检提示：stacks 目录不可写的 agent 无法保存/部署 Stack */}
+        {/* Directory self-check notice: agents whose stacks directory is unwritable cannot save/deploy Stacks */}
         {dirIssues.length > 0 && (
           <Alert
             type="warning"
@@ -245,7 +245,7 @@ const Stacks = () => {
             ))}
           />
         )}
-        {/* Git 接入状态与 drift 提示（P2 ① Git-to-deploy） */}
+        {/* Git attach status and drift notice (P2 ① Git-to-deploy) */}
         <GitBar agents={stackAgents.map((a) => ({ id: a.id, hostname: a.hostname }))} />
         <Table
           columns={columns}
@@ -253,7 +253,7 @@ const Stacks = () => {
           rowKey={(record) => `${record.agentId}-${record.name}`}
           loading={stacksLoading}
           pagination={{ pageSize: 20, showTotal: (t) => `共 ${t} 个 Stack` }}
-          // 离线 agent 的 Stack 行置灰
+          // Grey out Stack rows of offline agents
           onRow={(record) =>
             record.online
               ? {}
@@ -271,7 +271,7 @@ const Stacks = () => {
         />
       </Card>
 
-      {/* 新建 Stack 弹窗 */}
+      {/* Create Stack modal */}
       <Modal
         title="新建 Stack"
         open={createOpen}
@@ -349,7 +349,7 @@ const Stacks = () => {
         </Form>
       </Modal>
 
-      {/* Stack 详情抽屉（切换 Stack 时通过 key 重挂载以重置内部状态） */}
+      {/* Stack detail drawer (remounts via key on Stack switch to reset internal state) */}
       <StackDetail
         key={detailStack ? `${detailStack.agentId}-${detailStack.name}` : 'none'}
         open={detailOpen}
@@ -357,7 +357,7 @@ const Stacks = () => {
         onClose={() => setDetailOpen(false)}
       />
 
-      {/* 深色终端弹窗：新建时 YAML 校验错误输出 */}
+      {/* Dark terminal modal: YAML validation error output at create time */}
       <Modal
         title={terminal?.title}
         open={!!terminal}

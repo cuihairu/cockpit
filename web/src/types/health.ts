@@ -1,21 +1,21 @@
-// ========== 服务健康探针与自愈（见 docs/guide/service-health-design.md） ==========
+// ========== Service health probes and self-healing (see docs/guide/service-health-design.md) ==========
 
-// 单条探针定义（server 存储 = 下发载荷；数值字段 0 视为缺省）
+// Single probe definition (server storage = payload sent down; numeric field 0 treated as unset)
 export interface HealthProbe {
   id: string
   type: 'http' | 'tcp' | 'systemd'
   target: string
-  expectStatus?: number // http 专用，0 视为 200
-  intervalSec?: number // 5-3600，默认 30
-  timeoutSec?: number // 1-30，默认 5
-  failThreshold?: number // 1-60，默认 3
-  heal?: boolean // 自愈开关（目标必须在白名单）
-  unit?: string // 自愈目标；systemd 型缺省取 target
-  backoffWindowSec?: number // 60-86400，默认 600
-  maxRestartsInWindow?: number // 1-10，默认 3
+  expectStatus?: number // http only, 0 treated as 200
+  intervalSec?: number // 5-3600, default 30
+  timeoutSec?: number // 1-30, default 5
+  failThreshold?: number // 1-60, default 3
+  heal?: boolean // self-heal switch (target must be in the whitelist)
+  unit?: string // self-heal target; for the systemd type defaults to target
+  backoffWindowSec?: number // 60-86400, default 600
+  maxRestartsInWindow?: number // 1-10, default 3
 }
 
-// 探针配置记录（含审计元数据）
+// Probe config record (with audit metadata)
 export interface HealthConfigRecord {
   probes: HealthProbe[]
   whitelist: string[]
@@ -23,9 +23,9 @@ export interface HealthConfigRecord {
   updatedBy?: string
 }
 
-// 故障窗口（agent 侧 core/healthprobe.Window 镜像，P6 三语义）：startedAt/
-// endedAt 为 RFC3339 串；endedAt 为零值串（0001-01-01T00:00:00Z）⟺ 仍在
-// 故障中（time.Time 的 omitempty 无效，前后端按零值判开合）
+// Fault window (mirror of agent-side core/healthprobe.Window, P6 three semantics): startedAt/
+// endedAt are RFC3339 strings; endedAt as the zero-value string (0001-01-01T00:00:00Z) ⟺ still
+// faulting (time.Time's omitempty is ineffective; both ends judge open/closed by the zero value)
 export interface HealthWindow {
   target: string
   semantics?: 'liveness' | 'readiness' | 'heartbeat'
@@ -34,7 +34,7 @@ export interface HealthWindow {
   lastError?: string
 }
 
-// 最近一次自愈决策
+// Most recent self-heal decision
 export interface HealthHealRec {
   time: number
   unit: string
@@ -43,32 +43,32 @@ export interface HealthHealRec {
   durationMs: number
 }
 
-// 单探针运行态
+// Single probe runtime state
 export interface HealthStateEntry {
-  status: string // ok / fail / unknown（最近一次探测结果，非判定态）
-  semantics?: 'liveness' | 'readiness' | 'heartbeat' // 判定语义（P6）
+  status: string // ok / fail / unknown (latest probe result, not the judged state)
+  semantics?: 'liveness' | 'readiness' | 'heartbeat' // judged semantics (P6)
   lastCheck?: number
   consecutiveFails?: number
   lastError?: string
   lastHeal?: HealthHealRec | null
-  openWindow?: HealthWindow | null // 非空 ⟺ 判定期故障中
-  recentWindows?: HealthWindow[] // 近期已关闭故障窗口（agent 侧环形上限 64）
+  openWindow?: HealthWindow | null // non-null ⟺ faulting while being judged
+  recentWindows?: HealthWindow[] // recently closed fault windows (agent-side ring cap 64)
 }
 
-// GET /agents/{id}/health 概览（在线实时拉取，离线回落缓存灰态）
+// GET /agents/{id}/health overview (fetched live when online, falls back to the cached gray state when offline)
 export interface HealthOverview {
   config: HealthConfigRecord | null
   states: Record<string, HealthStateEntry>
   online: boolean
 }
 
-// PUT 保存返回（离线保存成功但 pushed=false，注册上线补推）
+// PUT save result (offline save succeeds but pushed=false; pushed retroactively on register-online)
 export interface HealthConfigSaveResult {
   applied: number
   pushed: boolean
 }
 
-// 立即探测返回（service.health.now 透传）
+// Immediate probe result (passed through from service.health.now)
 export interface HealthProbeCheckResult {
   probe: string
   status: string

@@ -12,13 +12,13 @@ type PVEProvider struct {
 	client *pve.Client
 }
 
-// NewPVEProvider 创建 PVE Provider
+// NewPVEProvider creates a PVE Provider
 func NewPVEProvider(endpoint, tokenID, tokenSecret string) *PVEProvider {
 	cfg := pve.Config{
 		Endpoint:    endpoint,
 		TokenID:     tokenID,
 		TokenSecret: tokenSecret,
-		InsecureTLS: true, // 默认允许自签名证书
+		InsecureTLS: true, // allow self-signed certs by default
 	}
 	return &PVEProvider{
 		client: pve.NewClient(cfg),

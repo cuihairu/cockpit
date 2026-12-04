@@ -10,7 +10,7 @@ import { usePerm } from '@/hooks/usePerm'
 
 const PAGE_SIZE = 20
 
-// 容器状态 → Tag 颜色映射
+// Container state → Tag color mapping
 const containerStateColor: Record<string, string> = {
   running: 'green',
   created: 'blue',
@@ -20,7 +20,7 @@ const containerStateColor: Record<string, string> = {
   restarting: 'gold',
 }
 
-// 字节 → 人类可读
+// Bytes → human-readable
 const formatSize = (bytes: number): string => {
   if (!bytes || bytes <= 0) return '-'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -33,16 +33,16 @@ const formatSize = (bytes: number): string => {
   return `${value.toFixed(value >= 10 || i === 0 ? 0 : 1)} ${units[i]}`
 }
 
-// Unix 秒级时间戳 → 可读时间
+// Unix-second timestamp → readable time
 const formatTimestamp = (ts: number): string => {
   if (!ts) return '-'
   return dayjs.unix(ts).format('YYYY-MM-DD HH:mm:ss')
 }
 
-// 清理 Docker 日志：剥离流多路复用头（每帧前 8 字节控制头）
+// Clean Docker logs: strip the stream multiplexing header (8-byte control header per frame)
 const cleanDockerLog = (raw: string): string => {
   if (!raw) return ''
-  // 按行分割，每行去掉前导控制字符（Docker 流头 \x00-\x1f）
+  // Split by line, strip leading control chars per line (Docker stream header \x00-\x1f)
   return raw
     .split('\n')
     .map((line) => line.replace(/^[\x00-\x08\x0b\x0c\x0e-\x1f]+/, ''))
@@ -50,7 +50,7 @@ const cleanDockerLog = (raw: string): string => {
 }
 const trimContainerName = (name: string) => name?.replace(/^\//, '') || '-'
 
-// 根据状态判断可用操作
+// Determine available actions from state
 const getAvailableActions = (state: string) => {
   const base: string[] = ['logs']
   switch (state) {
@@ -68,7 +68,7 @@ const getAvailableActions = (state: string) => {
   }
 }
 
-// 操作按钮中文标签
+// Action button Chinese labels
 const actionLabel: Record<string, string> = {
   logs: '日志',
   start: '启动',
@@ -79,7 +79,7 @@ const actionLabel: Record<string, string> = {
   remove: '删除',
 }
 
-// 需要二次确认的操作
+// Actions requiring a second confirmation
 const destructiveActions = new Set(['stop', 'remove', 'restart'])
 
 const tailOptions = [
@@ -94,25 +94,25 @@ const Docker = () => {
   const [selectedAgentId, setSelectedAgentId] = useState<string>('')
   const [activeKey, setActiveKey] = useState('containers')
 
-  // 日志弹窗状态
+  // Log modal state
   const [logContainer, setLogContainer] = useState<ContainerInfo | null>(null)
   const [logTail, setLogTail] = useState('100')
   const logContainerRef = useRef<HTMLDivElement>(null)
-  // 操作成功后延迟 500ms 再刷新（等 docker 状态翻转）；卸载时清理，
-  // 否则 teardown 后 refetch 会让 React 调度落在已销毁的 jsdom 上。
+  // Delay the refresh by 500ms after a successful action (waiting for docker state to flip); clean up on
+  // unmount, otherwise a refetch after teardown makes React schedule onto a destroyed jsdom.
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(refreshTimer.current), [])
 
-  // 写操作入口裁剪（RBAC 笔 8a）：无 docker:write 只留查看日志
+  // Write-action entry trimming (RBAC note 8a): without docker:write only log viewing remains
   const canWrite = usePerm('docker:write')
 
-  // 在线 agent 列表
+  // Online agent list
   const { data: agents = [], isFetching: agentsLoading } = useQuery({
     queryKey: ['agents'],
     queryFn: () => api.getAgents(),
   })
 
-  // 有 docker-api 能力的在线 agent
+  // Online agents with the docker-api capability
   const dockerAgents = useMemo(
     () =>
       agents.filter(
@@ -126,7 +126,7 @@ const Docker = () => {
   const effectiveAgentId = selectedAgentId || dockerAgents[0]?.id || ''
   const selectedAgent: Agent | undefined = agents.find((a) => a.id === effectiveAgentId)
 
-  // 容器列表（显示全部，包括已停止的）
+  // Container list (show all, including stopped ones)
   const {
     data: containers = [],
     isFetching: containersLoading,
@@ -137,7 +137,7 @@ const Docker = () => {
     enabled: !!effectiveAgentId,
   })
 
-  // 镜像列表
+  // Image list
   const {
     data: images = [],
     isFetching: imagesLoading,
@@ -148,7 +148,7 @@ const Docker = () => {
     enabled: !!effectiveAgentId,
   })
 
-  // 日志内容
+  // Log content
   const {
     data: logContent = '',
     isFetching: logLoading,
@@ -163,7 +163,7 @@ const Docker = () => {
     enabled: !!effectiveAgentId && !!logContainer,
   })
 
-  // 容器操作通用 mutation
+  // Shared container-action mutation
   const containerMutation = useMutation({
     mutationFn: async ({
       action,
@@ -231,7 +231,7 @@ const Docker = () => {
     message.success('已刷新')
   }
 
-  // 滚动日志到底部
+  // Scroll logs to the bottom
   const scrollLogToBottom = () => {
     requestAnimationFrame(() => {
       if (logContainerRef.current) {
@@ -240,7 +240,7 @@ const Docker = () => {
     })
   }
 
-  // 容器列定义
+  // Container column definitions
   const containerColumns: ColumnsType<ContainerInfo> = [
     {
       title: '名称',
@@ -354,7 +354,7 @@ const Docker = () => {
     },
   ]
 
-  // 无可用 agent 时的空状态提示
+  // Empty state when no agent is available
   if (!effectiveAgentId) {
     return (
       <div className="page-container">
@@ -433,7 +433,7 @@ const Docker = () => {
         </div>
       </Card>
 
-      {/* 日志弹窗 */}
+      {/* Log modal */}
       <Modal
         title={`容器日志 — ${trimContainerName(logContainer?.Name || '')}`}
         open={!!logContainer}

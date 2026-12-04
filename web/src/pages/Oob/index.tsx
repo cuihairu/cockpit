@@ -23,29 +23,29 @@ import { api } from '@/services/api'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 
-// 带外兜底转发编排（docs/design/oob-openwrt-bootstrap.md 片C）：
-// server 纯转发不落库，凭据走 vault oob/<name> 条目（用户在此输入条目名），
-// 写动作一律双确认——确认字段必须与目标逐字一致（后端逐字校验，误触无法触发）。
-// RBAC：读走 inventory:read，写走 inventory:write（/api/oob 前缀规则）。
+// Out-of-band fallback forwarding orchestration (docs/design/oob-openwrt-bootstrap.md section C):
+// server only forwards without persisting; credentials come from the vault oob/<name> entry (the user enters the entry name here),
+// all write actions require double confirmation — the confirm field must match the target verbatim (backend verifies verbatim, accidental clicks cannot trigger).
+// RBAC: reads go through inventory:read, writes go through inventory:write (/api/oob prefix rules).
 
-// 规则名形如 cockpit_<label>_<expiryUnix>（internal/oob/redirect.RuleName）；
-// 过期账在名字里，这里反解出过期时刻用于展示与「已过期」标注。
+// Rule names look like cockpit_<label>_<expiryUnix> (internal/oob/redirect.RuleName);
+// the expiry is baked into the name; here it is parsed back out for display and the "expired" marking.
 const parseExpiry = (name: string): number | null => {
   const m = /^cockpit_.+_(\d{10})$/.exec(name)
   return m ? Number(m[1]) : null
 }
 
-// 规则名里的过期账是否已到点（模块级 helper：渲染体内不直接调 Date.now）。
+// Whether the expiry baked into the rule name has come due (module-level helper: no direct Date.now call inside render).
 const isExpired = (name: string): boolean => {
   const exp = parseExpiry(name)
   return exp !== null && exp * 1000 < Date.now()
 }
 
-// 后端只允许拆除 cockpit_ 前缀规则（redirect.Owned，否则 400）。UI 必须与
-// 后端同口径：非 cockpit 前缀规则不渲染拆除入口，避免发起必败动作（审计）。
+// The backend only allows tearing down cockpit_ prefix rules (redirect.Owned, otherwise 400). The UI must
+// match the backend: no teardown entry is rendered for non-cockpit prefix rules, avoiding a doomed action (audit).
 const isOwned = (name: string): boolean => name.startsWith('cockpit_')
 
-// 原始 ubus 规则字段的摘要展示（字段名与设备同形，防御式取值）。
+// Summary display of the raw ubus rule fields (field names mirror the device, defensive access).
 const ruleSummary = (r: OobRedirectRule): string => {
   const parts: string[] = []
   const proto = r['proto']
@@ -85,8 +85,8 @@ const OobRedirectManager: React.FC = () => {
   const [createForm] = Form.useForm<CreateFormValues>()
   const [removeForm] = Form.useForm<{ confirmName: string }>()
   const [sweepForm] = Form.useForm<{ confirmOob: string }>()
-  // 响应式读取 label：占位符与确认提示要随输入实时变化，getFieldValue 在
-  // 渲染期读一次不更新，改用 useWatch（审计：占位符误导）。
+  // Read label reactively: the placeholder and confirm hint must change live with input; getFieldValue
+  // reads once at render time and does not update, so useWatch is used instead (audit: misleading placeholder).
   const labelValue = Form.useWatch('label', createForm)
 
   const { data: agents = [] } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
@@ -94,17 +94,17 @@ const OobRedirectManager: React.FC = () => {
     () => agents.filter((a) => a.status !== 'offline' && (a.capabilities ?? []).some((c) => c.type === 'oob')),
     [agents],
   )
-  // 未显式选择时渲染期派生默认选中（避免 effect 内 setState）。显式选中的
-  // 主机掉线（不在 oobAgents）时回退到首个在线 oob 主机：effectiveAgentId
-  // 不再指向离线机，列表查询不会被启用到已离线 agent（审计发现）。
+  // Derive the default selection at render time when nothing is explicitly selected (avoids setState inside effects).
+  // If the explicitly selected host goes offline (no longer in oobAgents), fall back to the first online oob host:
+  // effectiveAgentId no longer points at an offline machine and the list query is not enabled for an offline agent (audit finding).
   const effectiveAgentId = oobAgents.some((a) => a.id === agentId) ? agentId : oobAgents[0]?.id
   const selectedAgent: Agent | undefined = useMemo(
     () => oobAgents.find((a) => a.id === effectiveAgentId),
     [oobAgents, effectiveAgentId],
   )
   const oobTrimmed = oob.trim()
-  // 拆除弹窗常开判定用：Modal 关闭态（destroyOnClose）也在渲染标题/属性，
-  // 取值收敛到这里兜底空串，避免子树里散落可空链。
+  // Used for the teardown modal's always-rendered judgment: the Modal renders its title/props even when closed
+  // (destroyOnClose), so values are consolidated here with a fallback empty string, avoiding nullable chains scattered in the subtree.
   const removeName = removeTarget?.name ?? ''
 
   const listQuery = useQuery({
@@ -150,8 +150,8 @@ const OobRedirectManager: React.FC = () => {
   })
 
   const submitCreate = async () => {
-    // 校验失败（如确认字段不一致）是预期路径：antd 表单就地显示错误，
-    // 这里吞掉 rejection 避免 unhandled rejection（不进入 mutation）。
+    // Validation failure (e.g. confirm field mismatch) is the expected path: the antd form shows errors in place,
+    // so swallow the rejection here to avoid an unhandled rejection (the mutation is not entered).
     const v = await createForm.validateFields().catch(() => null)
     if (!v) return
     createMutation.mutate({

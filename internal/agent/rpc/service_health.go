@@ -16,26 +16,26 @@ import (
 	"github.com/cuihairu/cockpit/core/healthprobe"
 )
 
-// ============ 服务健康探针与自愈（服务管理面·策略层）============
+// ============ Service health probes and self-healing (service management plane · policy layer) ============
 //
-// 见 docs/guide/service-health-design.md：挂在 service provider 上的策略层，
-// agent 侧周期探测（http/tcp/systemd 三类，D4），连续 failThreshold 次失败
-// 判 down 并触发自愈（D5）。自愈目标必须在白名单内（D6，双端校验的第二道），
-// 重启动作复用 ServiceProvider.DoAction 的执行层路径（D1，不另立 systemctl
-// 通道）；unit 级滑动窗口台账防重启风暴（D7）。事件写环形缓冲，由 server
-// 定时轮询 service.health.status 拉取归集（D8，协议零改动）。
+// See docs/guide/service-health-design.md: a policy layer attached to the service provider,
+// agent-side periodic probing (three types: http/tcp/systemd, D4); failThreshold
+// consecutive failures mark down and trigger self-healing (D5). Heal targets must be whitelisted
+// (D6, the second gate of dual-end validation); restart reuses the ServiceProvider.DoAction
+// execution-layer path (D1, no separate systemctl channel); a unit-level sliding-window ledger
+// prevents restart storms (D7). Events go into a ring buffer, collected by the server polling service.health.status periodically (D8, zero protocol changes).
 //
-// 本文件只做「判断与节流」：什么算不健康、要不要动手、多久动一次。
-// 一切执行原语（restart/ is-active）都来自执行层。
+// This file only does "judging and throttling": what counts as unhealthy, whether to act, and how often.
+// All execution primitives (restart/ is-active) come from the execution layer.
 
 const (
-	// healthEventRingCap 事件环形缓冲上限（D8）：server 30s 轮询归集，
-	// 正常节奏远用不满；server 长时间失联时丢最旧保新
+	// healthEventRingCap event ring buffer cap (D8): the server collects via 30s polling,
+	// far from full at normal cadence; on long server disconnect drop oldest keep newest
 	healthEventRingCap = 256
-	// healthMaxProbes 单机探针数上限（配置爆炸防线）
+	// healthMaxProbes per-host probe count limit (config explosion defense)
 	healthMaxProbes = 32
 
-	// 数值范围与默认值（D12；server 侧同规则校验）
+	// Numeric ranges and defaults (D12; the server validates by the same rules)
 	healthMinInterval      = 5
 	healthMaxInterval      = 3600
 	healthDefaultInterval  = 30
@@ -51,14 +51,14 @@ const (
 	healthDefaultBackoffWindow    = 600
 	healthDefaultMaxRestartsInWin = 3
 
-	// healthBodyDrain http 探针读完少量 body 再关（连接复用 + 防 RST 噪音）
+	// healthBodyDrain http probes drain a little body before closing (connection reuse + RST noise prevention)
 	healthBodyDrain = 4 << 10
 
-	// healthDetailClip 事件/错误 detail 截断（防长 stderr 撑爆事件环）
+	// healthDetailClip event/error detail truncation (keeps long stderr from blowing up the event ring)
 	healthDetailClip = 200
 )
 
-// 事件 kind（server 侧按 kind 归集为审计/告警/通知，D9）
+// Event kinds (the server groups them by kind into audit/alert/notification, D9)
 const (
 	healthEventDown       = "probe_down"
 	healthEventRecovered  = "probe_recovered"
@@ -68,33 +68,33 @@ const (
 	healthEventBackoff    = "heal_backoff"
 )
 
-// HealthProbe 单条探针定义（server 存储 = 下发载荷，D12 字段语义见设计文档）
+// HealthProbe defines a single probe (server storage = dispatched payload; D12 field semantics in the design doc)
 type HealthProbe struct {
 	ID                  string `json:"id"`
 	Type                string `json:"type"` // http / tcp / systemd
 	Target              string `json:"target"`
-	ExpectStatus        int    `json:"expectStatus"` // http 专用，0 视为 200
+	ExpectStatus        int    `json:"expectStatus"` // http only; 0 treated as 200
 	IntervalSec         int    `json:"intervalSec"`
 	TimeoutSec          int    `json:"timeoutSec"`
 	FailThreshold       int    `json:"failThreshold"`
 	Heal                bool   `json:"heal"`
-	Unit                string `json:"unit"` // 自愈目标；systemd 型缺省取 target
+	Unit                string `json:"unit"` // self-heal target; systemd type defaults to target
 	BackoffWindowSec    int    `json:"backoffWindowSec"`
 	MaxRestartsInWindow int    `json:"maxRestartsInWindow"`
 }
 
-// HealthConfig 单机全量配置（全量替换语义，D3）
+// HealthConfig is the per-host full config (full-replacement semantics, D3)
 type HealthConfig struct {
 	Probes    []HealthProbe `json:"probes"`
 	Whitelist []string      `json:"whitelist"`
 }
 
-// healthProbeState 单探针运行态（快照进 server 缓存供离线灰态，D8）。
-// 判定层已上收 core/healthprobe.Guard（P6）：语义、连败计数、故障窗口随
-// 每次结果同步进本结构。OpenWindow 非空 ⟺ 判定期 Faulty（Guard 的
-// 不变量：开窗口只在判 Faulty 时，关窗口只在判 Healthy 时）。
+// healthProbeState is the runtime state of a single probe (snapshotted into the server cache for offline gray state, D8).
+// Judgment lives in core/healthprobe.Guard (P6): semantics, consecutive-fail counts, fault windows
+// are synced into this struct on every result. OpenWindow non-nil ⟺ Faulty during judgment (Guard's
+// invariant: a window opens only on Faulty and closes only on Healthy).
 type healthProbeState struct {
-	Status           string               `json:"status"` // ok / fail / unknown（最近一次探测结果，非判定态）
+	Status           string               `json:"status"` // ok / fail / unknown (last probe result, not the judgment state)
 	Semantics        string               `json:"semantics,omitempty"`
 	LastCheck        int64                `json:"lastCheck"`
 	ConsecutiveFails int                  `json:"consecutiveFails"`
@@ -104,7 +104,7 @@ type healthProbeState struct {
 	RecentWindows    []healthprobe.Window `json:"recentWindows,omitempty"`
 }
 
-// healthHealRec 最近一次自愈决策记录（含「没动手」的原因，仪表盘可见）
+// healthHealRec is the most recent self-heal decision record (including why no action was taken; dashboard-visible)
 type healthHealRec struct {
 	Time       int64  `json:"time"`
 	Unit       string `json:"unit"`
@@ -113,7 +113,7 @@ type healthHealRec struct {
 	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
-// healthEvent 归集事件（drain 语义：server 取回即清空）
+// healthEvent collected event (drain semantics: cleared once the server fetches it)
 type healthEvent struct {
 	Time    int64  `json:"time"`
 	ProbeID string `json:"probeId"`
@@ -122,12 +122,12 @@ type healthEvent struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
-// healthProbeIDRe 探针 id：小写字母数字开头，可含连字符（D12）
+// healthProbeIDRe probe id: starts with lowercase alnum, may contain hyphens (D12)
 var healthProbeIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-// validateHealthConfig 装载前校验（D12）：缺省值补齐 + 形状/范围白名单。
-// 整包拒绝——配置是原子的，不做部分应用。server 侧保存时另有一份同规则
-// 校验（双端同规则纪律，规则简单不值得抽公共包）。
+// validateHealthConfig validates before loading (D12): default filling + shape/range whitelist.
+// Reject the whole package — the config is atomic, no partial application. The server runs its own
+// same-rule validation at save time (both-ends same-rules discipline; rules too simple for a shared package).
 func validateHealthConfig(cfg *HealthConfig) error {
 	if len(cfg.Probes) == 0 {
 		return fmt.Errorf("probes must not be empty")
@@ -193,7 +193,7 @@ func validateHealthConfig(cfg *HealthConfig) error {
 		if p.FailThreshold > healthMaxThreshold {
 			return fmt.Errorf("probe %q: failThreshold %d out of range [1,%d]", p.ID, p.FailThreshold, healthMaxThreshold)
 		}
-		// 自愈字段：heal=false 时 unit 缺省取 target（systemd 型），其余清零
+		// Heal fields: when heal=false, unit defaults to target (systemd type), the rest zeroed
 		if !p.Heal {
 			if p.Unit == "" && p.Type == "systemd" {
 				p.Unit = p.Target
@@ -220,7 +220,7 @@ func validateHealthConfig(cfg *HealthConfig) error {
 			return fmt.Errorf("probe %q: maxRestartsInWindow %d out of range [1,%d]", p.ID, p.MaxRestartsInWindow, healthMaxRestarts)
 		}
 	}
-	// 白名单：每个条目都是合法 *.service 名，去重
+	// Whitelist: every entry must be a valid *.service name; deduplicate
 	wl := cfg.Whitelist[:0:0]
 	seenUnit := map[string]bool{}
 	for _, u := range cfg.Whitelist {
@@ -237,27 +237,27 @@ func validateHealthConfig(cfg *HealthConfig) error {
 	return nil
 }
 
-// serviceHealthEngine 探针 + 自愈引擎（挂在 ServiceProvider 上，D1/D2）。
-// 状态全部内存态（D13：agent 重启即清零，server 侧未读告警去重兜底）。
+// serviceHealthEngine is the probe + self-heal engine (attached to the ServiceProvider, D1/D2).
+// All state is in-memory (D13: cleared on agent restart; the server's unread-alert dedup covers the gap).
 type serviceHealthEngine struct {
 	mu     sync.Mutex
 	cfg    HealthConfig
 	states map[string]*healthProbeState
 	events []healthEvent
-	// guards probeID -> core 判定状态机（P6：防抖/语义/故障窗口在公共
-	// 探针）。锁序恒 engine.mu → guard.mu：Guard 不挂回调，迁移边沿由
-	// 快照前后对比得出（见 applyResult），不存在反向持锁路径，无 ABBA。
+	// guards probeID -> core judgment state machine (P6: debounce/semantics/fault window
+	// live in the shared probe). Lock order is always engine.mu → guard.mu: Guard takes no
+	// callbacks; transition edges come from before/after snapshot comparison (see applyResult), no reverse lock path, no ABBA.
 	guards map[string]*healthprobe.Guard
-	// ledger unit -> 窗口内 restart 时刻（D7：两个探针指向同一 unit 共享额度）
+	// ledger unit -> restart timestamps within the window (D7: probes on the same unit share the budget)
 	ledger map[string][]time.Time
-	// blockedEmitted probeID -> 本轮 down 期已发过 heal_blocked（每期至多一条）
+	// blockedEmitted probeID -> heal_blocked already emitted this down period (at most one per period)
 	blockedEmitted map[string]bool
-	// backoffEmitted unit -> 上次 heal_backoff 事件时刻（每窗口至多一条）
+	// backoffEmitted unit -> time of the last heal_backoff event (at most one per window)
 	backoffEmitted map[string]time.Time
-	// epoch SetConfig 递增；loop 用于丢弃配置变更前收集的过期轮次
+	// epoch increments on SetConfig; loop uses it to drop stale rounds collected before a config change
 	epoch int
 
-	// 注入点（测试替身）；nil 时用默认实现
+	// Injection points (test doubles); defaults used when nil
 	restart func(unit string) error
 	probe   func(ctx context.Context, p HealthProbe) error
 	systemd func() bool
@@ -266,8 +266,8 @@ type serviceHealthEngine struct {
 	started bool
 }
 
-// newServiceHealthEngine 构造引擎并接好默认执行器：restart 走执行层
-// DoAction("restart")（D1），probe 按类型分发（D4），systemd 平台探测。
+// newServiceHealthEngine builds the engine and wires the default executors: restart goes through the execution
+// layer DoAction("restart") (D1), probe dispatches by type (D4), systemd platform detection.
 func newServiceHealthEngine(sp *ServiceProvider) *serviceHealthEngine {
 	e := &serviceHealthEngine{
 		states:         map[string]*healthProbeState{},
@@ -286,15 +286,15 @@ func newServiceHealthEngine(sp *ServiceProvider) *serviceHealthEngine {
 	return e
 }
 
-// healthHTTPClient http 探针共用 client（超时由每探针 ctx 控制，不设整体
-// 超时避免双重约束）；var 仅为测试可注入
+// healthHTTPClient is the shared client for http probes (timeout governed by each probe's ctx, no overall
+// timeout to avoid double constraints); the var exists only for test injection
 var healthHTTPClient = &http.Client{}
 
-// defaultProbe 默认探针执行器（D4，全部只读）：
-//   - http/tcp：core/healthprobe Checker（状态码精确匹配/连通即活，
-//     僵死探测的关键——cloudflared /ready 隧道连通才回 200，进程活着但
-//     隧道死时非 200）
-//   - systemd：is-active 输出 active（systemd 自己能看见的挂，兜底用）
+// defaultProbe is the default probe executor (D4, all read-only):
+//   - http/tcp: core/healthprobe Checker (exact status match / connectivity means alive,
+//     key to zombie detection — cloudflared /ready returns 200 only when the tunnel is up;
+//     non-200 when the process is alive but the tunnel is dead)
+//   - systemd: is-active outputs active (catches hangs systemd itself can see; backstop)
 func (e *serviceHealthEngine) defaultProbe(sp *ServiceProvider) func(context.Context, HealthProbe) error {
 	return func(ctx context.Context, p HealthProbe) error {
 		switch p.Type {
@@ -320,10 +320,10 @@ func (e *serviceHealthEngine) defaultProbe(sp *ServiceProvider) func(context.Con
 	}
 }
 
-// SetConfig 全量替换配置（D3）：状态清零（D13，重新攒阈值）、事件环保留
-// （待 server 归集）、退避台账保留（unit 重启史是真实历史，不因改配置清零）。
-// 判定状态机同清（窗口随新配置重新攒）——D13 连带。
-// 首次调用驱动常驻循环。
+// SetConfig replaces the whole config (D3): states reset (D13, thresholds re-accumulated), event ring kept
+// (awaiting server collection), backoff ledger kept (unit restart history is real history, not cleared by config change).
+// Judgment state machines cleared too (windows re-accumulate under the new config) — D13 consequence.
+// The first call starts the resident loop.
 func (e *serviceHealthEngine) SetConfig(cfg HealthConfig) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -342,10 +342,10 @@ func (e *serviceHealthEngine) SetConfig(cfg HealthConfig) {
 	}
 }
 
-// snapshot 状态全量 + 事件读取（D8）。drain=false 仅窥视（仪表盘读路径，
-// 事件保留给归集循环）；drain=true 取走即清（server 归集循环专用——事件
-// 被吞掉会让审计/告警失明，所以 drain 语义只授权给扫描器）。深拷贝出锁
-// 后序列化，避免与引擎循环竞争（LastHeal 指针一并复制）。
+// snapshot reads full state + events (D8). drain=false peeks only (dashboard read path,
+// events kept for the collection loop); drain=true takes and clears (reserved for the server's
+// collection loop — swallowed events would blind audit/alerting, so drain semantics are granted
+// to the scanner only). Deep-copy done outside the lock before serialization, avoiding a race with the engine loop (LastHeal pointer copied too).
 func (e *serviceHealthEngine) snapshot(drain bool) (map[string]healthProbeState, []healthEvent) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -377,7 +377,7 @@ func (e *serviceHealthEngine) snapshot(drain bool) (map[string]healthProbeState,
 	return states, events
 }
 
-// emit 追加事件（调用方持锁）；满丢最旧（D8）
+// emit appends an event (caller holds the lock); when full drop the oldest (D8)
 func (e *serviceHealthEngine) emit(kind, probeID, unit, detail string) {
 	e.events = append(e.events, healthEvent{
 		Time:    time.Now().Unix(),
@@ -391,7 +391,7 @@ func (e *serviceHealthEngine) emit(kind, probeID, unit, detail string) {
 	}
 }
 
-// whitelisted 自愈目标是否在白名单（调用方持锁）
+// whitelisted reports whether the heal target is whitelisted (caller holds the lock)
 func (e *serviceHealthEngine) whitelisted(unit string) bool {
 	for _, u := range e.cfg.Whitelist {
 		if u == unit {
@@ -401,8 +401,8 @@ func (e *serviceHealthEngine) whitelisted(unit string) bool {
 	return false
 }
 
-// backoffAllows D7：unit 窗口台账剪枝后仍有额度则放行（调用方持锁）。
-// 剪枝窗口取执行探针的配置（同 unit 多探针共享台账，窗口以当前动作为准）。
+// backoffAllows D7: lets a unit through if its window ledger still has budget after pruning (caller holds the lock).
+// The pruning window uses the executing probe's config (probes on one unit share the ledger; the window follows the current action).
 func (e *serviceHealthEngine) backoffAllows(p *HealthProbe, now time.Time) bool {
 	win := time.Duration(p.BackoffWindowSec) * time.Second
 	kept := e.ledger[p.Unit][:0]
@@ -415,10 +415,10 @@ func (e *serviceHealthEngine) backoffAllows(p *HealthProbe, now time.Time) bool 
 	return len(kept) < p.MaxRestartsInWindow
 }
 
-// semanticsOf 探针语义映射（P6 三语义落位）：heal 探针判的是「受监控服务
-// 自己活没活」（Liveness，故障后果=自愈重启）；非 heal 探针判的是「依赖
-// 就绪没就绪」（Readiness，故障后果=只告警不动手）。两者判定行为一致，
-// 区别只随故障窗口留痕。
+// semanticsOf maps probe semantics (P6 three-semantics placement): a heal probe judges "whether the monitored
+// service itself is alive" (Liveness; failure consequence = self-heal restart); a non-heal probe judges "whether a
+// dependency is ready" (Readiness; failure consequence = alert only, no action). Both judge identically;
+// they differ only in what the fault window records.
 func semanticsOf(p *HealthProbe) healthprobe.Semantics {
 	if p.Heal {
 		return healthprobe.SemLiveness
@@ -426,9 +426,9 @@ func semanticsOf(p *HealthProbe) healthprobe.Semantics {
 	return healthprobe.SemReadiness
 }
 
-// guardFor 取（或惰建）单探针判定状态机：失败阈值取探针 failThreshold，
-// 恢复阈值恒 1（D5：任一次成功即恢复）。惰建兼作测试直设 cfg 的兼容
-// 路径。调用方持 engine.mu。
+// guardFor fetches (or lazily builds) the per-probe judgment state machine: fail threshold from the probe's
+// failThreshold, recovery threshold always 1 (D5: any success recovers). Lazy building doubles as the compat
+// path for tests setting cfg directly. Caller holds engine.mu.
 func (e *serviceHealthEngine) guardFor(p *HealthProbe) *healthprobe.Guard {
 	if g := e.guards[p.ID]; g != nil {
 		return g
@@ -438,19 +438,19 @@ func (e *serviceHealthEngine) guardFor(p *HealthProbe) *healthprobe.Guard {
 	return g
 }
 
-// healthAction 需要执行的自愈动作（applyResult 在锁内决定，锁外执行）
+// healthAction is the self-heal action to execute (applyResult decides under lock, executed outside it)
 type healthAction struct {
 	probe HealthProbe
 }
 
-// applyResult 探针结果入判定状态机（D5 边沿判定 + D6/D7 自愈决策）。
-// 防抖/迁移/故障窗口全在 core Guard（P6 上收）：引擎持锁序 engine.mu →
-// guard.mu，Guard 不挂回调，迁移边沿由 Record 前后快照对比得出。
-//   - 成功：Guard 判 Faulty→Healthy 才发 recovered（从未判 down 的
-//     亚阈值抖动不发恢复噪音）；blocked 期标志复位
-//   - 失败：Guard 判 Unknown→Faulty 才发 down；heal 探针只要判定期在
-//     Faulty 就过白名单/退避两道闸（故障期内每次失败都尝试再救，直至
-//     台账耗尽——D7 的预算语义，非仅迁移那一刻）
+// applyResult feeds a probe result into the judgment state machine (D5 edge judgment + D6/D7 heal decisions).
+// Debounce/transitions/fault windows all live in the core Guard (P6 hoisted): engine lock order engine.mu →
+// guard.mu, Guard takes no callbacks, transition edges come from before/after Record snapshot comparison.
+//   - Success: recovered is emitted only when the Guard judges Faulty→Healthy (sub-threshold
+//     flapping that never judged down emits no recovery noise); blocked-period flag reset
+//   - Failure: down is emitted only when the Guard judges Unknown→Faulty; as long as judgment
+//     period is Faulty, heal probes pass both the whitelist and backoff gates (every failure during
+//     the fault period attempts another rescue, until the ledger is exhausted — D7's budget semantics, not only at the transition)
 func (e *serviceHealthEngine) applyResult(p HealthProbe, probeErr error) *healthAction {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -493,7 +493,7 @@ func (e *serviceHealthEngine) applyResult(p HealthProbe, probeErr error) *health
 		return nil
 	}
 
-	// 闸一：白名单（D6，agent 侧第二道；server 保存时已挡第一道）
+	// Gate one: whitelist (D6, agent-side second gate; the server already blocked the first at save time)
 	if !e.whitelisted(p.Unit) {
 		if !e.blockedEmitted[p.ID] {
 			e.emit(healthEventBlocked, p.ID, p.Unit,
@@ -504,7 +504,7 @@ func (e *serviceHealthEngine) applyResult(p HealthProbe, probeErr error) *health
 		}
 		return nil
 	}
-	// 闸二：退避台账（D7；窗口耗尽每窗口至多一条事件）
+	// Gate two: backoff ledger (D7; at most one event per window once the window is exhausted)
 	if !e.backoffAllows(&p, now) {
 		win := time.Duration(p.BackoffWindowSec) * time.Second
 		if last, ok := e.backoffEmitted[p.Unit]; !ok || now.Sub(last) >= win {
@@ -520,9 +520,9 @@ func (e *serviceHealthEngine) applyResult(p HealthProbe, probeErr error) *health
 	return &healthAction{probe: p}
 }
 
-// applyHealOutcome 自愈执行结果落账（D7 台账 + D9 事件）：成功失败都占
-// 窗口额度——防对坏 unit 反复硬敲。台账与事件无条件落（探针被重配置
-// 移除的竞态窗口里审计不能丢），LastHeal 仅在状态在时更新。
+// applyHealOutcome records the heal execution outcome (D7 ledger + D9 event): success and failure both consume
+// window budget — preventing repeated hard hammering of a bad unit. Ledger and events are recorded unconditionally
+// (audit must not be lost in the race window where the probe was removed by reconfiguration); LastHeal is updated only when the state exists.
 func (e *serviceHealthEngine) applyHealOutcome(p HealthProbe, dur time.Duration, restartErr error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -547,7 +547,7 @@ func (e *serviceHealthEngine) applyHealOutcome(p HealthProbe, dur time.Duration,
 	}
 }
 
-// probeDue 探针下次应跑时刻（调用方持锁）；无状态 = 立即到期
+// probeDue is the probe's next due time (caller holds the lock); no state = due immediately
 func (e *serviceHealthEngine) probeDue(p *HealthProbe) time.Time {
 	st := e.states[p.ID]
 	if st == nil || st.LastCheck == 0 {
@@ -556,9 +556,9 @@ func (e *serviceHealthEngine) probeDue(p *HealthProbe) time.Time {
 	return time.Unix(st.LastCheck, 0).Add(time.Duration(p.IntervalSec) * time.Second)
 }
 
-// loop 常驻调度循环：睡到最近到期探针 → 收集到期项 → 锁外执行（探针与
-// restart 都可能慢，绝不持锁等待）→ 结果回状态机。wake/epoch 保证配置
-// 变更即时生效并丢弃过期轮次（D3）。probeDue 零值 = 从未跑过 = 立即到期。
+// loop is the resident scheduling loop: sleep until the nearest due probe → collect due items →
+// execute outside the lock (probes and restart can both be slow; never wait holding the lock) → feed results
+// back into the state machine. wake/epoch guarantee config changes take effect immediately and stale rounds are discarded (D3). probeDue zero value = never ran = due immediately.
 func (e *serviceHealthEngine) loop() {
 	for {
 		e.mu.Lock()
@@ -606,7 +606,7 @@ func (e *serviceHealthEngine) loop() {
 		for i := range e.cfg.Probes {
 			p := e.cfg.Probes[i]
 			if dueAt := e.probeDue(&p); dueAt.IsZero() || !dueAt.After(now) {
-				// 跑点记在发起时（慢探针不打乱后续节奏，D4 超时兜底）
+				// The run point is recorded at initiation (slow probes don't disturb later pacing, D4 timeout bounds it)
 				st := e.states[p.ID]
 				if st == nil {
 					st = &healthProbeState{Status: "unknown"}
@@ -624,7 +624,7 @@ func (e *serviceHealthEngine) loop() {
 	}
 }
 
-// runOne 执行单探针并处理结果/自愈（锁外慢操作 + 锁内状态机）
+// runOne executes a single probe and handles result/self-heal (slow ops outside the lock + state machine inside it)
 func (e *serviceHealthEngine) runOne(p HealthProbe) {
 	probeErr := e.exec(p)
 	if act := e.applyResult(p, probeErr); act != nil {
@@ -634,17 +634,17 @@ func (e *serviceHealthEngine) runOne(p HealthProbe) {
 	}
 }
 
-// exec 带单探针超时执行（D4：timeoutSec 是探针各自的）
+// exec runs with a per-probe timeout (D4: timeoutSec belongs to each probe)
 func (e *serviceHealthEngine) exec(p HealthProbe) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSec)*time.Second)
 	defer cancel()
 	return e.probe(ctx, p)
 }
 
-// ============ provider 动作（service.health.*）============
+// ============ provider actions (service.health.*) ============
 
-// decodeHealthParams 参数载荷重解析（params 已是 JSON 反序列化产物，
-// 重 marshaling 到强类型是包内既有惯例的最稳路径）
+// decodeHealthParams re-parses the params payload (params is already a JSON-deserialized product;
+// re-marshaling to a strong type is the most reliable path under the package's existing convention)
 func decodeHealthParams(params map[string]interface{}) (HealthConfig, error) {
 	var cfg HealthConfig
 	raw, err := json.Marshal(params)
@@ -657,8 +657,8 @@ func decodeHealthParams(params map[string]interface{}) (HealthConfig, error) {
 	return cfg, nil
 }
 
-// HealthConfigAction service.health.config：全量替换（D3/D12）。非 systemd
-// 平台拒绝任何 heal 探针（D11）——server 侧校验先行，这里兜底。
+// HealthConfigAction handles service.health.config: full replacement (D3/D12). On non-systemd
+// platforms any heal probe is rejected (D11) — server-side validation runs first, this is the backstop.
 func (p *ServiceProvider) HealthConfigAction(params map[string]interface{}) (interface{}, error) {
 	cfg, err := decodeHealthParams(params)
 	if err != nil {
@@ -676,9 +676,9 @@ func (p *ServiceProvider) HealthConfigAction(params map[string]interface{}) (int
 	return map[string]interface{}{"applied": len(cfg.Probes)}, nil
 }
 
-// HealthStatusAction service.health.status：运行态快照 + 事件读取（D8）。
-// params.drain=true 才取走事件（归集循环专用），缺省窥视不消费——仪表盘
-// 与归集循环并发读互不吞事件。
+// HealthStatusAction handles service.health.status: runtime state snapshot + event read (D8).
+// Events are taken only when params.drain=true (reserved for the collection loop); the default peeks
+// without consuming — dashboard and collection loop can read concurrently without swallowing each other's events.
 func (p *ServiceProvider) HealthStatusAction(params map[string]interface{}) (interface{}, error) {
 	drain := false
 	if v, ok := params["drain"].(bool); ok {
@@ -691,8 +691,8 @@ func (p *ServiceProvider) HealthStatusAction(params map[string]interface{}) (int
 	return map[string]interface{}{"states": states, "events": events}, nil
 }
 
-// HealthNowAction service.health.now：立即执行一次指定探针（诊断按钮，
-// 等同调度触发——计入连续失败与边沿判定，D5）
+// HealthNowAction handles service.health.now: run a given probe once immediately (diagnostics button,
+// same as a scheduled trigger — counted in consecutive fails and edge judgment, D5)
 func (p *ServiceProvider) HealthNowAction(id string) (interface{}, error) {
 	if id == "" {
 		return nil, fmt.Errorf("probe id is required")

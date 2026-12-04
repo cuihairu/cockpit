@@ -11,11 +11,11 @@ import LogsPanel from '@/workbench/LogsPanel'
 import HealthPanel from './HealthPanel'
 import ProbePanel from './ProbePanel'
 
-// 服务管理（见 docs/guide/service-design.md）：systemd 与 Windows SCM 双后端
-// 统一观测 + 动作操作（capability type=service，metadata.backend 区分）。
-// 事实源在 agent 侧，server 纯转发不落库；动作经白名单校验并记审计日志。
+// Service management (see docs/guide/service-design.md): unified observation + action ops for the
+// systemd / Windows SCM dual backends (capability type=service, distinguished by metadata.backend).
+// Source of truth is agent-side, the server purely forwards without persistence; actions are whitelist-validated and audit-logged.
 
-// systemctl 动词中文名与语义提示
+// systemctl verb Chinese labels and semantic hints
 const ACTION_LABELS: Record<ServiceActionName, string> = {
   start: '启动',
   stop: '停止',
@@ -27,7 +27,7 @@ const ACTION_LABELS: Record<ServiceActionName, string> = {
   unmask: '解屏蔽',
 }
 
-// activeState → 徽标样式
+// activeState → badge style
 const ACTIVE_META: Record<string, { status: 'success' | 'processing' | 'error' | 'default' | 'warning'; label: string }> = {
   active: { status: 'success', label: 'active' },
   activating: { status: 'processing', label: 'activating' },
@@ -36,7 +36,7 @@ const ACTIVE_META: Record<string, { status: 'success' | 'processing' | 'error' |
   deactivating: { status: 'warning', label: 'deactivating' },
 }
 
-// systemState → 徽标样式（running 绿 / degraded 橙 / 其他默认）
+// systemState → badge style (running green / degraded orange / others default)
 const SYSTEM_META: Record<string, { status: 'success' | 'error' | 'default' | 'warning'; label: string }> = {
   running: { status: 'success', label: 'running' },
   degraded: { status: 'warning', label: 'degraded：有 unit 处于 failed 状态' },
@@ -47,16 +47,16 @@ const SYSTEM_META: Record<string, { status: 'success' | 'error' | 'default' | 'w
 }
 
 const Services = () => {
-  // 服务操作全是写（start/stop/mask 等）；journal 日志是读，无写权限时保留
+  // Service ops are all writes (start/stop/mask etc.); journal logs are reads, kept when write permission is absent
   const canWrite = usePerm('services:write')
   const queryClient = useQueryClient()
   const [selectedAgent, setSelectedAgent] = useState<string>()
   const [search, setSearch] = useState('')
   const [actingUnit, setActingUnit] = useState<string>()
   const [actionError, setActionError] = useState<{ unit: string; msg: string }>()
-  // journal 日志抽屉：当前查看日志的 unit（D11）
+  // journal log drawer: unit whose logs are currently viewed (D11)
   const [logUnit, setLogUnit] = useState<string>()
-  // unit 文件编辑（D13）
+  // unit file editing (D13)
   const [editUnit, setEditUnit] = useState<string>()
   const [unitFile, setUnitFile] = useState<ServiceUnitFile>()
   const [editContent, setEditContent] = useState('')
@@ -65,9 +65,9 @@ const Services = () => {
 
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 只有带 service capability（systemd / Windows SCM / macOS launchd）的
-  // agent 可选；backend 决定后端特有处理——仅 systemd 有 reload 与全局
-  // 系统状态概念（D9.6/D10.5）
+  // Only agents with a service capability (systemd / Windows SCM / macOS launchd)
+  // are selectable; backend decides backend-specific handling — only systemd has
+  // reload and the global system-state concept (D9.6/D10.5)
   const agentOptions = useMemo(
     () =>
       (agents ?? []).map((a) => {
@@ -78,8 +78,8 @@ const Services = () => {
           label: `${a.hostname || a.id}${
             a.status === 'offline' ? '（离线）' : !cap ? '（未检测到服务管理）' : ''
           }`,
-          // capability 事实独立于 backend 兜底值：backend 用 ?? 'systemd'
-          // 仅为后端判型，不代表具备能力；守卫须以 hasService 为准
+          // The capability fact is independent of the backend fallback value: backend's ?? 'systemd'
+          // is only for backend type dispatch, not proof of capability; guards must rely on hasService
           hasService: !!cap,
           backend: (cap?.metadata?.backend as string | undefined) ?? 'systemd',
         }
@@ -87,18 +87,18 @@ const Services = () => {
     [agents],
   )
   const selectedBackend = agentOptions.find((o) => o.value === selectedAgent)?.backend
-  // 选中 agent 是否真正具备 service 能力（report T4）：agentOptions 已把
-  // 无 service capability 的 agent 标 disabled，但 selectedAgent 可能残留
-  // 无能力值（页面直连 / 切换），此时后端 404 会刷控制台。按 capability 守卫，
-  // 无能力则不发起查询——界面空态兜底仍显示。
+  // Whether the selected agent truly has the service capability (report T4): agentOptions already
+  // marks agents without a service capability as disabled, but selectedAgent may retain
+  // a no-capability value (direct page link / switch), where the backend 404 would flood the console.
+  // Guard by capability: with no capability no query is issued — the empty-state UI fallback still shows.
   const selectedHasService = agentOptions.some(
     (o) => o.value === selectedAgent && o.hasService,
   )
-  // backend 型判（systemd/windows-scm/launchd）仅对真正具备 service 能力者
-  // 生效：无能力残留值下 backend 由 `?? 'systemd'` 兜底派生恒为 systemd，
-  // 若不同步 hasService 守卫会误渲染 systemd 专属 UI（重载/健康面板/unit
-  // 编辑）并触发 getAgentHealth 查询（report T4'）。故 isSystemd/isWindows
-  // 均须再 AND selectedHasService。
+  // The backend kind check (systemd/windows-scm/launchd) only applies to those that truly have the
+  // service capability: with a retained no-capability value, backend is derived by the `?? 'systemd'`
+  // fallback as always systemd; without syncing the hasService guard, systemd-specific UI (reload/
+  // health panel/unit editing) would be wrongly rendered and a getAgentHealth query triggered
+  // (report T4'). Hence isSystemd/isWindows must each further AND selectedHasService.
   const isSystemd = selectedHasService && selectedBackend === 'systemd'
   const isWindows = selectedHasService && selectedBackend === 'windows-scm'
   const serviceEnabled = !!selectedAgent && selectedHasService
@@ -145,7 +145,7 @@ const Services = () => {
     actionMut.mutate({ unit, action })
   }
 
-  // systemctl daemon-reload：刷新 manager 配置（D12，unit 文件变更后执行）
+  // systemctl daemon-reload: refresh manager config (D12, run after unit file changes)
   const [reloading, setReloading] = useState(false)
   const daemonReload = async () => {
     if (!selectedAgent) return
@@ -161,8 +161,8 @@ const Services = () => {
     }
   }
 
-  // unit 文件读写（D13）：展示 systemctl cat 有效全文，保存走 systemctl
-  // edit --full 语义（包管文件复制到 /etc 覆盖位）+ 自动 daemon-reload
+  // unit file read/write (D13): shows the effective full text of systemctl cat; saving follows the
+  // systemctl edit --full semantics (package-managed file copied to the /etc override slot) + auto daemon-reload
   const openUnitFile = async (name: string) => {
     if (!selectedAgent) return
     setEditUnit(name)
@@ -254,9 +254,9 @@ const Services = () => {
       width: 300,
       render: (_, r) => {
         const acting = actingUnit === r.name
-        // 操作显隐按当前状态：active → 停止/重启/重载；inactive → 启动
-        // （masked 服务启动必失败，隐藏启动改显解屏蔽）；enabled ↔ disabled
-        // → 自启切换；屏蔽/解屏蔽为 systemd 特有（mask 强封禁，D3）
+        // Action visibility by current state: active → stop/restart/reload; inactive → start
+        // (a masked service would always fail to start, so start is hidden and unmask shown instead); enabled ↔ disabled
+        // → enable-at-boot toggle; mask/unmask are systemd-specific (mask is a hard ban, D3)
         const canToggleEnable = r.unitFileState === 'enabled' || r.unitFileState === 'disabled'
         const masked = r.unitFileState === 'masked'
         return (
@@ -277,7 +277,7 @@ const Services = () => {
                   <Button size="small" type="text" loading={acting} onClick={() => runAction(r.name, 'restart')}>
                     重启
                   </Button>
-                  {/* launchd/SCM 无 reload 语义（仅 systemd 后端支持） */}
+                  {/* launchd/SCM have no reload semantics (only the systemd backend supports it) */}
                   {isSystemd && (
                     <Button size="small" type="text" loading={acting} onClick={() => runAction(r.name, 'reload')}>
                       重载
@@ -323,7 +323,7 @@ const Services = () => {
                   设自启
                 </Button>
               ))}
-            {/* journal 日志抽屉（D11，仅 systemd 后端有 journalctl） */}
+            {/* journal log drawer (D11, only the systemd backend has journalctl) */}
             {isSystemd && (
               <Tooltip title="journal 日志">
                 <Button
@@ -334,7 +334,7 @@ const Services = () => {
                 />
               </Tooltip>
             )}
-            {/* unit 文件编辑（D13，仅 systemd 后端） */}
+            {/* unit file editing (D13, systemd backend only) */}
             {canWrite && isSystemd && (
               <Tooltip title="编辑 unit 文件">
                 <Button
@@ -359,7 +359,7 @@ const Services = () => {
           s.description.toLowerCase().includes(search.trim().toLowerCase()),
       )
     : services
-  // 活跃服务置顶：active → 其他 → failed 最前提示
+  // Active services on top: active → others → failed first as a hint
   const sorted = [...filtered].sort((a, b) => {
     const rank = (u: ServiceUnit) => (u.activeState === 'failed' ? 0 : u.activeState === 'active' ? 1 : 2)
     return rank(a) - rank(b) || a.name.localeCompare(b.name)
@@ -424,7 +424,7 @@ const Services = () => {
                 size="small"
                 column={{ xs: 1, sm: 4 }}
                 items={[
-                  // launchd/SCM 无全局状态概念，非 systemd 主机不显示该项
+                  // launchd/SCM have no global state concept; this item is hidden for non-systemd hosts
                   ...(isSystemd
                     ? [
                         {
@@ -478,17 +478,17 @@ const Services = () => {
               pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (n) => `共 ${n} 个服务` }}
               locale={{ emptyText: search ? '无匹配服务' : '未发现服务' }}
             />
-            {/* 服务健康探针与自愈（service-health-design.md 策略层；面板
-                自带 30s 轮询与离线灰态，随所选主机切换。v1 探针/自愈边界
-                为 Linux+systemd（D11），非 systemd 后端不渲染 */}
+            {/* Service health probes and self-healing (service-health-design.md policy layer; the
+                panel ships its own 30s polling and offline gray state, switching with the selected
+                host. v1 probe/self-heal boundary is Linux+systemd (D11); non-systemd backends do not render it */}
             {isSystemd && <HealthPanel agentId={selectedAgent} />}
           </Space>
         )}
       </Card>
-      {/* 目标探活面板（服务检测 agent B6）：探针 agent 全局视图，与服务
-          自愈（上方 HealthPanel）分区呈现——两套探测语义并存不混用 */}
+      {/* Target liveness-probe panel (service detection agent B6): a global view of probe agents,
+          presented separately from service self-healing (HealthPanel above) — two probe semantics coexist without mixing */}
       <ProbePanel />
-      {/* unit 文件编辑（D13）：等宽编辑器展示 systemctl cat 有效全文 */}
+      {/* unit file editing (D13): monospace editor showing the effective systemctl cat full text */}
       <Modal
         title={`编辑 unit 文件：${editUnit ?? ''}`}
         open={!!editUnit}
@@ -526,7 +526,7 @@ const Services = () => {
           )
         )}
       </Modal>
-      {/* journal 日志抽屉（D11）：内嵌 Workbench 同款 LogsPanel，锁定当前 unit 为源 */}
+      {/* journal log drawer (D11): embeds the same LogsPanel as Workbench, locked to the current unit as source */}
       {logUnit && selectedAgent && (
         <Drawer
           title={`日志：${logUnit}`}

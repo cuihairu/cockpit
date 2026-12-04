@@ -29,7 +29,7 @@ import dayjs from 'dayjs'
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
-// cron 表达式 5 字段校验（与 agent validateCronExpr 同规则，双端防御）
+// cron expression 5-field validation (same rules as agent validateCronExpr, defense on both ends)
 const CRON_FIELD_RANGES: [number, number][] = [
   [0, 59], [0, 23], [1, 31], [1, 12], [0, 7],
 ]
@@ -47,12 +47,12 @@ const validateCronExpr = (expr: string): string | null => {
     for (const part of fields[i].split(',')) {
       const m = CRON_FIELD_RE.exec(part)
       if (!m) return `第 ${i + 1} 字段格式非法：${part}`
-      // 步长 ≥1（*/0 非法）
+      // Step ≥1 (*/0 invalid)
       if (m[3]) {
         const step = parseInt(m[3].slice(1), 10)
         if (step < 1 || step > hi) return `第 ${i + 1} 字段步长非法：${m[3]}`
       }
-      // 基值/范围数字在字段范围内
+      // Base/range numbers must be within the field range
       const base = m[1] === '*' ? '' : m[1]
       const range = m[2] ? m[2].slice(1) : ''
       for (const tok of [base, range]) {
@@ -65,7 +65,7 @@ const validateCronExpr = (expr: string): string | null => {
   return null
 }
 
-// 常用表达式预设（选中即填入）
+// Common expression presets (filled in on selection)
 const SCHEDULE_PRESETS: { value: string; label: string }[] = [
   { value: '* * * * *', label: '每分钟' },
   { value: '*/5 * * * *', label: '每 5 分钟' },
@@ -76,22 +76,22 @@ const SCHEDULE_PRESETS: { value: string; label: string }[] = [
   { value: '@reboot', label: '开机时（@reboot）' },
 ]
 
-// 定时任务管理：cockpit 只管理自己名下的任务对（meta 注释行 + 命令行），
-// 用户手写的 crontab 条目逐行原样保留（见 docs/guide/cron-design.md）。
-// crontab 是唯一事实源，server 纯转发不落库。
-// M4：可选目标用户（-u），缺省 = agent 当前运行用户。
+// Scheduled task management: cockpit manages only its own task pairs (meta comment
+// line + command line); user-written crontab entries are preserved verbatim line by line
+// (see docs/guide/cron-design.md). crontab is the single source of truth; the server
+// purely forwards without persistence. M4: optional target user (-u), default = the agent's current run user.
 const Cron = () => {
   const queryClient = useQueryClient()
   const [selectedAgent, setSelectedAgent] = useState<string>()
-  const [selectedUser, setSelectedUser] = useState<string>('') // '' = 当前用户
+  const [selectedUser, setSelectedUser] = useState<string>('') // '' = current user
   const [editorOpen, setEditorOpen] = useState(false)
-  const [editing, setEditing] = useState<CronJob | null>(null) // null = 新建
+  const [editing, setEditing] = useState<CronJob | null>(null) // null = create new
   const [saving, setSaving] = useState(false)
   const [applyError, setApplyError] = useState<string>()
 
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 只有带 cron capability（crontab 命令存在）的 agent 可选
+  // Only agents with a cron capability (crontab command present) are selectable
   const agentOptions = useMemo(
     () =>
       (agents ?? []).map((a) => {
@@ -107,7 +107,7 @@ const Cron = () => {
     [agents],
   )
 
-  // 系统用户枚举（M4 D22/D24）：失败静默——下拉缺席仍可手输任意合法名
+  // System user enumeration (M4 D22/D24): silent on failure — the dropdown being absent still allows typing any valid name
   const { data: usersData } = useQuery({
     queryKey: ['cron-users', selectedAgent],
     queryFn: () => api.getCronUsers(selectedAgent!),
@@ -139,8 +139,8 @@ const Cron = () => {
     enabled: !!selectedAgent,
   })
 
-  // systemd timer 只读列表（cron-design.md M3）：失败静默（如无 systemd 的
-  // 主机），面板不渲染
+  // systemd timer read-only list (cron-design.md M3): silent on failure (e.g. hosts
+  // without systemd), panel not rendered
   const { data: timersData } = useQuery({
     queryKey: ['cron-timers', selectedAgent],
     queryFn: () => api.getCronTimers(selectedAgent!),
@@ -194,7 +194,7 @@ const Cron = () => {
     }
   }
 
-  // 启停 = 原样 apply，仅翻转 enabled（停用任务渲染为注释行，不丢失）
+  // Enable/disable = re-apply as-is, only flipping enabled (a disabled task is rendered as a comment line, not lost)
   const toggleEnabled = async (job: CronJob, enabled: boolean) => {
     if (!selectedAgent) return
     try {
@@ -242,7 +242,7 @@ const Cron = () => {
       key: 'next_run',
       width: 170,
       render: (_, record) => {
-        // 下次触发预览（cron-design.md M2）：agent 按服务器时区算好 unix 秒
+        // Next-run preview (cron-design.md M2): the agent computes unix seconds in the server timezone
         if (!record.enabled) return <Typography.Text type="secondary">已禁用</Typography.Text>
         if (record.schedule === '@reboot') return <Typography.Text type="secondary">开机时</Typography.Text>
         if (!record.next_run) return '-'
@@ -289,7 +289,7 @@ const Cron = () => {
 
   const jobs = jobsData?.jobs ?? []
 
-  // timer 关键字过滤（unit 名 / 描述）
+  // Timer keyword filter (unit name / description)
   const [timerKeyword, setTimerKeyword] = useState('')
   const timers = useMemo(() => {
     const all = timersData?.timers ?? []
@@ -358,13 +358,13 @@ const Cron = () => {
               value={selectedAgent}
               onChange={(v) => {
                 setSelectedAgent(v)
-                setSelectedUser('') // 换主机回到当前用户视角
+                setSelectedUser('') // switching host returns to the current-user view
               }}
               placeholder="选择主机"
               showSearch
               optionFilterProp="label"
             />
-            {/* 目标用户（M4 D24）：枚举下拉 + 可手输，空值 = agent 当前运行用户 */}
+            {/* Target user (M4 D24): enumerated dropdown + free input; empty = the agent's current run user */}
             <AutoComplete
               style={{ minWidth: 200 }}
               options={userOptions}
@@ -485,7 +485,7 @@ const Cron = () => {
         )}
       </Card>
 
-      {/* 新建/编辑 Modal */}
+      {/* Create/edit Modal */}
       <Modal
         title={editing ? `编辑任务 ${editing.name}` : '新建任务'}
         open={editorOpen}

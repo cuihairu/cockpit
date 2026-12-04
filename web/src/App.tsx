@@ -106,9 +106,9 @@ const PageLoading = () => (
   </div>
 )
 
-// 路由配置。perm：进入所需权限点（read 级，与后端 requiredPerms 的 GET
-// 语义对齐）；缺省 = 登录即可（总览/设置——设置页含个人安全 Tab，模块级
-// 裁剪在页面内做）。数组为 AND 语义。
+// Route config. perm: the permission point required to enter (read level, aligned with the GET
+// semantics of the backend requiredPerms); omitted = login is enough (Dashboard/Settings — the Settings page
+// contains a personal security Tab, module-level trimming is done inside the page). Arrays are AND semantics.
 interface PermRouteItem {
   path: string
   name?: string
@@ -334,7 +334,7 @@ const routeConfig: PermRouteItem = {
   ],
 }
 
-// 受保护的路由组件
+// Protected route component
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { token } = useUser()
   if (!token) {
@@ -343,8 +343,8 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>
 }
 
-// 菜单裁剪（RBAC P1 笔 6）：无权限项不渲染；分组的子项全裁则分组也藏。
-// permissions 未加载（undefined）时全裁——等 /api/me 就绪再出菜单
+// Menu trimming (RBAC P1 note 6): items without permission are not rendered; a group with all children trimmed is hidden too.
+// When permissions are not loaded (undefined), trim everything — wait for /api/me to be ready before showing the menu
 const filterMenuRoutes = (routes: PermRouteItem[], granted: string[] | undefined): PermRouteItem[] => {
   if (!granted) return []
   return routes
@@ -352,14 +352,14 @@ const filterMenuRoutes = (routes: PermRouteItem[], granted: string[] | undefined
     .filter((r) => (!r.perm || permAll(granted, r.perm)) && (!r.routes || r.routes.length > 0))
 }
 
-// 扁平化 (path → perm) 供路由守卫 matchRoutes 匹配
+// Flatten into (path → perm) pairs for route guard matchRoutes matching
 const flattenPermRoutes = (routes: PermRouteItem[]): { path: string; perm?: string | string[] }[] =>
   routes.flatMap((r) => [{ path: r.path, perm: r.perm }, ...flattenPermRoutes(r.routes ?? [])])
 
 const allPermRoutes = flattenPermRoutes(routeConfig.routes ?? [])
 
-// 403 页（路由守卫拒绝时；后端 RBAC 仍是权威，守卫纯 UX——直接敲 URL
-// 到无权限页面在这里拦下，页面内的 API 调用由后端 403）
+// 403 page (when the route guard rejects; the backend RBAC remains authoritative, the guard is pure UX — directly typing a URL
+// to a page without permission is intercepted here; API calls inside the page get 403 from the backend)
 const ForbiddenPage = () => (
   <Result
     status="403"
@@ -368,18 +368,18 @@ const ForbiddenPage = () => (
   />
 )
 
-// 主布局组件
+// Main layout component
 const MainLayout = () => {
   const location = useLocation()
   const navigate = useNavigate()
   const { settings, resolvedTheme } = useSettingsContext()
   const { user, logout, permissionsReady } = useUser()
-  // 窄屏（< 768px）：mix 的顶部菜单会溢出，强制切 side；
-  // side 布局下 ProLayout 自带窄屏 Drawer 抽屉菜单（见 mobile-design.md D3）
+  // Narrow screens (< 768px): the mix top menu would overflow, force side;
+  // under the side layout ProLayout has its own narrow-screen Drawer menu (see mobile-design.md D3)
   const screens = Grid.useBreakpoint()
   const isMobile = !screens.md
 
-  // RBAC P1 笔 6：菜单按权限裁剪；路由守卫对当前 path 判权限
+  // RBAC P1 note 6: trim the menu by permissions; the route guard checks permission for the current path
   const granted = user?.permissions
   const visibleRoutes = useMemo(
     () => filterMenuRoutes(routeConfig.routes ?? [], granted),
@@ -395,8 +395,8 @@ const MainLayout = () => {
     document.title = settings.siteName
   }, [settings.siteName])
 
-  // /api/me 未回来前不出菜单与路由（fail-closed，避免闪现无权限内容）。
-  // 放在全部 hooks 之后（rules-of-hooks）
+  // No menu or routes until /api/me returns (fail-closed, to avoid flashing unauthorized content).
+  // Placed after all hooks (rules-of-hooks)
   if (!permissionsReady) {
     return <PageLoading />
   }
@@ -574,7 +574,7 @@ const MainLayout = () => {
           </Suspense>
         </div>
       </ProLayout>
-      {/* 窄屏底部导航（组件内按断点自隐藏）：权限裁剪后的路由树驱动 */}
+      {/* Narrow-screen bottom navigation (self-hides by breakpoint inside the component): driven by the permission-trimmed route tree */}
       <MobileTabBar routes={visibleRoutes} />
     </>
   )
@@ -582,8 +582,8 @@ const MainLayout = () => {
 
 const AppShell = () => {
   const { settings, resolvedTheme } = useSettingsContext()
-  // 中性色板取当前皮肤 × 当前档位（与 SettingsContext 写入的 CSS 变量同源），
-  // 保证 antd 内置组件（弹层/下拉/表格）与 App.less 的手绘样式不脱节
+  // The neutral palette comes from the current skin × current tier (same source as the CSS variables written by SettingsContext),
+  // keeping antd built-in components (popups/dropdowns/tables) in sync with the hand-drawn styles in App.less
   const skin = resolveSkinTokens(settings.themeSkin, resolvedTheme, resolveThemePreset(settings.themeColor).color)
 
   return (

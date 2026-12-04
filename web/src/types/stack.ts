@@ -1,36 +1,36 @@
-// ========== 应用部署（Compose Stack） ==========
-// 单条已发布端口映射（hostPort=0 的未发布端口不会出现在列表里）
+// ========== App deployment (Compose Stack) ==========
+// A single published port mapping (unpublished ports with hostPort=0 never appear in the list)
 export interface StackPort {
   hostPort: number
   containerPort: number
   proto: string // tcp / udp / sctp
 }
 
-// Stack 内单个服务的信息
+// Info about a single service inside a Stack
 export interface StackService {
   name: string
   image: string
-  state: string // running / exited 等（docker 状态）
-  status: string // 可读状态串，如 "Up 2 hours"
+  state: string // running / exited etc. (docker state)
+  status: string // human-readable status string, e.g. "Up 2 hours"
   containerId: string
-  ports?: StackPort[] // 已发布端口（inventory 联动会收编成 CMDB 台账行）
+  ports?: StackPort[] // published ports (the inventory integration folds them into CMDB ledger rows)
 }
 
-// Stack 列表视图（聚合所有 agent；离线 agent 条目 online=false 且无 services）
+// Stack list view (aggregated across all agents; entries from an offline agent have online=false and no services)
 export interface StackView {
   agentId: string
   agentName: string
   name: string
   running: number
   total: number
-  lastAction: string // 最近部署动作，如 up / down
-  lastStatus: string // 最近部署结果，如 success / failed
-  lastDeployedAt: number // Unix 秒级时间戳，0 = 无部署记录
+  lastAction: string // most recent deploy action, e.g. up / down
+  lastStatus: string // most recent deploy result, e.g. success / failed
+  lastDeployedAt: number // Unix timestamp in seconds, 0 = no deployment record
   online: boolean
   services?: StackService[]
 }
 
-// Stack 详情（单个 agent 上的单个 Stack）
+// Stack detail (a single Stack on a single agent)
 export interface StackDetail {
   name: string
   running: number
@@ -38,39 +38,39 @@ export interface StackDetail {
   services: StackService[]
 }
 
-// Stack 的 compose.yml 与 .env 内容
+// compose.yml and .env contents of a Stack
 export interface StackCompose {
   name: string
   compose: string
   env: string
-  composeFile: string // 服务端实际文件路径
-  modifiedAt: number // Unix 秒级时间戳
+  composeFile: string // actual file path on the server
+  modifiedAt: number // Unix timestamp in seconds
 }
 
-// 保存 compose 文件的响应
+// Response of saving a compose file
 export interface StackComposeSaveResponse {
   status: string // "saved"
-  created: boolean // 是否为新创建的 Stack
+  created: boolean // whether this is a newly created Stack
 }
 
-// Stack 异步任务启动响应（up / down / 删除）
+// Stack async task start response (up / down / delete)
 export interface StackTaskStartResponse {
   taskId: string
   status: string // "started"
 }
 
-// Stack 异步任务状态
+// Stack async task state
 export interface StackTask {
   id: string
   stack: string
   action: string // up / down / delete
   status: 'running' | 'success' | 'failed'
   log: string
-  startedAt: number // Unix 秒级时间戳
-  finishedAt: number // Unix 秒级时间戳，0 = 未结束
+  startedAt: number // Unix timestamp in seconds
+  finishedAt: number // Unix timestamp in seconds, 0 = not finished
 }
 
-// Agent 侧 stacks 目录自检信息（M1.5）
+// Agent-side self-check info for the stacks directory (M1.5)
 export interface StackInfo {
   dir: string
   dirWritable: boolean
@@ -78,7 +78,7 @@ export interface StackInfo {
   composeVersion?: string
 }
 
-// Stack 部署历史（server 侧记录；agent 离线时仍可查）
+// Stack deployment history (recorded on the server side; still queryable while the agent is offline)
 export interface StackDeployment {
   id: number
   agentId: string
@@ -86,14 +86,14 @@ export interface StackDeployment {
   action: string // up / down / restart / pull / remove
   status: 'running' | 'success' | 'failed'
   taskId: string
-  startedAt: number // Unix 秒级时间戳
-  finishedAt: number // Unix 秒级时间戳，0 = 未结束
+  startedAt: number // Unix timestamp in seconds
+  finishedAt: number // Unix timestamp in seconds, 0 = not finished
 }
 
-// Stacks 目录的 git 接入状态（P2 ① Git-to-deploy）
-// enabled=false 时 reason: git-unavailable / not-a-repo（未接入是常态非错误）
+// Git integration state of the Stacks directory (P2 ① Git-to-deploy)
+// When enabled=false, reason: git-unavailable / not-a-repo (not integrated is the normal state, not an error)
 export interface StackGitChange {
-  code: string // porcelain XY 码：M / ?? / A 等
+  code: string // porcelain XY code: M / ?? / A etc.
   path: string
 }
 
@@ -102,14 +102,14 @@ export interface StackGitStatus {
   reason?: string
   remote?: string
   branch?: string
-  head?: string // 本地 HEAD 短 SHA；空 = 无提交
-  remoteHead?: string // origin/<branch> 短 SHA（上次 fetch 时点）
+  head?: string // short SHA of local HEAD; empty = no commits
+  remoteHead?: string // short SHA of origin/<branch> (as of the last fetch)
   ahead: number
   behind: number
-  changes?: StackGitChange[] // drift：本地改动 vs 仓库（.cockpit/ 已过滤）
+  changes?: StackGitChange[] // drift: local changes vs the repo (.cockpit/ already filtered out)
 }
 
-// git pull（首次即接入）响应：同 StackGitStatus 的接入后快照
+// git pull response (first pull = integration): post-integration snapshot with the same shape as StackGitStatus
 export interface StackGitPullResponse {
   enabled: boolean
   remote?: string

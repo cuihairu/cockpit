@@ -7,19 +7,19 @@ import (
 	"github.com/cuihairu/cockpit/core/platform"
 )
 
-// ============ Windows SCM 服务管理 Provider（service-design.md D9）============
+// ============ Windows SCM service management Provider (service-design.md D9) ============
 //
-// SCM 原生交互经 Host 服务挂约（P7b）：platform.Current().Services() 在
-// windows 返回 SCM 实现（svc/mgr 枚举/幂等/等待在 core/platform/windows），
-// 其余 GOOS 恒 nil。本文件因此无 build tag，Linux CI 全链可测（原非
-// Windows stub 退役——防御语义由 nil 挂约路径承担，报错文案不变）。动作限
-// 5 动词白名单（reload 不支持）；映射/校验纯函数见 service_windows_model.go
-// （无 build tag Linux CI 可测）。
+// SCM native interaction goes through the Host service hookup (P7b): platform.Current().Services() on
+// windows returns the SCM implementation (svc/mgr enumeration/idempotence/waiting in core/platform/windows),
+// always nil on other GOOS. This file therefore has no build tag and is fully testable on Linux CI (the former
+// non-Windows stub is retired — the defense semantics are carried by the nil-hookup path, error text unchanged). Actions are limited to a
+// 5-verb whitelist (reload unsupported); mapping/validation pure functions are in service_windows_model.go
+// (no build tag, testable on Linux CI).
 
-// serviceWindowsMgr 服务管理面取用（测试注入点；生产恒走 Host 挂约）
+// serviceWindowsMgr is the service management plane accessor (test injection point; production always goes through the Host hookup)
 var serviceWindowsMgr = func() platform.ServiceManager { return platform.Current().Services() }
 
-// WindowsServiceProvider Windows SCM 服务管理 Provider
+// WindowsServiceProvider is the Windows SCM service management Provider
 type WindowsServiceProvider struct{}
 
 func NewWindowsServiceProvider() *WindowsServiceProvider { return &WindowsServiceProvider{} }
@@ -39,7 +39,7 @@ func (p *WindowsServiceProvider) Call(action string, params map[string]interface
 	}
 }
 
-// listWinServices 挂约实体观测 → rpc 采集 DTO（字符串口径逐字段搬运）
+// listWinServices maps hooked entity observations → rpc collection DTO (string-convention fields copied one by one)
 func listWinServices() ([]WinService, error) {
 	mgr := serviceWindowsMgr()
 	if mgr == nil {
@@ -61,7 +61,7 @@ func listWinServices() ([]WinService, error) {
 	return units, nil
 }
 
-// List 全量枚举服务并映射到统一 ServiceUnit
+// List enumerates all services and maps them to the unified ServiceUnit
 func (p *WindowsServiceProvider) List() (interface{}, error) {
 	units, err := listWinServices()
 	if err != nil {
@@ -75,8 +75,8 @@ func (p *WindowsServiceProvider) List() (interface{}, error) {
 	return map[string]interface{}{"services": out}, nil
 }
 
-// Status 概览：SCM 无 systemd 全局状态概念，systemState 恒 unknown（D9.6，
-// 前端对 windows-scm 主机隐藏该项），failed 恒 0 与 systemd 侧字段对齐
+// Status overview: SCM has no systemd global state concept, systemState is always unknown (D9.6,
+// the frontend hides this item for windows-scm hosts); failed is always 0 to align with the systemd-side field
 func (p *WindowsServiceProvider) Status() (interface{}, error) {
 	units, err := listWinServices()
 	if err != nil {
@@ -100,9 +100,9 @@ func (p *WindowsServiceProvider) Status() (interface{}, error) {
 	}, nil
 }
 
-// DoAction 校验后走挂约动作（幂等/等待语义在 core/platform/windows SCM 层）
+// DoAction runs the hooked action after validation (idempotence/waiting semantics in the core/platform/windows SCM layer)
 func (p *WindowsServiceProvider) DoAction(name, action string) (interface{}, error) {
-	// 动词白名单（含 reload 拒绝）在 validateWindowsServiceUnit 内，此处不重复
+	// The verb whitelist (including the reload rejection) lives in validateWindowsServiceUnit; not repeated here
 	if err := validateWindowsServiceUnit(name, action); err != nil {
 		return nil, err
 	}

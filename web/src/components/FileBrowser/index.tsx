@@ -60,11 +60,11 @@ import type { PendingUpload } from './pendingUploads'
 import { confirmAsync, imageExt, joinPath, pathSegments, readFullText, toBase64 } from './utils'
 import { HighlightText } from './HighlightText'
 
-// 远程文件浏览器：按 agent 作用域，浏览/编辑/上传/下载/重命名/删除/权限
-// （见 docs/guide/file-manager-design.md；全文件系统可见，安全靠双端路径校验）
+// Remote file browser: scoped per agent; browse/edit/upload/download/rename/delete/permissions
+// (see docs/guide/file-manager-design.md; the whole filesystem is visible, safety relies on path validation on both ends)
 const FileBrowser = ({ agentId }: { agentId: string }) => {
   const queryClient = useQueryClient()
-  // 浏览/预览/下载/搜索是读；编辑/权限/重命名/删除/新建目录/上传是写
+  // Browse/preview/download/search are reads; edit/permissions/rename/delete/new directory/upload are writes
   const canWrite = usePerm('files:write')
   const [cwd, setCwd] = useState('/')
   const [jump, setJump] = useState('')
@@ -75,13 +75,13 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
   const [editSaving, setEditSaving] = useState(false)
   const [deleteDir, setDeleteDir] = useState<FileEntry | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState('')
-  // 权限编辑（file-manager-design.md M4 D22）：permBits 是九宫格合成的权限位
+  // Permission editing (file-manager-design.md M4 D22): permBits holds the permission bits composed from the 3x3 grid
   const [permTarget, setPermTarget] = useState<FileEntry | null>(null)
   const [permBits, setPermBits] = useState(0)
   const [permUid, setPermUid] = useState<number>()
   const [permGid, setPermGid] = useState<number>()
   const [permSaving, setPermSaving] = useState(false)
-  // 文本搜索（file-manager-design.md M2 D13）：以打开时的目录为根
+  // Text search (file-manager-design.md M2 D13): rooted at the directory open at that time
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchCase, setSearchCase] = useState(false)
@@ -120,7 +120,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     }
   }
 
-  // 点击命中路径：跳转到该文件所在目录（相对搜索根解析为绝对路径）
+  // Click a matched path: jump to the directory containing that file (relative to the search root, resolved to an absolute path)
   const gotoMatch = (relPath: string) => {
     const abs = joinPath(searchRoot, relPath)
     const dir = abs.slice(0, abs.lastIndexOf('/')) || '/'
@@ -178,8 +178,8 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     }
   }
 
-  // ---- 权限编辑（file-manager-design.md M4 D22）----
-  // 打开时从八进制 mode 反解权限位；uid/gid 为 -1（windows）或缺失时显示空
+  // ---- Permission editing (file-manager-design.md M4 D22) ----
+  // On open, parse the permission bits back from the octal mode; show empty when uid/gid is -1 (windows) or missing
   const openPerm = (f: FileEntry) => {
     setPermBits(parseInt(f.mode, 8) || 0)
     setPermUid(typeof f.uid === 'number' && f.uid >= 0 ? f.uid : undefined)
@@ -187,7 +187,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     setPermTarget(f)
   }
 
-  // 应用时按变化分流：权限位变调 chmod；uid/gid 变调 chown（两者需同时有值）
+  // On apply, branch by what changed: permission bits changed → chmod; uid/gid changed → chown (both must be present)
   const applyPerm = async () => {
     if (!permTarget) return
     const origBits = parseInt(permTarget.mode, 8) || 0
@@ -240,7 +240,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     }
   }
 
-  // ---- 图片预览（file-manager-design.md M2 D14）----
+  // ---- Image preview (file-manager-design.md M2 D14) ----
   const [previewTarget, setPreviewTarget] = useState<FileEntry | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -249,7 +249,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
   const previewTokenRef = useRef(0)
 
   const closePreview = () => {
-    previewTokenRef.current += 1 // 中止进行中的分块拉取
+    previewTokenRef.current += 1 // abort the in-flight chunked fetch
     setPreviewTarget(null)
     setPreviewError(null)
     setPreviewDims(null)
@@ -258,14 +258,14 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
       return null
     })
   }
-  // 组件卸载时兜底回收
+  // Fallback cleanup on component unmount
   useEffect(() => () => closePreview(), [])
-  // 卸载兜底：在途分块上传立即中止（不留半途请求）
+  // Unmount fallback: immediately abort in-flight chunked uploads (no half-finished requests left behind)
   useEffect(() => () => {
     uploadTokenRef.current++
   }, [])
 
-  // 分块拉取图片拼装 Blob（offset 按已读字节数推进；size 是总大小不是游标）
+  // Assemble the Blob from chunked image fetches (offset advances by bytes read; size is the total size, not a cursor)
   const openPreview = async (f: FileEntry) => {
     const token = ++previewTokenRef.current
     const path = joinPath(cwd, f.name)
@@ -285,7 +285,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
       let total = 0
       for (;;) {
         const chunk = await api.readFileChunk(agentId, path, offset, PREVIEW_CHUNK_BYTES)
-        if (token !== previewTokenRef.current) return // Modal 已关闭/切换
+        if (token !== previewTokenRef.current) return // Modal closed/switched
         total = chunk.size
         if (total > PREVIEW_MAX_BYTES) {
           setPreviewError(`文件 ${formatBytes(total)}，超过 20 MB 不支持在线预览，请下载后查看`)
@@ -311,22 +311,22 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     }
   }
 
-  // 上传（file-manager-design.md M3）：≤10MB 单块；更大分块（首块 truncate
-  // 建文件、续块 append），进度/取消走 token 递增；失败探测续传 ≤3 次
+  // Upload (file-manager-design.md M3): ≤10MB in a single chunk; larger files chunked (first chunk truncate
+  // creates the file, later chunks append), progress/cancel via token increments; on failure probe-and-resume ≤3 times
   const [uploading, setUploading] = useState<{ name: string; uploaded: number; total: number } | null>(null)
   const uploadTokenRef = useRef(0)
   const handledUploadUids = useRef(new Set<string>())
 
-  // 探测目标文件当前大小（续传游标）；null = 不存在
+  // Probe the current size of the target file (resume cursor); null = not present
   const probeUploadedSize = async (dir: string, name: string): Promise<number | null> => {
     const list = await api.listFiles(agentId, dir)
     const hit = list.entries.find((e) => e.name === name)
     return hit ? hit.size : null
   }
 
-  // dir 显式传入（挂起续传时来自登记而非当前 cwd）；resume 为跨刷新续传的
-  // 起始偏移（M5 D24）。登记生命周期归本函数：起始 upsert、每块更新进度、
-  // 成功移除；重试耗尽的最终失败保留记录（D23——断网关页面正是要续传的场景）
+  // dir is passed explicitly (for pending resumes it comes from the registry rather than the current cwd); resume is the
+  // starting offset for resuming across refreshes (M5 D24). Registry lifecycle belongs to this function: initial upsert,
+  // progress update per chunk, removal on success; on final failure after retries are exhausted the record is kept (D23 — a dropped-gateway page is exactly the scenario that needs resume)
   const uploadChunked = async (
     raw: File,
     dir: string,
@@ -354,7 +354,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
       setUploading({ name: raw.name, uploaded, total: raw.size })
       try {
         const res = await api.writeFile(agentId, path, toBase64(bytes), first)
-        // agent 返回写入后总大小：与本地进度一致才继续（防交错产出损坏文件）
+        // The agent returns the total size after write: continue only if it matches local progress (prevents interleaving from producing corrupted files)
         if (res.size !== end) throw new Error('size-mismatch')
         uploaded = end
         first = false
@@ -365,18 +365,18 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
         if (err instanceof Error && err.message === 'size-mismatch') throw err
         retries++
         if (retries > 3) throw err
-        // 断点续传：以服务器文件实际大小为准决定从哪继续
+        // Resumable upload: decide where to continue based on the server file's actual size
         const remote = await probeUploadedSize(dir, raw.name).catch(() => null)
         if (remote === uploaded || remote === uploaded + UPLOAD_CHUNK_BYTES) {
-          uploaded = remote // 响应丢失时该块可能已落盘，跳过
+          uploaded = remote // the response may have been lost while the chunk already landed; skip it
           first = false
           persistPendingUpload(entry())
         } else if (remote === null || remote === 0) {
-          uploaded = 0 // 目标丢失/为空 → 首块重建
+          uploaded = 0 // target lost/empty → rebuild from the first chunk
           first = true
           persistPendingUpload(entry())
         } else {
-          throw err // 其他大小（并发写入）→ 不覆盖别人的改动
+          throw err // any other size (concurrent write) → do not overwrite someone else's changes
         }
       }
     }
@@ -387,7 +387,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     uploadTokenRef.current++
     const cur = uploading
     setUploading(null)
-    // 清理半成品（分块留下的截断文件）与挂起登记，失败静默
+    // Clean up the half-written file (truncated file left by chunking) and the pending registry, silently on failure
     if (cur && cur.uploaded > 0) {
       api.deleteRemoteFile(agentId, joinPath(cwd, cur.name)).catch(() => {})
     }
@@ -397,7 +397,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     }
   }
 
-  // 挂起上传（跨刷新续传，M5 D24）：同 agent 的未完成上传，Alert 呈现
+  // Pending uploads (cross-refresh resume, M5 D24): unfinished uploads of the same agent, shown in an Alert
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([])
   const refreshPendingUploads = () =>
     setPendingUploads(readPendingUploads().filter((e) => e.agentId === agentId))
@@ -406,8 +406,8 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
-  // 续传校验矩阵（D24）：size 一致才续；mtime 不符确认混合内容风险；远端
-  // 对齐则从游标续、已完整清记录、不符确认覆盖重传
+  // Resume validation matrix (D24): resume only if size matches; confirm mixed-content risk on mtime mismatch; if the
+  // remote is aligned resume from the cursor, clear the record if complete, confirm overwrite-and-reupload on mismatch
   const resumeUpload = async (entry: PendingUpload, raw: File) => {
     if (raw.size !== entry.size) {
       message.error(
@@ -435,7 +435,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
       if (remote !== null && remote > 0 && remote < entry.size && remote % UPLOAD_CHUNK_BYTES === 0) {
         resume = { uploaded: remote, first: false }
       } else if (remote !== null && remote > 0) {
-        // 非对齐（半块截断）或超出记录大小 → 语义模糊，交用户裁决
+        // Misaligned (half-chunk truncation) or beyond the recorded size → semantics ambiguous, let the user decide
         const ok = await confirmAsync(
           '远端文件与记录不符',
           `${entry.name} 远端大小 ${formatBytes(remote)} 与续传记录不符（可能不完整或被改动）。从头重传将覆盖该文件，是否继续？`,
@@ -443,7 +443,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
         if (!ok) return
       }
     } catch {
-      // 探测失败：从 truncate 幂等重来（首块清空旧内容）
+      // Probe failed: start over idempotently from truncate (the first chunk clears old content)
     }
     try {
       await uploadChunked(raw, entry.dir, uploadTokenRef.current, resume)
@@ -452,7 +452,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
       invalidate()
     } catch (err) {
       if (err instanceof Error && err.message === 'cancelled') return
-      // 记录保留（D23）：断网/失败后仍可刷新页面继续
+      // Record kept (D23): after network loss/failure the page can still be refreshed to continue
       message.error(getApiErrorMessage(err, `续传 ${raw.name} 失败`))
     }
   }
@@ -460,7 +460,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
   const uploadFiles = async (files: UploadFile[]) => {
     for (const f of files) {
       const raw = f.originFileObj as File | undefined
-      if (!raw || handledUploadUids.current.has(f.uid)) continue // antd onChange 累积 fileList，按 uid 去重
+      if (!raw || handledUploadUids.current.has(f.uid)) continue // antd onChange accumulates fileList; dedupe by uid
       handledUploadUids.current.add(f.uid)
       if (raw.size > UPLOAD_CHUNK_MAX_BYTES) {
         message.error(`${raw.name} 超过 ${formatBytes(UPLOAD_CHUNK_MAX_BYTES)}，请走 scp 或终端上传`)
@@ -702,7 +702,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
         message="符号链接不支持在线打开；删除直接作用于 Agent 主机且不可恢复"
       />
 
-      {/* 挂起上传（跨刷新续传，M5 D24）：进度以远端文件为准，重选本地文件继续 */}
+      {/* Pending uploads (cross-refresh resume, M5 D24): progress follows the remote file; re-pick the local file to continue */}
       {!uploading && pendingUploads.length > 0 && (
         <Alert
           type="warning"
@@ -926,7 +926,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
         />
       </Modal>
 
-      {/* 图片预览 Modal（D14）：<img> 渲染（SVG secure static 模式无脚本） */}
+      {/* Image preview Modal (D14): rendered via <img> (SVG secure static mode, no scripts) */}
       <Modal
         title={previewTarget?.name ?? ''}
         open={!!previewTarget}
@@ -963,7 +963,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
           <div
             style={{
               textAlign: 'center',
-              // 透明底纹：透明 PNG/SVG 可见
+              // Transparent checker pattern: makes transparent PNG/SVG visible
               background:
                 'repeating-conic-gradient(rgba(128,128,128,0.18) 0% 25%, transparent 0% 50%) 50% / 16px 16px',
               borderRadius: 4,
@@ -1010,7 +1010,7 @@ const FileBrowser = ({ agentId }: { agentId: string }) => {
         />
       </Modal>
 
-      {/* 文本搜索 Modal（D13）：当前目录为根递归 contains */}
+      {/* Text search Modal (D13): recursive contains rooted at the current directory */}
       <Modal
         title={`搜索文件内容：${searchRoot}`}
         open={searchOpen}

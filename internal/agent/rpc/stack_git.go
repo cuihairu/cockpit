@@ -11,49 +11,49 @@ import (
 	"time"
 )
 
-// ============ Stack Git 化（P2 ① Git-to-deploy） ============
+// ============ Stack Git-ification (P2 ① Git-to-deploy) ============
 //
-// stacks 根目录整体作为一个 git 仓库接入远端（bare 仓/任意 git remote），
-// pull 用 fetch + --ff-only 快进（不自动 commit、不 merge 本地分叉），
-// drift = 工作区相对 HEAD 的改动（stack.file.save 的 UI 编辑即本地改动，
-// 不悄悄替用户提交——compose-file-first 原则的延伸）。
-// 设计决策见 docs/guide/stack-deploy-design.md P2 章节与 decision-log。
+// The stacks root directory is wired to a remote as one whole git repository (bare repo / any git remote);
+// pull uses fetch + --ff-only fast-forward (no automatic commit, no merging local divergence);
+// drift = working-tree changes relative to HEAD (a stack.file.save UI edit is a local change;
+// never silently commit on the user's behalf — an extension of the compose-file-first principle).
+// Design decisions: docs/guide/stack-deploy-design.md P2 chapter and the decision-log.
 
 var (
-	// gitBranchRe 分支名约束：拒绝以 - 开头（防被当作 git 选项）、拒绝 ..（防
-	// 跨 ref 路径）；git 自身对分支字符还有校验，这里是入口侧的最小防线
+	// gitBranchRe branch name constraints: reject leading '-' (prevents being taken as a git option), reject .. (prevents
+	// cross-ref paths); git itself also validates branch characters, this is the entry-side minimal defense
 	gitBranchRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$`)
 
-	// gitCredLikeRe URL 内 userinfo 凭据（user:pass@）——任何回显前抹除，
-	// 凭据不进日志/审计/错误消息
+	// gitCredLikeRe userinfo credentials in a URL (user:pass@) — erased before any echo,
+	// credentials never reach logs/audit/error messages
 	gitCredLikeRe = regexp.MustCompile(`(//)[^/@\s]+@`)
 )
 
-// gitOutputTimeout 单条 git 命令的墙钟上限；fetch 走网络给足余量
+// gitOutputTimeout wall-clock limit for a single git command; fetch goes over the network so it gets ample headroom
 const gitOutputTimeout = 60 * time.Second
 
-// StackGitChange 工作区相对仓库的一条改动（porcelain XY 码 + 路径）
+// StackGitChange is one working-tree change relative to the repo (porcelain XY code + path)
 type StackGitChange struct {
 	Code string `json:"code"`
 	Path string `json:"path"`
 }
 
-// StackGitStatus stacks 目录的 git 接入状态（未接入不是错误，是常态）
+// StackGitStatus is the stacks directory's git integration state (not integrated is not an error, it is the norm)
 type StackGitStatus struct {
 	Enabled bool   `json:"enabled"`
 	Reason  string `json:"reason,omitempty"` // git-unavailable / not-a-repo
 	Remote  string `json:"remote,omitempty"`
 	Branch  string `json:"branch,omitempty"`
-	Head    string `json:"head,omitempty"` // 本地 HEAD（短 SHA；未提交为空）
-	// RemoteHead origin/<branch> 的短 SHA（从未 fetch 到为空）；
-	// head != remoteHead 且 behind>0 → 有可拉取更新
+	Head    string `json:"head,omitempty"` // local HEAD (short SHA; empty when nothing committed)
+	// RemoteHead short SHA of origin/<branch> (empty when never fetched);
+	// head != remoteHead and behind>0 → pullable updates exist
 	RemoteHead string           `json:"remoteHead,omitempty"`
 	Ahead      int              `json:"ahead"`
 	Behind     int              `json:"behind"`
-	Changes    []StackGitChange `json:"changes,omitempty"` // drift：本地改动 vs 仓库
+	Changes    []StackGitChange `json:"changes,omitempty"` // drift: local changes vs the repo
 }
 
-// gitBin 返回 git 可执行（StackConfig.GitBin 可注入；nil/空 = 系统 git）
+// gitBin returns the git executable (StackConfig.GitBin injectable; nil/empty = system git)
 func (p *StackProvider) gitBin() []string {
 	if len(p.gitCmd) > 0 {
 		return p.gitCmd
@@ -61,7 +61,7 @@ func (p *StackProvider) gitBin() []string {
 	return []string{"git"}
 }
 
-// gitAvailable git 二进制是否可执行
+// gitAvailable reports whether the git binary is executable
 func (p *StackProvider) gitAvailable() bool {
 	bin := p.gitBin()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -69,8 +69,8 @@ func (p *StackProvider) gitAvailable() bool {
 	return exec.CommandContext(ctx, bin[0], append(bin[1:], "--version")...).Run() == nil
 }
 
-// runGit 在 dir 下执行一条 git 命令，返回合并后的 stdout+stderr。
-// 错误文本统一过 sanitizeGitSecret（git 会把带凭据的 URL 原样回显）。
+// runGit executes one git command in dir, returning the combined stdout+stderr.
+// Error text uniformly passes through sanitizeGitSecret (git echoes URLs with credentials verbatim).
 func (p *StackProvider) runGit(dir string, args ...string) (string, error) {
 	bin := p.gitBin()
 	ctx, cancel := context.WithTimeout(context.Background(), gitOutputTimeout)
@@ -81,18 +81,18 @@ func (p *StackProvider) runGit(dir string, args ...string) (string, error) {
 	return sanitizeGitSecret(string(out)), err
 }
 
-// sanitizeGitSecret 抹除输出里的 userinfo 凭据
+// sanitizeGitSecret erases userinfo credentials from the output
 func sanitizeGitSecret(s string) string {
 	return gitCredLikeRe.ReplaceAllString(s, "$1***@")
 }
 
-// isGitRepo stacks 目录是否已是 git 仓库（worktree 根或子目录均算）
+// isGitRepo reports whether the stacks directory is already a git repo (worktree root or subdirectory both count)
 func isGitRepo(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, ".git"))
 	return err == nil
 }
 
-// GitStatus 查 stacks 目录的 git 接入与 drift 状态
+// GitStatus queries the stacks directory's git integration and drift state
 func (p *StackProvider) GitStatus() *StackGitStatus {
 	st := &StackGitStatus{}
 	if !p.gitAvailable() {
@@ -116,13 +116,13 @@ func (p *StackProvider) GitStatus() *StackGitStatus {
 		st.Branch = "main"
 	}
 
-	// 本地 HEAD：unborn（空仓库）时 rev-parse 失败，Head 留空
+	// Local HEAD: when unborn (empty repo) rev-parse fails, Head stays empty
 	out, err = p.runGit(p.dir, "rev-parse", "--short", "HEAD")
 	if err == nil {
 		st.Head = strings.TrimSpace(out)
 	}
 
-	// origin/<branch>：fetch 过才有
+	// origin/<branch>: only exists after a fetch
 	remoteRef := "refs/remotes/origin/" + st.Branch
 	out, err = p.runGit(p.dir, "rev-parse", "--short", remoteRef)
 	if err == nil {
@@ -140,11 +140,11 @@ func (p *StackProvider) GitStatus() *StackGitStatus {
 	return st
 }
 
-// gitDriftChanges 工作区相对 HEAD 的改动清单（porcelain v1，逐行 "XY path"）。
-// 过滤：.cockpit/ 保留目录（部署日志等机器产物，永不属于 drift）、.git/。
-// 重命名行取 -> 后的新路径。
+// gitDriftChanges lists working-tree changes relative to HEAD (porcelain v1, one "XY path" per line).
+// Filtered: .cockpit/ reserved directory (deploy logs and other machine products, never part of drift), .git/.
+// Rename lines take the new path after ->.
 func (p *StackProvider) gitDriftChanges() []StackGitChange {
-	// porcelain -uall：untracked 逐文件展开（drift 提示精确到文件而非目录）
+	// porcelain -uall: untracked expanded file by file (drift hints precise to the file, not the directory)
 	out, err := p.runGit(p.dir, "status", "--porcelain", "-uall")
 	if err != nil {
 		return nil
@@ -174,7 +174,7 @@ func (p *StackProvider) gitDriftChanges() []StackGitChange {
 	return changes
 }
 
-// gitPathSkipped drift 过滤规则：路径任一段为 .cockpit / .git 即跳过
+// gitPathSkipped drift filter rule: any path segment equal to .cockpit / .git skips the path
 func gitPathSkipped(path string) bool {
 	for _, seg := range strings.Split(filepath.ToSlash(path), "/") {
 		if seg == stackReservedDir || seg == ".git" {
@@ -184,9 +184,9 @@ func gitPathSkipped(path string) bool {
 	return false
 }
 
-// validateGitRemote 远端地址最小校验：拒绝 git 传输助手语法（ext:: 等可
-// 执行任意命令）、拒绝 - 开头（防被当 git 选项）、拒绝控制字符。
-// 允许：本地路径 / file: / http(s): / ssh: / git: / scp 语法（user@host:path）。
+// validateGitRemote minimal remote-address validation: reject git transport helper syntax (ext:: etc. can
+// execute arbitrary commands), reject leading '-' (prevents being taken as a git option), reject control characters.
+// Allowed: local paths / file: / http(s): / ssh: / git: / scp syntax (user@host:path).
 func validateGitRemote(remote string) error {
 	if remote == "" {
 		return fmt.Errorf("remote required")
@@ -205,13 +205,13 @@ func validateGitRemote(remote string) error {
 	return nil
 }
 
-// GitPull 从远端拉取 stacks 仓库。
+// GitPull pulls the stacks repository from the remote.
 //
-// 首次接入（目录还不是仓库）：init → remote add → fetch → checkout -B
-// 到 origin/<branch>（要求远端分支已存在——空仓库先在别处推首版）。
-// 已接入：fetch 后 --ff-only 快进（本地有提交分叉时明确报错，不代做
-// rebase/merge 决策；工作区 tracked 文件被改时 git 拒绝合并，错误原文
-// 含冲突文件清单，正好是 drift 提示的素材）。
+// First integration (directory not yet a repo): init → remote add → fetch → checkout -B
+// to origin/<branch> (requires the remote branch to already exist — push a first version elsewhere for an empty repo).
+// Already integrated: after fetch, fast-forward with --ff-only (explicit error on local commit divergence, never deciding
+// rebase/merge on the user's behalf; when working-tree tracked files are modified git refuses the merge, and the raw error
+// contains the conflicting file list, which is exactly the material for the drift hint).
 func (p *StackProvider) GitPull(params map[string]interface{}) (map[string]interface{}, error) {
 	remote := paramString(params, "remote")
 	branch := paramString(params, "branch")
@@ -239,7 +239,7 @@ func (p *StackProvider) GitPull(params map[string]interface{}) (map[string]inter
 			return nil, err
 		}
 		if _, err := p.runGit(p.dir, "remote", "set-url", "origin", remote); err != nil {
-			// origin 尚不存在（init 过但没配过远端）
+			// origin does not exist yet (init was run but no remote was ever configured)
 			if _, err2 := p.runGit(p.dir, "remote", "add", "origin", remote); err2 != nil {
 				return nil, fmt.Errorf("set remote: %s", err2)
 			}
@@ -250,7 +250,7 @@ func (p *StackProvider) GitPull(params map[string]interface{}) (map[string]inter
 		return nil, fmt.Errorf("fetch: %s", err)
 	}
 
-	// 目标分支：显式指定则切换（脏树冲突时 git 自行拒绝），否则用当前分支
+	// Target branch: switch when explicitly specified (git refuses on dirty-tree conflicts), otherwise use the current branch
 	out, err := p.runGit(p.dir, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("read branch: %s", err)
@@ -267,7 +267,7 @@ func (p *StackProvider) GitPull(params map[string]interface{}) (map[string]inter
 		return nil, fmt.Errorf("remote branch %s not found (empty repository? push a commit first)", branch)
 	}
 	if _, err := p.runGit(p.dir, "merge", "--ff-only", remoteRef); err != nil {
-		// 本地改动 / 本地提交分叉——git 的拒绝理由就是给用户的 drift 提示
+		// Local changes / local commit divergence — git's rejection reason is precisely the drift hint for the user
 		return nil, fmt.Errorf("merge conflict, resolve local changes first: %s", err)
 	}
 
@@ -284,12 +284,12 @@ func (p *StackProvider) GitPull(params map[string]interface{}) (map[string]inter
 	}, nil
 }
 
-// gitAttach 首次接入：init + remote + fetch + checkout 落地远端内容
+// gitAttach first integration: init + remote + fetch + checkout to land the remote content
 func (p *StackProvider) gitAttach(remote, branch string) (map[string]interface{}, error) {
 	if _, err := p.runGit(p.dir, "init"); err != nil {
 		return nil, fmt.Errorf("git init: %s", err)
 	}
-	// 显式把 HEAD 指到目标分支（git init -b 需 2.28+，symbolic-ref 全版本可用）
+	// Point HEAD at the target branch explicitly (git init -b needs 2.28+, symbolic-ref works on all versions)
 	if _, err := p.runGit(p.dir, "symbolic-ref", "HEAD", "refs/heads/"+branch); err != nil {
 		return nil, fmt.Errorf("set branch %s: %s", branch, err)
 	}
@@ -303,8 +303,8 @@ func (p *StackProvider) gitAttach(remote, branch string) (map[string]interface{}
 	if _, err := p.runGit(p.dir, "rev-parse", "--verify", "--quiet", remoteRef); err != nil {
 		return nil, fmt.Errorf("remote branch %s not found (empty repository? push a commit first)", branch)
 	}
-	// -B：unborn HEAD 下等价 checkout；若远端文件与既有本地栈重名，git 拒绝
-	// 覆盖 untracked 并报冲突清单（不静默覆盖本地文件）
+	// -B: equivalent to checkout under an unborn HEAD; if remote files clash with existing local stacks, git refuses
+	// to overwrite untracked files and reports the conflict list (no silent overwriting of local files)
 	if _, err := p.runGit(p.dir, "checkout", "-B", branch, remoteRef); err != nil {
 		return nil, fmt.Errorf("checkout: %s", err)
 	}
@@ -321,10 +321,10 @@ func (p *StackProvider) gitAttach(remote, branch string) (map[string]interface{}
 	}, nil
 }
 
-// GitDeploy webhook 触发部署（P2 ②）：git 拉取后按「本次拉取改动的文件」
-// 决定重新部署哪些 stack——HEAD 前移时 diff old→new 取顶层目录名（即 stack
-// 名）；首次接入（原先无 HEAD）部署仓库里的全部 stack；HEAD 未动（只有本地
-// drift 或无更新）不部署。up 是异步任务（busy 的 stack 记 skipped 不报错）。
+// GitDeploy webhook-triggered deploy (P2 ②): after the git pull, decide which stacks to redeploy based on
+// "the files changed by this pull" — when HEAD advances, diff old→new and take the top-level directory name (i.e. the
+// stack name); on first integration (no HEAD before) deploy all stacks in the repo; when HEAD didn't move (only local
+// drift or no updates) nothing is deployed. up is an async task (a busy stack is recorded as skipped without erroring).
 func (p *StackProvider) GitDeploy(params map[string]interface{}) (map[string]interface{}, error) {
 	oldHead := p.gitHeadShort()
 	pullRes, err := p.GitPull(params)
@@ -336,7 +336,7 @@ func (p *StackProvider) GitDeploy(params map[string]interface{}) (map[string]int
 	var names []string
 	switch {
 	case oldHead == "":
-		// 首次接入：部署仓库里现有全部 stack
+		// First integration: deploy all stacks currently in the repo
 		if entries, err := os.ReadDir(p.dir); err == nil {
 			for _, e := range entries {
 				if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
@@ -345,7 +345,7 @@ func (p *StackProvider) GitDeploy(params map[string]interface{}) (map[string]int
 			}
 		}
 	case oldHead != "" && newHead != "" && oldHead != newHead:
-		// HEAD 前移：本次拉取改动的顶层目录（即 stack 名）
+		// HEAD advanced: top-level directories changed by this pull (i.e. stack names)
 		if out, err := p.runGit(p.dir, "diff", "--name-only", oldHead, newHead); err == nil {
 			for _, line := range strings.Split(out, "\n") {
 				line = strings.TrimSpace(line)
@@ -367,8 +367,8 @@ func (p *StackProvider) GitDeploy(params map[string]interface{}) (map[string]int
 			continue
 		}
 		seen[name] = true
-		// 非 stack 目录（无 compose 文件 / 非法名）静默跳过——仓库里可以有
-		// README、scripts 等非 stack 内容
+		// Non-stack directories (no compose file / invalid name) are skipped silently — the repo may contain
+		// README, scripts and other non-stack content
 		if !stackNameRe.MatchString(name) {
 			continue
 		}
@@ -388,7 +388,7 @@ func (p *StackProvider) GitDeploy(params map[string]interface{}) (map[string]int
 	return pullRes, nil
 }
 
-// gitHeadShort 当前 HEAD 短 SHA（未接入/未提交返回 ""）
+// gitHeadShort current HEAD short SHA (returns "" when not integrated / nothing committed)
 func (p *StackProvider) gitHeadShort() string {
 	if !isGitRepo(p.dir) {
 		return ""

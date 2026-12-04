@@ -18,12 +18,12 @@ import { api } from '@/services/api'
 import type { LogsQueryResult } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// LogsPanel 远程日志查询（见 docs/guide/logs-design.md）：
-// 源选择（systemd 服务 / docker 容器）+ tail/since/grep 过滤 → agent 实时执行
-// journalctl / docker logs，整段文本回显（级别着色 + grep 高亮 + 自动滚底）。
-// M2 实时尾随：fetch NDJSON 流（F4/F7），agent 侧 journalctl -f / docker logs -f。
+// LogsPanel remote log query (see docs/guide/logs-design.md):
+// source selection (systemd services / docker containers) + tail/since/grep filters → executed live on the agent
+// via journalctl / docker logs, with the whole text echoed back (level coloring + grep highlight + auto scroll-to-bottom).
+// M2 live tailing: fetch NDJSON stream (F4/F7), agent-side journalctl -f / docker logs -f.
 
-// eof reason → 展示文案（reason 来自 agent close 通知，见 logs-design.md F3/F6）
+// eof reason → display text (the reason comes from the agent close notification, see logs-design.md F3/F6)
 const FOLLOW_EOF_TEXT: Record<string, string> = {
   exited: '日志源已停止输出',
   limit: '输出达上限（4MB），已自动停止',
@@ -40,7 +40,7 @@ const SINCE_OPTIONS = [
   { value: 1440, label: '最近 24 小时' },
 ]
 
-// 行级着色：ERROR/FATAL 红、WARN 橙；返回 null 用默认色（LogSearch 跨机检索页复用）
+// Per-line coloring: ERROR/FATAL red, WARN orange; return null for the default color (reused by the LogSearch cross-machine search page)
 export const lineTone = (line: string): string | null => {
   const upper = line.toUpperCase()
   if (upper.includes('ERROR') || upper.includes('FATAL') || upper.includes('PANIC')) return '#ff6b6b'
@@ -48,7 +48,7 @@ export const lineTone = (line: string): string | null => {
   return null
 }
 
-// GrepLine 单行渲染：grep 命中片段高亮（大小写敏感，与 agent contains 行为一致）
+// GrepLine single-line rendering: highlights grep match fragments (case-sensitive, consistent with the agent's contains behavior)
 export const GrepLine = ({ line, grep }: { line: string; grep: string }) => {
   const color = lineTone(line)
   const style: React.CSSProperties = color ? { color } : {}
@@ -78,10 +78,10 @@ export const GrepLine = ({ line, grep }: { line: string; grep: string }) => {
 
 interface LogsPanelProps {
   agentId: string
-  // 外部预选源（服务页 journal 跳转传入 unit 名）：作为 pickedSource 初值，
-  // 且源派生时无条件优先——该 unit 可能不在 sources 列表（logs.sources 只
-  // 枚举 list-units 在册 unit，未加载服务不在），但 journalctl -u 仍能查到
-  // 历史日志，回落会查错对象；传入时 status 就绪后自动首查一次
+  // Externally preselected source (unit name passed in from the services page journal jump): used as pickedSource's initial value,
+  // and unconditionally preferred when deriving the source — the unit may not be in the sources list (logs.sources only
+  // enumerates units registered in list-units; unloaded services are absent), yet journalctl -u can still find
+  // historical logs, and falling back would query the wrong target; when passed, an initial query runs automatically once status is ready
   initialSource?: string
 }
 
@@ -94,7 +94,7 @@ const LogsPanel = ({ agentId, initialSource }: LogsPanelProps) => {
   const [querying, setQuerying] = useState(false)
   const [result, setResult] = useState<LogsQueryResult | null>(null)
   const [elapsedMs, setElapsedMs] = useState<number | null>(null)
-  // 实时尾随（F7）：following 中锁定源/参数；eof 后保留内容展示
+  // Live tailing (F7): source/params locked while following; content stays displayed after eof
   const [following, setFollowing] = useState(false)
   const [followLines, setFollowLines] = useState<string[]>([])
   const [followEof, setFollowEof] = useState<string | null>(null)
@@ -120,8 +120,8 @@ const LogsPanel = ({ agentId, initialSource }: LogsPanelProps) => {
     [sources, sourceType],
   )
 
-  // 选中源派生：用户手选的源不在当前类型列表里（切类型/列表到达）时回落到第一项；
-  // 切回原类型时保留原选择；外部预选（initialSource）无条件优先
+  // Selected source derivation: fall back to the first item when the user-picked source is not in the current type's list (type switch/list arrival);
+  // keep the original choice when switching back to the original type; external preselection (initialSource) wins unconditionally
   const source =
     pickedSource && (pickedSource === initialSource || sourceOptions.includes(pickedSource))
       ? pickedSource
@@ -151,14 +151,14 @@ const LogsPanel = ({ agentId, initialSource }: LogsPanelProps) => {
     }
   }
 
-  // 新结果/尾随新行自动滚动到底部（最新日志在末尾）
+  // Auto-scroll to the bottom on new results/new tail lines (the latest logs are at the end)
   useEffect(() => {
     if (viewRef.current) {
       viewRef.current.scrollTop = viewRef.current.scrollHeight
     }
   }, [result, followLines])
 
-  // 组件卸载断开尾随流（server 感知断开补发 follow.stop）
+  // Disconnect the tailing stream on unmount (the server detects the disconnect and sends follow.stop)
   useEffect(() => () => followAbortRef.current?.abort(), [])
 
   const stopFollow = () => {
@@ -191,7 +191,7 @@ const LogsPanel = ({ agentId, initialSource }: LogsPanelProps) => {
           const body = (await resp.json()) as { error?: string }
           if (body?.error) msg = body.error
         } catch {
-          // 非 JSON 错误体，保留 HTTP 状态提示
+          // Non-JSON error body, keep the HTTP status hint
         }
         throw new Error(msg)
       }
@@ -220,26 +220,26 @@ const LogsPanel = ({ agentId, initialSource }: LogsPanelProps) => {
             return
           }
           if (frame.data != null) {
-            // 行带尾换行（agent 按 "\n" 结尾推送），去掉尾空元素
+            // The line carries a trailing newline (the agent pushes with "\n" ending), drop the trailing empty element
             setFollowLines((prev) => [...prev, ...frame.data!.replace(/\n$/, '').split('\n')])
           }
         }
       }
-      // 流结束但未见 eof 帧（异常断开）
+      // Stream ended but no eof frame seen (abnormal disconnect)
       setFollowEof((prev) => prev ?? 'disconnected')
       followAbortRef.current = null
       setFollowing(false)
     } catch (err) {
-      if ((err as Error).name === 'AbortError') return // 主动停止不算错误
+      if ((err as Error).name === 'AbortError') return // an active stop is not an error
       message.error(getApiErrorMessage(err, '实时尾随失败'))
       followAbortRef.current = null
       setFollowing(false)
     }
   }
 
-  // 外部预选源：logs.status 就绪后自动首查一次（useRef 守卫防重复）。
-  // runQuery 含同步 setState，effect 体内直接触发违反 set-state-in-effect，
-  // 延后一拍调用；不配 cleanup——守卫已置位，若清掉定时器首查就永远不触发
+  // Externally preselected source: run the initial query automatically once logs.status is ready (useRef guard prevents repeats).
+  // runQuery contains synchronous setState; triggering it directly inside the effect body violates set-state-in-effect,
+  // so it is deferred by one tick; no cleanup is attached — the guard is already set, and clearing the timer would mean the initial query never fires
   const autoQueried = useRef(false)
   useEffect(() => {
     if (!initialSource || autoQueried.current || !status) return
@@ -250,7 +250,7 @@ const LogsPanel = ({ agentId, initialSource }: LogsPanelProps) => {
 
   const lines = useMemo(() => (result ? result.lines.split('\n') : []), [result])
 
-  // 尾随视图优先：尾随中/eof 后展示 followLines，否则展示查询结果
+  // Tailing view takes priority: show followLines while following/after eof, otherwise show query results
   const viewLines = following || followLines.length > 0 ? followLines : lines
 
   return (

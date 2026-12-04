@@ -46,10 +46,10 @@ import {
   taskActionLabel,
 } from './shared'
 
-// 等宽字体（compose 编辑器与日志一致）
+// Monospace font (same as the compose editor and logs)
 const MONO_FONT = "'Cascadia Code', 'Fira Code', 'Consolas', monospace"
 
-// 服务表列定义
+// Service table column definitions
 const serviceColumns = (
   onLogs: (service: string) => void,
 ): ColumnsType<StackService> => [
@@ -73,8 +73,8 @@ const serviceColumns = (
     render: (state: string) => <Tag color={serviceStateColor[state] || 'default'}>{state}</Tag>,
   },
   {
-    // 已发布端口（hostPort→containerPort/proto）；未发布的端口不进列表。
-    // server 侧同步逻辑只收 tcp 行，这里展示如实呈现全部协议
+    // Published ports (hostPort→containerPort/proto); unpublished ports do not enter the list.
+    // The server-side sync logic only accepts tcp rows; the display here faithfully presents all protocols
     title: '端口',
     dataIndex: 'ports',
     key: 'ports',
@@ -103,8 +103,8 @@ const serviceColumns = (
   },
 ]
 
-// Stack 详情抽屉：服务、compose.yml、部署日志三个 Tab
-// 注意：切换 Stack 时由父组件通过 key 重挂载本组件来重置内部状态
+// Stack detail drawer: services, compose.yml, and deploy logs, three tabs
+// Note: when switching Stacks, the parent remounts this component via a key to reset internal state
 const StackDetail = ({
   open,
   stack,
@@ -117,25 +117,25 @@ const StackDetail = ({
   const queryClient = useQueryClient()
 
   const [activeKey, setActiveKey] = useState('services')
-  // 当前关注的异步任务（up / down / delete），仅在 mutation 回调中设置
+  // The async task currently being watched (up / down / delete), set only in mutation callbacks
   const [taskMeta, setTaskMeta] = useState<{ taskId: string; action: string } | null>(null)
-  // 已处理过的任务（id:status），防止 effect 重复触发提示
+  // Tasks already handled (id:status), preventing the effect from re-triggering notifications
   const handledTaskRef = useRef('')
-  // 任务失败日志弹窗是否已被用户手动关闭
+  // Whether the failed-task log modal has been manually closed by the user
   const [failLogDismissed, setFailLogDismissed] = useState(false)
-  // 部署日志实时流（P2 ②）：任务运行期打开 follow 替代 2s 轮询；
-  // follow 打不开（老 agent / 限流）时退回轮询
+  // Deploy log live stream (P2 ②): during a task run, open follow instead of 2s polling;
+  // fall back to polling when follow cannot be opened (old agent / rate-limited)
   const [liveLog, setLiveLog] = useState('')
   const [followFailed, setFollowFailed] = useState(false)
   const followAbortRef = useRef<AbortController | null>(null)
-  // 通用深色终端弹窗内容（YAML 校验错误输出等，仅在事件回调中设置）
+  // Generic dark terminal modal content (YAML validation error output etc., set only in event callbacks)
   const [terminal, setTerminal] = useState<{ title: string; content: string } | null>(null)
 
-  // compose.yml / .env 编辑草稿（null = 未编辑，展示服务器内容）
+  // compose.yml / .env edit drafts (null = not edited, show server content)
   const [composeDraft, setComposeDraft] = useState<string | null>(null)
   const [envDraft, setEnvDraft] = useState<string | null>(null)
 
-  // 部署日志查询条件（点「查询」后生效，null = 未查询）
+  // Deploy log query conditions (take effect after clicking "query", null = not queried)
   const [logService, setLogService] = useState<string | undefined>(undefined)
   const [logTail, setLogTail] = useState(200)
   const [logQuery, setLogQuery] = useState<{ service?: string; tail: number } | null>(null)
@@ -143,8 +143,8 @@ const StackDetail = ({
   const agentId = stack?.agentId ?? ''
   const stackName = stack?.name ?? ''
 
-  // 换任务（新 taskId）时重置实时流状态：清空日志、重新尝试 follow
-  // （渲染期派生重置，官方模式；避免 set-state-in-effect）
+  // When the task changes (new taskId), reset live stream state: clear logs, retry follow
+  // (render-time derived reset, the official pattern; avoids set-state-in-effect)
   const [prevTaskId, setPrevTaskId] = useState('')
   if ((taskMeta?.taskId ?? '') !== prevTaskId) {
     setPrevTaskId(taskMeta?.taskId ?? '')
@@ -152,7 +152,7 @@ const StackDetail = ({
     setFollowFailed(false)
   }
 
-  // 服务列表（详情接口）
+  // Service list (detail endpoint)
   const {
     data: detail,
     isFetching: detailLoading,
@@ -163,7 +163,7 @@ const StackDetail = ({
     enabled: open && !!stack?.online && !!agentId && !!stackName,
   })
 
-  // 异步任务轮询：running 时每 2 秒一次，结束或出错后停止
+  // Async task polling: every 2 seconds while running, stops after finish or error
   const taskQuery = useQuery({
     queryKey: ['stacks', 'task', agentId, taskMeta?.taskId],
     queryFn: () => api.getStackTask(agentId, taskMeta!.taskId),
@@ -172,20 +172,20 @@ const StackDetail = ({
       if (query.state.error) return false
       const t = query.state.data
       if (t && t.status !== 'running') return false
-      // 运行期日志走 follow 流（P2 ②）；follow 打不开才退回 2s 轮询
+      // While running, logs go through the follow stream (P2 ②); only fall back to 2s polling when follow fails
       return followFailed ? 2000 : false
     },
   })
   const taskData = taskQuery.data
   const refetchTask = taskQuery.refetch
 
-  // 任务是否仍在执行（由查询数据派生，错误时视为结束）
+  // Whether the task is still executing (derived from query data; treated as finished on error)
   const taskPending =
     !!taskMeta && !taskQuery.isError && (!taskData || taskData.status === 'running')
 
-  // 任务运行期打开日志 follow 流：增量帧追加到 liveLog；eof（任务终态）后
-  // 拉一次终态（完整日志供失败弹窗，完成提示沿用既有 effect）。
-  // follow 请求失败（老 agent 不认识新 RPC / 限流）退回轮询
+  // During a task run, open the log follow stream: incremental frames appended to liveLog; after eof (task terminal state)
+  // fetch the final state once (full log for the failure modal; the completion notice reuses the existing effect).
+  // Fall back to polling when the follow request fails (old agent does not know the new RPC / rate-limited)
   useEffect(() => {
     if (!open || !agentId || !taskMeta || !taskPending || followFailed) return
     const abort = new AbortController()
@@ -213,7 +213,7 @@ const StackDetail = ({
               continue
             }
             if (frame.eof) {
-              // 任务终态：拉一次完整任务（最终状态 + 全量日志），提示走既有 effect
+              // Task terminal state: fetch the full task once (final status + full log); the notice goes through the existing effect
               setLiveLog('')
               void refetchTask()
               followAbortRef.current = null
@@ -222,12 +222,12 @@ const StackDetail = ({
             if (frame.data != null) setLiveLog((prev) => prev + frame.data)
           }
         }
-        // 流结束未见 eof 帧（异常断开）：拉一次终态
+        // Stream ended without an eof frame (abnormal disconnect): fetch the final state once
         setLiveLog('')
         void refetchTask()
         followAbortRef.current = null
       } catch (err) {
-        if ((err as Error).name === 'AbortError') return // 主动断开不算失败
+        if ((err as Error).name === 'AbortError') return // an active disconnect does not count as failure
         setFollowFailed(true)
         followAbortRef.current = null
       }
@@ -238,18 +238,18 @@ const StackDetail = ({
     }
   }, [open, agentId, taskMeta, taskPending, followFailed, refetchTask])
 
-  // compose.yml / .env 内容（进入 Tab 时加载）
+  // compose.yml / .env contents (loaded when entering the tab)
   const { data: composeData, isFetching: composeLoading } = useQuery({
     queryKey: ['stacks', 'compose', agentId, stackName],
     queryFn: () => api.getStackCompose(agentId, stackName),
     enabled: open && activeKey === 'compose' && !!agentId && !!stackName,
   })
 
-  // 编辑器显示值：草稿优先，未编辑时展示服务器内容
+  // Editor display value: draft takes priority; when not edited, show server content
   const composeValue = composeDraft ?? composeData?.compose ?? ''
   const envValue = envDraft ?? composeData?.env ?? ''
 
-  // 部署日志
+  // Deploy logs
   const { data: logsData, isFetching: logsLoading, refetch: refetchLogs } = useQuery({
     queryKey: ['stacks', 'logs', agentId, stackName, logQuery],
     queryFn: () =>
@@ -257,14 +257,14 @@ const StackDetail = ({
     enabled: open && activeKey === 'logs' && !!logQuery && !!agentId && !!stackName,
   })
 
-  // 任务查询失败（如任务不存在）：提示一次，不重试（轮询已由 refetchInterval 停止）
+  // Task query failed (e.g. task not found): notify once, no retry (polling already stopped by refetchInterval)
   useEffect(() => {
     if (taskQuery.isError) {
       message.error(`查询任务状态失败: ${extractApiError(taskQuery.error)}`)
     }
   }, [taskQuery.isError, taskQuery.error])
 
-  // 任务结束：一次性提示结果并刷新服务与列表（仅外部系统副作用，不触发 setState）
+  // Task finished: one-time result notification and refresh of services and list (only external-system side effects, no setState)
   useEffect(() => {
     if (!taskData || !taskMeta || taskData.status === 'running') return
     const handleKey = `${taskData.id}:${taskData.status}`
@@ -279,19 +279,19 @@ const StackDetail = ({
     }
     void refetchDetail()
     void queryClient.invalidateQueries({ queryKey: ['stacks'] })
-    // 删除任务成功后自动关闭抽屉
+    // Auto-close the drawer after a delete task succeeds
     if (taskMeta.action === 'delete' && taskData.status === 'success') {
       onClose()
     }
   }, [taskData, taskMeta, refetchDetail, queryClient, onClose])
 
-  // 任务失败日志弹窗：完全由查询数据派生，关闭后不再自动弹出
+  // Failed-task log modal: fully derived from query data; once closed it will not pop up again automatically
   const failedTaskLog = taskMeta && taskData?.status === 'failed' ? taskData.log : ''
   const failedTaskTitle = taskMeta
     ? `${taskActionLabel[taskMeta.action] || taskMeta.action}任务日志 — ${stackName}`
     : ''
 
-  // 启动 / 停止 / 重启 / 拉取镜像
+  // Start / stop / restart / pull image
   const actionMutation = useMutation({
     mutationFn: ({ action }: { action: 'up' | 'down' | 'restart' | 'pull' }) =>
       api.stackAction(agentId, stackName, action),
@@ -309,20 +309,20 @@ const StackDetail = ({
     },
   })
 
-  // 保存 compose.yml / .env
+  // Save compose.yml / .env
   const saveMutation = useMutation({
     mutationFn: (data: { compose: string; env?: string }) =>
       api.saveStackCompose(agentId, stackName, data),
     onSuccess: (res) => {
       message.success(res.created ? 'Stack 创建成功' : '保存成功')
-      // 回到展示服务器内容的状态，并刷新列表与服务
+      // Return to the state showing server content, and refresh the list and services
       setComposeDraft(null)
       setEnvDraft(null)
       void queryClient.invalidateQueries({ queryKey: ['stacks'] })
     },
     onError: (err) => {
       if (axios.isAxiosError(err) && err.response?.status === 502) {
-        // YAML 校验失败：展示 docker compose config 的错误输出（可能多行）
+        // YAML validation failed: show the error output of docker compose config (possibly multi-line)
         message.error('YAML 校验失败，请检查 compose.yml 内容')
         setTerminal({
           title: 'YAML 校验失败 — docker compose config 错误输出',
@@ -334,7 +334,7 @@ const StackDetail = ({
     },
   })
 
-  // 删除 Stack（异步：先 down 再删目录）
+  // Delete Stack (async: down first, then delete the directory)
   const deleteMutation = useMutation({
     mutationFn: () => api.deleteStack(agentId, stackName),
     onSuccess: (res) => {
@@ -359,8 +359,8 @@ const StackDetail = ({
     saveMutation.mutate({ compose: composeValue, env: envValue })
   }
 
-  // 本地上传 compose.yml：读文件文本替换编辑草稿（返回 false 阻止 antd
-  // Upload 上传流程——内容仍走「保存」按钮的 saveStackCompose API）
+  // Local upload of compose.yml: read the file text and replace the edit draft (returning false blocks antd's
+  // Upload flow — the content still goes through the saveStackCompose API of the "save" button)
   const handleComposeUpload = (file: RcFile) => {
     readComposeFile(file)
       .then((text) => {
@@ -371,7 +371,7 @@ const StackDetail = ({
     return false
   }
 
-  // 从服务表跳转到部署日志并按该服务过滤
+  // Jump from the service table to the deploy logs filtered by that service
   const openServiceLog = (service: string) => {
     setLogService(service)
     setActiveKey('logs')
@@ -381,7 +381,7 @@ const StackDetail = ({
   const running = detail?.running ?? stack?.running ?? 0
   const total = detail?.total ?? stack?.total ?? 0
 
-  // 部署历史（M1.5）：server 侧记录，进入 Tab 或任务结束后刷新
+  // Deployment history (M1.5): recorded on the server side, refreshed on entering the tab or after a task finishes
   const { data: historyData, isFetching: historyLoading, refetch: refetchHistory } = useQuery({
     queryKey: ['stacks', 'history', agentId, stackName],
     queryFn: () => api.getStackHistory(agentId, stackName),
@@ -646,7 +646,7 @@ const StackDetail = ({
         </div>
       }
     >
-      {/* 任务运行中：实时部署日志（follow 流；follow 失败时展示轮询快照） */}
+      {/* Task running: live deploy log (follow stream; shows the polling snapshot when follow fails) */}
       {taskPending && (
         <Collapse
           size="small"
@@ -675,7 +675,7 @@ const StackDetail = ({
 
       <Tabs activeKey={activeKey} onChange={setActiveKey} items={tabItems} />
 
-      {/* 任务失败日志弹窗（深色终端风格） */}
+      {/* Failed-task log modal (dark terminal style) */}
       <Modal
         title={failedTaskTitle}
         open={!!failedTaskLog && !failLogDismissed}
@@ -687,7 +687,7 @@ const StackDetail = ({
         <TerminalBlock content={failedTaskLog} maxHeight={480} />
       </Modal>
 
-      {/* 深色终端弹窗：YAML 校验错误输出等 */}
+      {/* Dark terminal modal: YAML validation error output etc. */}
       <Modal
         title={terminal?.title}
         open={!!terminal}

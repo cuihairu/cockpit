@@ -33,17 +33,17 @@ import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 import '@xterm/xterm/css/xterm.css'
 
-// 会话录制：远控终端输出流的 asciinema v2 落盘（server 侧录制，见
-// docs/guide/recording-design.md）。列表 + 轻量回放器（按事件时间差调度
-// term.write）+ 下载/删除。只录输出不录输入（输入含密码）。
-// M2：配置行（开关/保留/异地目标，D19 补 M1 缺口）+ 归档补推按钮（D18）。
+// Session recording: persists the remote-control terminal output stream as asciinema v2 (recorded on the
+// server side, see docs/guide/recording-design.md). List + lightweight replayer (schedules
+// term.write by event time deltas) + download/delete. Only output is recorded, not input (input contains passwords).
+// M2: config row (switch/retention/offsite target, D19 fills the M1 gap) + archive re-push button (D18).
 
 const PROTOCOL_COLOR: Record<string, string> = {
   ssh: 'green',
   telnet: 'orange',
 }
 
-// asciinema v2 事件：[相对秒, 类型, 数据]
+// asciinema v2 event: [relative seconds, type, data]
 type CastEvent = [number, string, string]
 
 interface CastFile {
@@ -61,21 +61,21 @@ const parseCast = (text: string): CastFile => {
         events.push([parsed[0], parsed[1], String(parsed[2])])
       }
     } catch {
-      // header 行之外损坏的行跳过（截断的尾部事件）
+      // Skip corrupted lines other than the header line (truncated tail events)
     }
   }
   const totalSeconds = events.length ? events[events.length - 1][0] : 0
   return { events, totalSeconds }
 }
 
-// 回放器 props：录制元数据 + 打开状态
+// Replayer props: recording metadata + open state
 interface PlayerProps {
   recording: TerminalRecording | null
   onClose: () => void
 }
 
-// GuacPlaybackModal 轻量 .guac 回放：Guacamole.SessionRecording 承担解析与
-// 回放（todo.md M3 D5），本 Modal 只负责取二进制内容 + 挂 GuacPlayer
+// GuacPlaybackModal lightweight .guac playback: Guacamole.SessionRecording handles parsing and
+// playback (todo.md M3 D5); this Modal only fetches the binary content + mounts GuacPlayer
 const GuacPlaybackModal = ({ recording, onClose }: PlayerProps) => {
   const [blob, setBlob] = useState<Blob | null>(null)
 
@@ -112,13 +112,13 @@ const GuacPlaybackModal = ({ recording, onClose }: PlayerProps) => {
   )
 }
 
-// PlaybackModal 轻量 cast 回放：逐事件按时间差写 xterm，倍速切换即重启
+// PlaybackModal lightweight cast playback: writes xterm event by event with time deltas; a speed change restarts playback
 const PlaybackModal = ({ recording, onClose }: PlayerProps) => {
   const termDivRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const timersRef = useRef<number[]>([])
-  // 播放代数：每次 play（含倍速变更）递增。旧代 timer 回调失配即跳过，
-  // 避免慢速先到清掉快速 timers 停错倍速（W2）。
+  // Play generation: incremented on every play (including speed changes). An old-generation timer callback
+  // skips on generation mismatch, avoiding a slow play clearing faster timers and stopping at the wrong speed (W2).
   const playGenRef = useRef(0)
   const [speed, setSpeed] = useState(1)
   const [loading, setLoading] = useState(false)
@@ -142,8 +142,8 @@ const PlaybackModal = ({ recording, onClose }: PlayerProps) => {
         setLoading(false)
         return
       }
-      // await cast 期间倍速已切换（代数递增）：旧代迟到的 cast 不得清掉
-      // 新代已排的 timers（W2 停错倍速根因）。
+      // The speed was switched while awaiting cast (generation incremented): a late cast from the old
+      // generation must not clear the new generation's scheduled timers (root cause of the W2 wrong-speed stop).
       if (gen !== playGenRef.current) {
         setLoading(false)
         return
@@ -162,7 +162,7 @@ const PlaybackModal = ({ recording, onClose }: PlayerProps) => {
         const [dt, , data] = ev
         const at = (dt * 1000) / playSpeed
         const timer = window.setTimeout(() => {
-          // 倍速已切换：此 timer 属旧代，跳过（W2）。
+          // Speed was switched: this timer belongs to the old generation, skip (W2).
           if (gen !== playGenRef.current) {
             return
           }
@@ -244,10 +244,10 @@ const PlaybackModal = ({ recording, onClose }: PlayerProps) => {
   )
 }
 
-// 与后端 serverBackupRemoteDestRe 同源：remote:path，remote 名不以 - 开头
+// Same pattern as the backend serverBackupRemoteDestRe: remote:path, the remote name does not start with -
 const remoteDestPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*:[^\s]+$/
 
-// Recordings 会话录制列表页
+// Recordings session recording list page
 const Recordings = () => {
   const queryClient = useQueryClient()
   const [playing, setPlaying] = useState<TerminalRecording | null>(null)
@@ -267,7 +267,7 @@ const Recordings = () => {
     queryFn: () => api.getRecordingsConfig(),
   })
 
-  // 编辑态：未改动时从服务端配置派生
+  // Edit state: derived from the server config when unchanged
   const effEnabled = enabledInput ?? (cfg?.enabled ?? true)
   const effRetention = retentionInput ?? (cfg?.retention_days ?? 7)
   const effRemoteDest = remoteDest ?? (cfg?.remote_dest || '')

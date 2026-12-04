@@ -13,28 +13,28 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Handler RPC 处理器
+// Handler is the RPC handler
 type Handler struct {
 	mu        sync.RWMutex
 	providers map[string]provider.Provider // provider type -> provider instance
-	exec      *execlog.Recorder            // 执行留痕（可缺省：nil=不留痕，行为不变）
+	exec      *execlog.Recorder            // execution audit recorder (optional: nil=no recording, behavior unchanged)
 }
 
-// SetExecLogger 挂执行留痕记录器（P5b）：所有 provider 的 Call 经 Handle
-// 单点埋点，逐 provider 零改造；service_health 自愈走引擎内直调不经此路，
-// 已有独立审计链（service_health_scan 归集）不重复记。
+// SetExecLogger attaches the execution audit recorder (P5b): every provider's Call goes through Handle as a
+// single instrumentation point, zero per-provider changes; service_health self-healing calls the engine directly,
+// bypassing this path — it already has its own audit chain (service_health_scan collection) and is not double-recorded.
 func (h *Handler) SetExecLogger(r *execlog.Recorder) {
 	h.exec = r
 }
 
-// NewHandler 创建 RPC 处理器
+// NewHandler creates an RPC handler
 func NewHandler() *Handler {
 	return &Handler{
 		providers: make(map[string]provider.Provider),
 	}
 }
 
-// RegisterProvider 注册 Provider
+// RegisterProvider registers a Provider
 func (h *Handler) RegisterProvider(p provider.Provider) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -43,8 +43,8 @@ func (h *Handler) RegisterProvider(p provider.Provider) {
 	log.Printf("Registered provider: %s", p.Type())
 }
 
-// Provider 按类型取已注册 provider（注册响应引导路径：vault NAS 目标
-// 下发时定位既有 provider 热更新，vault-design.md V6）。
+// Provider fetches the registered provider by type (register-response bootstrap path: when a vault NAS target
+// is dispatched, locate the existing provider and hot-update it, vault-design.md V6).
 func (h *Handler) Provider(providerType string) provider.Provider {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -66,7 +66,7 @@ func (h *Handler) RegisteredTypes() []string {
 	return types
 }
 
-// Handle 处理 RPC 请求
+// Handle processes an RPC request
 func (h *Handler) Handle(msg *protocol.Message) (*protocol.Message, error) {
 	req, err := protocol.DecodeRPCRequest(msg)
 	if err != nil {
@@ -76,8 +76,8 @@ func (h *Handler) Handle(msg *protocol.Message) (*protocol.Message, error) {
 		return nil, fmt.Errorf("invalid method")
 	}
 
-	// 解析方法格式: <provider>.<action>
-	// 例如: pve.list_vms, docker.list_containers
+	// Parse the method format: <provider>.<action>
+	// e.g. pve.list_vms, docker.list_containers
 	providerType, action, ok := parseMethod(req.Method)
 	if !ok {
 		return nil, fmt.Errorf("invalid method")
@@ -91,7 +91,7 @@ func (h *Handler) Handle(msg *protocol.Message) (*protocol.Message, error) {
 		return nil, fmt.Errorf("unknown provider: %s", providerType)
 	}
 
-	// 调用 Provider（执行留痕：只记真执行，解码失败/未知 provider 不记）
+	// Call the Provider (execution audit: only real executions recorded; decode failures / unknown providers not)
 	start := time.Now()
 	result, err := p.Call(action, req.Params)
 	if h.exec != nil {
@@ -105,19 +105,19 @@ func (h *Handler) Handle(msg *protocol.Message) (*protocol.Message, error) {
 		"status": "success",
 		"data":   result,
 	})
-	resp.ID = msg.ID // 关联请求 ID
+	resp.ID = msg.ID // correlate the request ID
 	return resp, nil
 }
 
-// parseMethod 解析 RPC 方法字符串
+// parseMethod parses an RPC method string
 //
-// 支持格式：
+// Supported formats:
 //   - "pve.list" -> provider=pve, action=list
 //   - "docker.containers.list" -> provider=docker, action=containers.list
-//   - "status" -> provider=system, action=status (默认)
+//   - "status" -> provider=system, action=status (default)
 //
-// parseMethod 拆分方法名：单段回退 system provider，空段全空（"."）视为非法。
-// 返回 ok 而非 error：拆分本身无失败模式，唯一失败是拆不出任何段。
+// parseMethod splits the method name: a single segment falls back to the system provider, all-empty
+// segments (".") is treated as invalid. Returns ok instead of error: splitting itself has no failure mode; the only failure is when no segment can be split out.
 func parseMethod(method string) (provider, action string, ok bool) {
 	parts := splitMethod(method)
 	if len(parts) == 0 {
@@ -130,7 +130,7 @@ func parseMethod(method string) (provider, action string, ok bool) {
 	return parts[0], joinMethod(parts[1:]), true
 }
 
-// splitMethod 按点分隔方法字符串，忽略空段
+// splitMethod splits a method string on dots, ignoring empty segments
 func splitMethod(s string) []string {
 	parts := strings.Split(s, ".")
 	result := make([]string, 0, len(parts))
@@ -142,7 +142,7 @@ func splitMethod(s string) []string {
 	return result
 }
 
-// joinMethod 用点连接方法段
+// joinMethod joins method segments with a dot
 func joinMethod(parts []string) string {
 	return strings.Join(parts, ".")
 }

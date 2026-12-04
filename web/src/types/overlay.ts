@@ -1,6 +1,6 @@
-// ========== Overlay 组网观测（见 overlay-design.md） ==========
+// ========== Overlay networking observation (see overlay-design.md) ==========
 
-// 组网对端节点（工具间字段取可用子集）
+// Networking peer node (each tool provides its available field subset)
 export interface OverlayPeer {
   id: string
   name?: string
@@ -14,7 +14,7 @@ export interface OverlayPeer {
   lastHandshake?: string
 }
 
-// 本机加入的网络（ZeroTier/Tailscale）
+// Networks joined locally (ZeroTier/Tailscale)
 export interface OverlayNetwork {
   id: string
   name?: string
@@ -25,7 +25,7 @@ export interface OverlayNetwork {
   ips?: string[]
 }
 
-// WireGuard 接口
+// WireGuard interface
 export interface OverlayWGInterface {
   name: string
   listenPort?: string
@@ -33,7 +33,7 @@ export interface OverlayWGInterface {
   peers: OverlayPeer[]
 }
 
-// 单个组网工具的观测快照
+// Observation snapshot of a single networking tool
 export interface OverlayTool {
   tool: 'zerotier' | 'tailscale' | 'wireguard' | 'frp'
   status: 'ok' | 'degraded' | 'error' | 'unavailable'
@@ -45,14 +45,14 @@ export interface OverlayTool {
   extra?: Record<string, unknown>
 }
 
-// overlay.status 返回
+// overlay.status return
 export interface OverlayStatus {
   tools: OverlayTool[]
 }
 
-// ========== Overlay 本机侧管理（M3，见 overlay-design.md D21-D30） ==========
+// ========== Overlay local-side management (M3, see overlay-design.md D21-D30) ==========
 
-// 单工具 daemon/systemd 单元状态（D27）；非 systemd 平台 unit 字段缺席
+// Per-tool daemon/systemd unit state (D27); unit field absent on non-systemd platforms
 export interface OverlayDaemonTool {
   tool: 'zerotier' | 'tailscale'
   installed: boolean
@@ -63,40 +63,40 @@ export interface OverlayDaemonTool {
   version?: string
 }
 
-// overlay.daemon 返回
+// overlay.daemon return
 export interface OverlayDaemonStatus {
   tools: OverlayDaemonTool[]
 }
 
-// ========== Overlay 云管理面（M2，见 overlay-design.md D13/D17） ==========
+// ========== Overlay cloud management plane (M2, see overlay-design.md D13/D17) ==========
 
-// agent 上报的虚拟网身份（overlay capability metadata.identity，D15/D16）
+// Virtual-network identity reported by the agent (overlay capability metadata.identity, D15/D16)
 export interface OverlayAgentIdentity {
-  // zerotier 段
+  // zerotier section
   nodeId?: string
   networks?: { id: string; name?: string; status?: string; addresses?: string[] }[]
-  // tailscale 段
+  // tailscale section
   id?: string
   hostName?: string
   dnsName?: string
   addresses?: string[]
 }
 
-// overlay.join/leave 响应（D26：携带刷新后的 status 快照与身份，
-// 前端免二次请求）
+// overlay.join/leave response (D26: carries the refreshed status snapshot and
+// identity, sparing the frontend a second request)
 export interface OverlayChangeResult {
   status: OverlayStatus
   identity?: OverlayAgentIdentity
 }
 
-// overlay.service 响应
+// overlay.service response
 export interface OverlayServiceResult {
   tool: string
   unit: string
   action: string
 }
 
-// 云端成员（ZeroTier Central）；managed = 面板内有 agent 上报同 id 身份（D17）
+// Cloud member (ZeroTier Central); managed = an agent reported the same id identity within the panel (D17)
 export interface OverlayCloudMember {
   id: string
   name?: string
@@ -108,14 +108,14 @@ export interface OverlayCloudMember {
   managed: boolean
 }
 
-// 云端网络及其成员
+// Cloud network and its members
 export interface OverlayCloudNetwork {
   id: string
   name?: string
   members: OverlayCloudMember[]
 }
 
-// 云端设备（Tailscale）
+// Cloud devices (Tailscale)
 export interface OverlayCloudDevice {
   id: string
   name?: string
@@ -129,7 +129,7 @@ export interface OverlayCloudDevice {
   managed: boolean
 }
 
-// GET /api/overlay/cloud 返回（未配置段 configured:false，失败段 error 非空）
+// GET /api/overlay/cloud return (unconfigured section configured:false, failed section error non-empty)
 export interface OverlayCloudStatus {
   zerotier: { configured: boolean; error?: string; networks?: OverlayCloudNetwork[] }
   tailscale: { configured: boolean; tailnet?: string; error?: string; devices?: OverlayCloudDevice[] }

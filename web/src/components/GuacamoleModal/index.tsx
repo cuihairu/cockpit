@@ -16,15 +16,15 @@ import {
 import VaultVerifyModal from '../VaultVerifyModal'
 import { getRecentDesktopConfig, saveDesktopConfig } from '@/services/desktop'
 
-// Guacamole 桌面 Modal（docs/remote-desktop-guacamole-design.md 阶段1 第 3 块）
-// guacamole-common-js 承担渲染/输入/剪贴板/保活（ping），本组件只负责
-// 「申请票据 → 建隧道 → 生命周期」。凭据由服务端放进 connect 指令（ticket
-// 携带），浏览器侧零凭据；隧道内部控制指令由 Go 网关终结（见 D3）。
+// Guacamole desktop Modal (docs/remote-desktop-guacamole-design.md phase 1, block 3)
+// guacamole-common-js handles rendering/input/clipboard/keep-alive (ping); this component only handles
+// "request ticket → build tunnel → lifecycle". Credentials are placed by the server into the connect instruction (carried
+// by the ticket), zero credentials on the browser side; tunnel-internal control instructions are terminated by the Go gateway (see D3).
 
-const CONNECTION_TIMEOUT = 30000 // 30 秒未连上报错
+const CONNECTION_TIMEOUT = 30000 // error out if not connected within 30s
 
-// SSH 尺寸同步的防抖（见下方「SSH 终端尺寸同步」effect）：拖窗口/切全屏会
-// 连着一串 resize，去抖后只发最后一条 size，避免 guacd 反复换算列/行
+// Debounce for SSH size sync (see the "SSH terminal size sync" effect below): dragging the window/toggling fullscreen
+// fires a burst of resize events; after debouncing only the last size is sent, avoiding guacd recomputing columns/rows repeatedly
 const RESIZE_DEBOUNCE_MS = 150
 
 type GuacState = 'disconnected' | 'connecting' | 'connected'
@@ -49,9 +49,9 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
   title,
 }) => {
   const [showCredentials, setShowCredentials] = useState(true)
-  // 保险箱状态：savedCred = 当前目标的已存凭据（null = 没存过）；
-  // credMode = saved（一键连接）/ manual（展开表单）；
-  // pendingVault = 二次验证完成后要续做的动作（保存并连接 / 删除已存）
+  // Vault state: savedCred = the saved credential for the current target (null = never saved);
+  // credMode = saved (one-click connect) / manual (expanded form);
+  // pendingVault = the action to resume after second-factor verification succeeds (save and connect / delete saved)
   const [savedCred, setSavedCred] = useState<VaultCredentialMeta | null>(null)
   const [credMode, setCredMode] = useState<'saved' | 'manual'>('manual')
   const [vaultVerifyVisible, setVaultVerifyVisible] = useState(false)
@@ -61,13 +61,13 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [resolution, setResolution] = useState('1280x800')
   const [error, setError] = useState<string | null>(null)
-  // 静音（M4 D2）：AudioContext 单例 suspend/resume 全局静音音频流
+  // Mute (M4 D2): AudioContext singleton suspend/resume mutes the global audio stream
   const [muted, setMuted] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const displayRef = useRef<HTMLDivElement>(null)
   const clientRef = useRef<InstanceType<typeof Guacamole.Client> | null>(null)
-  // 连接代数：close / unmount / 超时 / 二次连接都会使旧代数失效，
-  // connect 的 await 返回后据此放弃过期连接（防孤儿隧道与关闭后回设状态）
+  // Connection generation: close / unmount / timeout / a second connect all invalidate the old generation,
+  // and after connect's await returns the stale connection is abandoned on that basis (prevents orphan tunnels and state writes after close)
   const connectGenRef = useRef(0)
   const [form] = Form.useForm()
 
@@ -76,7 +76,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
       clientRef.current.disconnect()
       clientRef.current = null
     }
-    // common-js 的 Display 会挂 canvas，安全清空容器
+    // common-js's Display attaches canvas elements; safely empty the container
     if (displayRef.current) {
       while (displayRef.current.firstChild) {
         displayRef.current.removeChild(displayRef.current.firstChild)
@@ -84,8 +84,8 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     }
   }, [])
 
-  // 注意：解构出的 clear 不能叫 clearTimeout——那会遮蔽全局 clearTimeout，
-  // 本组件后面还有真实定时器（SSH 尺寸同步去抖）要用
+  // Note: the destructured clear must not be named clearTimeout — that would shadow the global clearTimeout,
+  // which this component still needs later for a real timer (the SSH size-sync debounce)
   const { start: startTimeout, clear: clearConnTimeout } = useConnectionTimeout({
     timeout: CONNECTION_TIMEOUT,
     onTimeout: () => {
@@ -98,8 +98,8 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     enabled: state === 'connecting',
   })
 
-  // 打开时自动填充上次使用的凭据（不含密码），并探测
-  // 保险箱里有没有这组目标的已存凭据（有 → 默认一键连接态）
+  // On open, auto-fill the last used credentials (excluding the password) and probe
+  // the vault for a saved credential of this target (found → default to one-click connect mode)
   useEffect(() => {
     if (visible) {
       const saved = getRecentDesktopConfig(agentId, host, port)
@@ -121,7 +121,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
             setCredMode('saved')
           }
         })
-        .catch(() => {/* 保险箱不可用不影响手输连接 */})
+        .catch(() => {/* vault being unavailable does not affect manual-entry connect */})
     }
   }, [visible, agentId, host, port, protocol, form])
 
@@ -142,8 +142,8 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
       startTimeout()
       const gen = ++connectGenRef.current
       try {
-        // 凭据只进 ticket（服务端随后放进 guacd 的 connect 指令），不进 URL；
-        // useSaved 时浏览器零凭据——服务端从保险箱注入
+        // Credentials only go into the ticket (the server later puts them into guacd's connect instruction), not into the URL;
+        // with useSaved the browser holds zero credentials — the server injects them from the vault
         const { ticket } = await createRemoteTicket({
           agentId,
           host,
@@ -161,7 +161,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
           clearConnTimeout()
           return
         }
-        // 连接发起成功后按需入保险箱（保存失败不阻断连接，只提示）
+        // After the connection is initiated, save to the vault on demand (a save failure does not block the connection, only notifies)
         if (opts?.saveToVault) {
           try {
             await saveVaultCredential({
@@ -200,8 +200,8 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
         }
 
         const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-        // 票据走 URL query：common-js 的 WebSocketTunnel 硬编码 subprotocol
-        // "guacamole" 且 connect(data) 拼进 query（见 D3「票据双通道」）
+        // The ticket goes in the URL query: common-js's WebSocketTunnel hardcodes the subprotocol
+        // "guacamole" and connect(data) appends to the query (see D3 "dual-channel ticket")
         const tunnel = new Guacamole.WebSocketTunnel(
           `${wsProtocol}//${window.location.host}/api/remote/guacamole`,
         )
@@ -230,7 +230,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
         const display = client.getDisplay()
         displayRef.current?.appendChild(display.getElement())
 
-        // 触控 → 鼠标：Guacamole.Mouse 已处理 touch 事件（iPad Safari 验收项）
+        // Touch → mouse: Guacamole.Mouse already handles touch events (iPad Safari acceptance item)
         const mouse = new Guacamole.Mouse(display.getElement())
         mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = (s) => {
           client.sendMouseState(s)
@@ -239,7 +239,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
         keyboard.onkeydown = (keysym) => client.sendKeyEvent(1, keysym)
         keyboard.onkeyup = (keysym) => client.sendKeyEvent(0, keysym)
 
-        // connect(data) 的 data 落到 WS URL query；网关凭票据换出真凭据
+        // connect(data)'s data lands in the WS URL query; the gateway exchanges the ticket for real credentials
         client.connect(`ticket=${encodeURIComponent(ticket)}`)
         clearConnTimeout()
         setState('connected')
@@ -276,9 +276,9 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     onClose()
   }, [cleanup, onClose])
 
-  // ==== 保险箱动作 ====
+  // ==== Vault actions ====
 
-  // 一键连接：use_saved，浏览器零凭据
+  // One-click connect: use_saved, zero credentials in the browser
   const connectWithSaved = useCallback(() => {
     void connect({ useSaved: true })
   }, [connect])
@@ -295,7 +295,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     }
   }, [savedCred])
 
-  // 表单提交：勾了「保存」但还没过二次验证 → 先弹验证，续做动作暂存
+  // Form submit: "save" checked but second-factor verification not yet passed → pop verification first, stash the follow-up action
   const handleFormFinish = useCallback(
     (values: {
       saveCred?: boolean
@@ -319,7 +319,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     [connect],
   )
 
-  // 二次验证通过后续做暂存动作
+  // After second-factor verification passes, resume the stashed action
   const handleVaultVerified = useCallback(() => {
     setVaultVerifyVisible(false)
     const action = pendingVaultAction.current
@@ -364,26 +364,26 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     setResolution(`${width}x${height}`)
   }, [])
 
-  // 剪贴板反向（浏览器 → 远端）：guacd 的 ssh 插件收 clipboard 流指令，
-  // 浏览器侧对应 common-js 的 createClipboardStream + StringWriter（官方写法；
-  // Go 网关是字节管道，原样透传）。至此 SSH 会话剪贴板双向：
-  //   - 正向：client.onclipboard（远端 → navigator.clipboard），三协议通用
-  //   - 反向：本函数（浏览器 → 远端），仅 SSH 接线（见下方 effect）
-  // 纯文本单层（设计「不做」：剪贴板富格式 RTF/HTML）
+  // Reverse clipboard (browser → remote): guacd's ssh plugin receives the clipboard stream instruction,
+  // matched on the browser side by common-js's createClipboardStream + StringWriter (the official pattern;
+  // the Go gateway is a byte pipe and passes it through verbatim). SSH session clipboard is now bidirectional:
+  //   - forward: client.onclipboard (remote → navigator.clipboard), shared by all three protocols
+  //   - reverse: this function (browser → remote), wired only for SSH (see the effect below)
+  // Plain text, single layer (a design "won't do": rich clipboard formats RTF/HTML)
   const sendClipboardToRemote = useCallback((text: string) => {
     const client = clientRef.current
     if (!client) return
     if (!text) return
     const writer = new Guacamole.StringWriter(client.createClipboardStream('text/plain'))
-    // API 名以库源码为准（dist/esm 14188/14197 行）：sendText + sendEnd，
-    // 没有 send——sendEnd 收流，否则远端流一直挂开着
+    // API names verified against the library source (dist/esm lines 14188/14197): sendText + sendEnd,
+    // there is no send — sendEnd closes the stream, otherwise the remote-side stream stays open forever
     writer.sendText(text)
     writer.sendEnd()
   }, [])
 
-  // 工具栏「粘贴到远程」按钮（仅 SSH 渲染）：读浏览器剪贴板推给远端。
-  // Clipboard API 的 readText 需要用户手势 + 授权，失败时兜底提示走终端内
-  // Ctrl+V（不静默吞掉）
+  // Toolbar "paste to remote" button (rendered for SSH only): reads the browser clipboard and pushes it to the remote.
+  // The Clipboard API's readText needs a user gesture + permission; on failure the fallback hint is to use
+  // Ctrl+V inside the terminal (not silently swallowed)
   const handlePasteToRemote = useCallback(() => {
     navigator.clipboard
       .readText()
@@ -391,9 +391,9 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
       .catch(() => message.warning('读取浏览器剪贴板失败，可在终端内按 Ctrl+V 粘贴'))
   }, [sendClipboardToRemote])
 
-  // 静音：AudioContext 单例 suspend/resume（RawAudioPlayer 内部直连
-  // context.destination，从外部插 GainNode 必须照抄其播放逻辑，属
-  // 「自由发挥」禁区——见 todo.md M4 D2）
+  // Mute: AudioContext singleton suspend/resume (RawAudioPlayer connects directly to
+  // context.destination internally; plugging a GainNode in from outside must replicate its playback logic, which is
+  // off-limits for "free improvisation" — see todo.md M4 D2)
   const toggleMute = useCallback(() => {
     const ctx = Guacamole.AudioContextFactory?.getAudioContext()
     if (!ctx) return
@@ -412,30 +412,30 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     return () => document.removeEventListener('fullscreenchange', handler)
   }, [])
 
-  // SSH 专属的两条通道（docs/remote-access-integration-design.md 真机验收项
-  // 「终端渲染正常（vim/top 全屏程序），窗口 size 变更后列/行随之变化」
-  // 与「剪贴板双向」）。RDP/VNC 一律不走：那里的 size 语义是「切远端分辨率」
-  // （工具栏下拉驱动，跟窗口变会变成「窗口多大桌面就多大」），剪贴板则维持
-  // 既有的仅正向（client.onclipboard）——桌面路径零行为变更。
+  // Two SSH-only channels (docs/remote-access-integration-design.md on-real-machine acceptance items
+  // "terminal renders correctly (vim/top fullscreen programs), and columns/rows change when the window size changes"
+  // and "bidirectional clipboard"). RDP/VNC never take this path: there the size semantics are "switch remote resolution"
+  // (driven by the toolbar dropdown; following the window would become "the desktop is as big as the window"), and the clipboard keeps
+  // the existing forward-only direction (client.onclipboard) — zero behavior change for the desktop path.
   useEffect(() => {
     if (protocol !== 'ssh' || state !== 'connected') return
     const el = displayRef.current
     if (!el) return
 
-    // 尺寸同步：guacd 的 ssh 插件按 `size` 指令给的像素尺寸 + 默认字体度量
-    // 换算终端列/行，不同步的话建连后窗口一变形，vim/top 就停在旧列行数、
-    // 右侧留黑边。拖窗口/切全屏会连着一串 resize，去抖后只发最后一条。
+    // Size sync: guacd's ssh plugin converts terminal columns/rows from the pixel size given by the `size` instruction
+    // plus default font metrics; without sync, once the window resizes after connect, vim/top keeps the old column/row count
+    // and a black band is left on the right. Dragging the window/toggling fullscreen fires a burst of resize events; debounce and send only the last one.
     let timer: ReturnType<typeof setTimeout> | null = null
     const pushSize = (width: number, height: number) => {
-      // 容器未布局（display:none、jsdom 无排版）时尺寸为 0，发出去会把列/行
-      // 算成 0/1 反而弄坏终端——直接跳过
+      // When the container is not laid out (display:none, jsdom without layout) the size is 0; sending it would compute
+      // columns/rows as 0/1 and actually break the terminal — just skip
       if (width <= 0 || height <= 0) return
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => {
         clientRef.current?.sendSize(Math.round(width), Math.round(height))
       }, RESIZE_DEBOUNCE_MS)
     }
-    // 建连后先按当前窗口补一次（ResizeObserver 首次回调同值，去抖后合并成一条）
+    // After connect, push once for the current window (ResizeObserver's first callback carries the same value; debounce merges them into one)
     pushSize(el.clientWidth, el.clientHeight)
     const ro = new ResizeObserver((entries) => {
       const box = entries[0].contentRect
@@ -443,12 +443,12 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     })
     ro.observe(el)
 
-    // 剪贴板反向：终端 Ctrl+V（paste 事件自带数据，不受 Clipboard API
-    // 授权限制）。必须绑 document——paste 落在「当前聚焦元素」上冒泡，
-    // 而桌面分支里没有任何可聚焦元素（canvas 无 tabindex），焦点实际停在
-    // body/Modal 容器，绑 display 容器永远收不到。此 effect 只在
-    // state === 'connected' 时挂载，凭据表单（用户名/私钥 TextArea）此刻
-    // 不在 DOM，不会误粘；输入框守卫是防御未来 UI 在连接态加输入控件。
+    // Reverse clipboard: terminal Ctrl+V (the paste event carries its own data, not subject to Clipboard API
+    // permission restrictions). Must be bound on document — paste bubbles up from "the currently focused element",
+    // and the desktop branch has no focusable element (canvas has no tabindex), so focus actually rests on
+    // the body/Modal container; binding the display container would never receive it. This effect only mounts
+    // when state === 'connected'; the credentials form (username/private key TextArea) is not in the DOM
+    // at that moment, so nothing gets pasted by mistake; the input guard defends against future UI adding inputs in the connected state.
     const onPaste = (ev: ClipboardEvent) => {
       const target = ev.target
       if (
@@ -477,7 +477,7 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
     [cleanup],
   )
 
-  // visible 翻 false 也作废在途连接（父组件可能不经 handleClose 直接置 visible=false）
+  // visible flipping to false also invalidates in-flight connections (the parent may set visible=false without going through handleClose)
   useEffect(() => {
     if (!visible) connectGenRef.current++
   }, [visible])
@@ -618,8 +618,8 @@ const GuacamoleModal: React.FC<GuacamoleModalProps> = ({
           state={state as ConnectionState}
           resolution={resolution}
           isFullscreen={isFullscreen}
-          // SSH 尺寸跟窗口走（见上方 effect），固定分辨率下拉与「粘贴到远程」
-          // 按钮只对桌面协议有意义/可用
+          // SSH size follows the window (see the effect above); the fixed-resolution dropdown and the "paste to remote"
+          // button only make sense/are usable for desktop protocols
           showResolution={protocol !== 'ssh'}
           onToggleFullscreen={handleToggleFullscreen}
           onDisconnect={handleDisconnect}

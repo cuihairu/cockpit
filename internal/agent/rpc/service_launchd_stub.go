@@ -4,9 +4,9 @@ package rpc
 
 import "fmt"
 
-// launchd 服务管理 stub（service-design.md D10.5）：非 darwin 平台编译占位。
-// 正常路径下探测门控（agent.go 仅 GOOS=darwin 上报 launchd capability）
-// 根本不会注册本 provider，Call 是防御层显式报错。
+// launchd service management stub (service-design.md D10.5): compile placeholder on non-darwin platforms.
+// On the normal path the detection gating (agent.go reports the launchd capability only on GOOS=darwin)
+// never registers this provider at all; Call is the defense layer's explicit error.
 type LaunchdServiceProvider struct{}
 
 func NewLaunchdServiceProvider() *LaunchdServiceProvider {

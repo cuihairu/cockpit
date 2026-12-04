@@ -15,7 +15,7 @@ import {
 import VaultVerifyModal from '../VaultVerifyModal';
 import '@xterm/xterm/css/xterm.css';
 
-const CONNECTION_TIMEOUT = 30000; // 30秒超时
+const CONNECTION_TIMEOUT = 30000; // 30s timeout
 
 interface TerminalModalProps {
   visible: boolean;
@@ -25,11 +25,11 @@ interface TerminalModalProps {
   port: number;
   protocol: RemoteProtocol;
   title?: string;
-  /** SSH 登录用户名（调用方已知时传入，跳过凭据表单） */
+  /** SSH login username (pass in when the caller already knows it, to skip the credentials form) */
   username?: string;
-  /** SSH 登录口令（仅经加密 WS 通道转发，不落盘） */
+  /** SSH login password (forwarded only over the encrypted WS channel, never persisted) */
   password?: string;
-  /** SSH 服务器支持的认证方式（如 ["publickey","password"]；缺省视为都支持） */
+  /** Auth methods supported by the SSH server (e.g. ["publickey","password"]; missing means both supported) */
   authMethods?: string[];
 }
 
@@ -50,21 +50,21 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
   const fitAddonRef = useRef<FitAddon | null>(null);
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
-  // 连接代数：每次发起/清理连接流程递增。票据在途返回时若代数已变
-  // （组件卸载、重连、关闭），放弃建 WS——避免向已 dispose 的 xterm 写
-  // 并泄漏 PTY（W1）。
+  // Connection generation: incremented on every connect/cleanup flow. When an in-flight ticket returns and the
+  // generation has changed (component unmounted, reconnected, closed), give up on the WS — avoids writing to
+  // an already-disposed xterm and leaking the PTY (W1).
   const sessionGenRef = useRef(0);
 
-  // SSH 认证方式判断
+  // SSH auth-method determination
   const passwordSupported = !authMethods || authMethods.includes('password');
   const keySupported = !authMethods || authMethods.includes('publickey');
-  // SSH 需要登录凭据：仅当支持密码认证时才弹表单；
-  // 纯密钥认证（publickey only）弹用户名表单，密码留空让 agent 用默认密钥
+  // SSH needs login credentials: pop the form only when password auth is supported;
+  // for key-only auth (publickey only) pop the username form and leave the password empty so the agent uses its default key
   const needsCredentials = protocol === 'ssh' && !username;
   const [authPending, setAuthPending] = useState(needsCredentials);
   const [authError, setAuthError] = useState<string | null>(null);
   const [credentials, setCredentials] = useState({ username: username || '', password: password || '' });
-  // 保险箱：探测当前 SSH 目标的已存凭据（有 → 一键连接）；保存/删除需二次验证
+  // Vault: probe the current SSH target's saved credential (found → one-click connect); save/delete need second-factor verification
   const [savedCred, setSavedCred] = useState<VaultCredentialMeta | null>(null);
   const [credMode, setCredMode] = useState<'saved' | 'manual'>('manual');
   const [saveCredChecked, setSaveCredChecked] = useState(false);
@@ -72,7 +72,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
   const pendingVaultAction = useRef<'save-connect' | 'delete' | null>(null);
   const useSavedRef = useRef(false);
 
-  // 用 ref 保存连接参数，避免 useEffect 依赖变化导致重建
+  // Keep connection params in a ref to avoid rebuilding when useEffect dependencies change
   const paramsRef = useRef({ agentId, host, port, protocol, username, password });
 
   useEffect(() => {
@@ -86,8 +86,8 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
     let ticket: string;
 
     try {
-      // 空凭据不入参：保持无认证协议（telnet 等）的调用形状不变；
-      // useSaved 时零凭据——服务端从保险箱注入
+      // Empty credentials are not passed in: keeps the call shape unchanged for no-auth protocols (telnet etc.);
+      // with useSaved, zero credentials — the server injects them from the vault
       const result = await createRemoteTicket({
         agentId: params.agentId,
         host: params.host,
@@ -107,7 +107,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
       return;
     }
 
-    // 票据在途期间组件可能已卸载/重连：代数失配则放弃，不建孤儿 WS。
+    // The component may have unmounted/reconnected while the ticket was in flight: abandon on generation mismatch, no orphan WS.
     if (gen !== sessionGenRef.current) {
       return;
     }
@@ -115,7 +115,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
     const ws = new WebSocket(wsUrl, [ticket]);
     wsRef.current = ws;
 
-    // 连接超时处理
+    // Connection timeout handling
     const timeoutTimer = setTimeout(() => {
       if (ws.readyState === WebSocket.CONNECTING) {
         ws.close();
@@ -182,7 +182,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
 
   useEffect(() => {
     if (visible && !authPending && terminalRef.current && !terminalInstanceRef.current) {
-      // 创建终端实例
+      // Create the terminal instance
       const terminal = new Terminal({
         cursorBlink: true,
         fontSize: 14,
@@ -222,21 +222,21 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
       terminalInstanceRef.current = terminal;
       fitAddonRef.current = fitAddon;
 
-      // 欢迎消息
+      // Welcome message
       terminal.writeln('\x1b[1;32mCockpit 远程终端\x1b[0m');
       terminal.writeln(`正在连接到 ${paramsRef.current.host}:${paramsRef.current.port}...\r\n`);
 
-      // 连接 WebSocket
+      // Connect the WebSocket
       void connectWebSocket(terminal);
 
-      // 终端输入处理
+      // Terminal input handling
       terminal.onData((data) => {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({ type: 'input', data }));
         }
       });
 
-      // 窗口大小变化时适配本地渲染，并同步 PTY 尺寸到远端（agent 调 WindowChange）
+      // Fit local rendering on window size changes and sync PTY size to the remote (the agent calls WindowChange)
       const resizeObserver = new ResizeObserver(() => {
         fitAddon.fit();
         const ws = wsRef.current;
@@ -247,7 +247,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
       resizeObserver.observe(terminalRef.current);
 
       return () => {
-        // 使在途票据/旧连接回调失效，防止向已 dispose 终端写。
+        // Invalidate in-flight tickets/old connection callbacks to prevent writing to a disposed terminal.
         sessionGenRef.current++;
         resizeObserver.disconnect();
         if (wsRef.current) {
@@ -261,7 +261,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
 
   useEffect(() => {
     if (!visible && terminalInstanceRef.current) {
-      // 关闭时清理
+      // Cleanup on close
       sessionGenRef.current++;
       if (wsRef.current) {
         wsRef.current.close();
@@ -270,7 +270,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
       terminalInstanceRef.current.reset();
       setConnected(false);
     }
-    // 重新打开时重置认证状态（SSH 每次都需输入凭据），并探测保险箱
+    // On reopen, reset auth state (SSH requires credentials every time) and probe the vault
     if (visible && protocol === 'ssh' && !username) {
       setAuthPending(true);
       setSaveCredChecked(false);
@@ -287,7 +287,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
             setCredMode('saved');
           }
         })
-        .catch(() => {/* 保险箱不可用不影响手输连接 */});
+        .catch(() => {/* vault being unavailable does not affect manual-entry connect */});
     }
   }, [visible, protocol, username, agentId, host, port]);
 
@@ -299,13 +299,13 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
     }
   };
 
-  // ==== 保险箱动作 ====
+  // ==== Vault actions ====
 
   const proceedWithAuth = () => {
     setAuthPending(false);
   };
 
-  // 手动表单提交且勾了保存：先落保险箱（需二次验证），失败不阻断连接
+  // Manual form submit with save checked: write to the vault first (needs second-factor verification); failure does not block the connection
   const saveAndConnect = async () => {
     try {
       await saveVaultCredential({
@@ -411,7 +411,7 @@ const TerminalModal: React.FC<TerminalModalProps> = ({
           <Form
             layout="vertical"
             onFinish={() => {
-              // 用户名并入 credentials（paramsRef 随之同步），空缺省 root
+              // Merge the username into credentials (paramsRef syncs accordingly); empty defaults to root
               setCredentials((c) => ({ ...c, username: c.username || 'root' }));
               setAuthPending(false);
             }}

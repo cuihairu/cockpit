@@ -9,38 +9,38 @@ import (
 	"strings"
 )
 
-// ============ macOS launchd 服务模型（无 build tag，跨平台可测）============
+// ============ macOS launchd service model (no build tag, testable cross-platform) ============
 //
-// service-design.md D10：LaunchDaemons 与 systemd/Windows SCM 共用
-// ServiceUnit 观测模型。本文件放 plist 轻量解析、launchctl list 输出解析
-// 与映射/校验纯函数（Linux CI 可测）；真执行在 service_launchd_darwin.go，
-// 非 darwin 编译为 stub。
+// service-design.md D10: LaunchDaemons share the ServiceUnit observation model with
+// systemd/Windows SCM. This file holds plist lightweight parsing, launchctl list output parsing,
+// and mapping/validation pure functions (testable on Linux CI); real execution lives in service_launchd_darwin.go,
+// compiled as stub on non-darwin.
 
-// LaunchdService plist 采集条目（一个 LaunchDaemon 的安装项）
+// LaunchdService is a plist collection entry (the installed item of one LaunchDaemon)
 type LaunchdService struct {
-	Label     string // plist Label 键（操作目标，≠文件名）
-	Path      string // plist 路径（→ ServiceUnit.Description）
-	RunAtLoad bool   // 开机/加载时自启（launchd 的「enabled」语义）
-	Disabled  bool   // disabled DB 之外的 plist 级禁用
+	Label     string // plist Label key (operation target, ≠ filename)
+	Path      string // plist path (→ ServiceUnit.Description)
+	RunAtLoad bool   // autostart on boot/load (launchd's "enabled" semantics)
+	Disabled  bool   // plist-level disable beyond the disabled DB
 }
 
-// LaunchdRuntime launchctl list 的一行（运行态）
+// LaunchdRuntime is one row of launchctl list (runtime state)
 type LaunchdRuntime struct {
-	PID    string // "-" 表示从未运行
-	Status string // 上次退出码，"-" 或数字
+	PID    string // "-" means never ran
+	Status string // last exit code, "-" or a number
 }
 
 var (
-	// launchdLabelRe label 反向域名惯例字符集（不含 / 与空格，D10.4）
+	// launchdLabelRe reverse-domain label convention character set (no / or space, D10.4)
 	launchdLabelRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,254}$`)
-	// launchdActions launchd 后端动词白名单（无 reload，D10.3）
+	// launchdActions launchd backend verb whitelist (no reload, D10.3)
 	launchdActions = map[string]bool{
 		"start": true, "stop": true, "restart": true,
 		"enable": true, "disable": true,
 	}
 )
 
-// validateLaunchdUnit label 与动作白名单校验（与 systemd/Windows 校验三足鼎立）
+// validateLaunchdUnit validates label and the action whitelist (the third pillar alongside systemd/Windows validation)
 func validateLaunchdUnit(label, action string) error {
 	if !launchdLabelRe.MatchString(label) {
 		return fmt.Errorf("invalid launchd label %q", label)
@@ -51,8 +51,8 @@ func validateLaunchdUnit(label, action string) error {
 	return nil
 }
 
-// launchdActiveState launchctl list 的 PID/Status → 运行态映射（D10.2）：
-// PID 在即 active；上次退出码非 0 → failed；从未运行/正常退出 → inactive
+// launchdActiveState maps launchctl list's PID/Status → run state (D10.2):
+// PID present = active; last exit code non-zero → failed; never ran / clean exit → inactive
 func launchdActiveState(pid, status string) string {
 	if pid != "" && pid != "-" {
 		return "active"
@@ -63,8 +63,8 @@ func launchdActiveState(pid, status string) string {
 	return "inactive"
 }
 
-// launchdToUnit DTO → 统一 ServiceUnit（D10.2 映射表）：launchd 无描述与
-// 细分态概念，Description 用 plist 路径、Preset 空
+// launchdToUnit maps DTO → unified ServiceUnit (D10.2 mapping table): launchd has no description or
+// fine-grained state concepts, so Description uses the plist path and Preset stays empty
 func launchdToUnit(svc LaunchdService, rt *LaunchdRuntime) ServiceUnit {
 	active := "inactive"
 	if rt != nil {
@@ -83,8 +83,8 @@ func launchdToUnit(svc LaunchdService, rt *LaunchdRuntime) ServiceUnit {
 	}
 }
 
-// parseLaunchctlList 解析 launchctl list 输出（三列 PID/Status/Label，
-// 无表头；Label 可能含点，列间空白切分）
+// parseLaunchctlList parses launchctl list output (three columns PID/Status/Label,
+// no header; Label may contain dots, columns split on whitespace)
 func parseLaunchctlList(out string) map[string]LaunchdRuntime {
 	m := map[string]LaunchdRuntime{}
 	for _, line := range strings.Split(out, "\n") {
@@ -97,13 +97,13 @@ func parseLaunchctlList(out string) map[string]LaunchdRuntime {
 	return m
 }
 
-// parsePlistDaemon 轻量解析 plist 顶层 dict 的 Label/RunAtLoad/Disabled
-// 三键（launchd 观测的全部所需），不引入第三方 plist 库（D10.2）：
-// plist 是 key/值交替的 XML，复杂值（array/dict）整树跳过
+// parsePlistDaemon lightly parses the plist top-level dict's Label/RunAtLoad/Disabled
+// three keys (all launchd observation needs), introducing no third-party plist library (D10.2):
+// plist is XML alternating keys/values; complex values (array/dict) skip the whole subtree
 func parsePlistDaemon(data []byte) (LaunchdService, error) {
 	var svc LaunchdService
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	state := 0 // 0 idle / 1 收 key 名 / 2 收标量值
+	state := 0 // 0 idle / 1 collecting key name / 2 collecting scalar value
 	key := ""
 	for {
 		tok, err := dec.Token()
@@ -132,7 +132,7 @@ func parsePlistDaemon(data []byte) (LaunchdService, error) {
 					}
 					state = 0
 				}
-				// string/integer/real/date/data：保持 state=2 等 CharData
+				// string/integer/real/date/data: stay in state=2 waiting for CharData
 			case t.Name.Local == "key":
 				state = 1
 			}
@@ -152,8 +152,8 @@ func parsePlistDaemon(data []byte) (LaunchdService, error) {
 				state = 0
 			}
 		case xml.EndElement:
-			// 标量值元素结束（如空 <string></string>）；key 元素的结束
-			// 在 state=1→2 转换后到达，不在此复位
+			// End of a scalar-value element (e.g. empty <string></string>); a key element's end
+			// arrives after the state=1→2 transition and does not reset here
 			if state == 2 && t.Name.Local != "key" {
 				state = 0
 			}

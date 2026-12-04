@@ -1,44 +1,44 @@
-// 主题皮肤：整屏中性色板（底/面/边框/文字）预设，与 themePresets 的强调色正交。
+// Theme skins: whole-screen neutral palette (background/surface/border/text) presets, orthogonal to the themePresets accent colors.
 //
-// 定位差异：
-// - 主题色（themePresets）决定按钮、标签、选中态等**强调元素**的色相
-// - 皮肤（本文件）决定背景、面板、边框、文字的**中性色板**与整体冷暖调
+// Positioning difference:
+// - Theme color (themePresets) decides the hue of **accent elements** such as buttons, tags, and selected states
+// - Skin (this file) decides the **neutral palette** and the overall warm/cool tone of backgrounds, panels, borders, and text
 //
-// 两者正交组合：任意主题色 × 任意皮肤 × light/dark/auto 档位都成立。
-// 皮肤值以 CSS 变量落到 <html>（SettingsContext 调 applySkinVars 写入），
-// App.less 的 @bg-color/@surface-color/... 即这些变量的引用，因此换皮肤
-// 只改一组变量，不重编样式表；App.tsx 的 antd token 取同一份 resolveSkinTokens，
-// 保证组件库颜色与手绘 CSS 同步。
+// The two combine orthogonally: any theme color × any skin × light/dark/auto mode all hold.
+// Skin values land on <html> as CSS variables (SettingsContext calls applySkinVars to write them),
+// and App.less's @bg-color/@surface-color/... reference these variables, so switching skins
+// only changes one set of variables without recompiling the stylesheet; App.tsx's antd tokens use the same resolveSkinTokens,
+// keeping component-library colors in sync with hand-written CSS.
 //
-// 移动端同名同值（mobile/lib/theme/app_theme.dart），两端皮肤口径一致。
+// Mobile uses the same names and values (mobile/lib/theme/app_theme.dart); both ends share the same skin contract.
 
 export type SkinMode = 'light' | 'dark'
 
 export interface SkinPalette {
-  /** 页面底色 */
+  /** Page background color */
   bg: string
-  /** 卡片/面板面（浅色下兼作顶栏与侧栏底） */
+  /** Card/panel surface (in light mode also serves as the top bar and sidebar background) */
   surface: string
-  /** 次级面（表头、条纹行） */
+  /** Secondary surface (table headers, striped rows) */
   surfaceAlt: string
-  /** 主边框 */
+  /** Primary border */
   border: string
-  /** 更弱的分割线（表格行分隔） */
+  /** Even weaker divider (table row separation) */
   borderSoft: string
-  /** 主文字 */
+  /** Primary text */
   text: string
-  /** 次级文字（列头、辅助说明） */
+  /** Secondary text (column headers, helper text) */
   textMuted: string
-  /** 输入框底色 */
+  /** Input background color */
   inputBg: string
-  /** 行/菜单 hover 态的强调色透明度（随主题色走，皮肤只定浓淡） */
+  /** Accent color opacity for row/menu hover states (follows the theme color; the skin only sets the intensity) */
   hoverAlpha: number
 }
 
 export interface ThemeSkin {
   key: string
   name: string
-  /** 一句话说明，设置页卡片副标题用 */
+  /** One-line description, used as the settings page card subtitle */
   description: string
   light: SkinPalette
   dark: SkinPalette
@@ -157,13 +157,13 @@ export const THEME_SKINS: ThemeSkin[] = [
 
 export const DEFAULT_THEME_SKIN = THEME_SKINS[0].key
 
-// 非法 key 回退默认（雾白，即历史观感）
+// Invalid keys fall back to the default (Mist White, the historical look)
 export const resolveThemeSkin = (key?: string | null): ThemeSkin =>
   THEME_SKINS.find((s) => s.key === key) ?? THEME_SKINS[0]
 
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
 
-/** #rgb / #rrggbb → [r,g,b]；非法格式返回 null（调用方按原样透传） */
+/** #rgb / #rrggbb → [r,g,b]; returns null on invalid format (the caller passes it through as-is) */
 export const parseHexColor = (color: string): [number, number, number] | null => {
   const matched = HEX_COLOR.exec(color.trim())
   if (!matched) return null
@@ -184,37 +184,37 @@ export const parseHexColor = (color: string): [number, number, number] | null =>
 const clampByte = (n: number): string =>
   Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')
 
-/** 加透明度 → rgba()。已是 rgba()/色值函数时原样返回 */
+/** Add alpha → rgba(). Returned as-is when already rgba()/a color function */
 export const withAlpha = (color: string, alpha: number): string => {
   const rgb = parseHexColor(color)
   return rgb ? `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})` : color
 }
 
-/** 向黑压暗（0~1），用于浅色下的主色 hover/文字强调 */
+/** Darken toward black (0~1), for primary hover/text emphasis in light mode */
 export const darkenColor = (color: string, amount: number): string => {
   const rgb = parseHexColor(color)
   if (!rgb) return color
   return `#${rgb.map((c) => clampByte(c * (1 - amount))).join('')}`
 }
 
-/** 向白提亮（0~1），用于深色下的主色 hover/文字强调 */
+/** Lighten toward white (0~1), for primary hover/text emphasis in dark mode */
 export const lightenColor = (color: string, amount: number): string => {
   const rgb = parseHexColor(color)
   if (!rgb) return color
   return `#${rgb.map((c) => clampByte(c + (255 - c) * amount)).join('')}`
 }
 
-/** 当前档位下的中性色板（含顶栏/侧栏底色） */
+/** Neutral palette for the current mode (incl. top bar/sidebar background) */
 export const resolveSkinPalette = (skin: ThemeSkin, mode: SkinMode): SkinPalette =>
   mode === 'dark' ? skin.dark : skin.light
 
-/** 顶栏/侧栏底色：浅色下与面板同色（白底立体），深色下与页面底同色（整屏一色） */
+/** Top bar/sidebar background: same as the panel in light mode (layered on white), same as the page background in dark mode (one color across the whole screen) */
 export const chromeColor = (palette: SkinPalette, mode: SkinMode): string =>
   mode === 'dark' ? palette.bg : palette.surface
 
 /**
- * 皮肤 + 档位 + 强调色 → 写入 <html> 的 CSS 变量全集。
- * App.less 通过 var(--cockpit-*, 兜底色) 引用，变量未就绪时回落历史硬编码值。
+ * Skin + mode + accent color → the full set of CSS variables written to <html>.
+ * App.less references them via var(--cockpit-*, fallback); before the variables are ready it falls back to the historical hard-coded values.
  */
 export const buildSkinVars = (
   skin: ThemeSkin,
@@ -234,7 +234,7 @@ export const buildSkinVars = (
     '--cockpit-input-bg': palette.inputBg,
     '--cockpit-chrome': chromeColor(palette, mode),
     '--cockpit-hover': withAlpha(primary, palette.hoverAlpha),
-    // 强调色派生量：色相来自主题色预设，浓淡来自档位（深色下改提亮保可读）
+    // Accent-derived values: hue comes from the theme color preset, intensity comes from the mode (dark mode switches to lightening to keep readability)
     '--cockpit-primary': primary,
     '--cockpit-primary-hover': onDark ? lightenColor(primary, 0.18) : darkenColor(primary, 0.18),
     '--cockpit-primary-strong': onDark ? lightenColor(primary, 0.42) : darkenColor(primary, 0.24),
@@ -245,7 +245,7 @@ export const buildSkinVars = (
 }
 
 export interface SkinTokens {
-  /** 顶栏/侧栏底色 */
+  /** Top bar/sidebar background color */
   chrome: string
   bg: string
   surface: string
@@ -258,7 +258,7 @@ export interface SkinTokens {
   hover: string
 }
 
-/** antd ConfigProvider token：与 CSS 变量同源，避免组件库颜色与手绘样式脱节 */
+/** antd ConfigProvider tokens: same source as the CSS variables, so component-library colors never drift from hand-written styles */
 export const resolveSkinTokens = (
   skinKey: string | undefined,
   mode: SkinMode,

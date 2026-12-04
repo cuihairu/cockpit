@@ -3,21 +3,21 @@ import { Button, Space, Slider, message } from 'antd'
 import { PlayCircleOutlined, PauseCircleOutlined } from '@ant-design/icons'
 import Guacamole from 'guacamole-common-js'
 
-// GuacPlayer：.guac 会话录制回放（todo.md M3 D5）。
-// Guacamole.SessionRecording 承担解析与回放（内部建 PlaybackTunnel + Client、
-// 自动 keyframe 帧索引、play/pause/seek/getDisplay 全备），本组件只管
-// 「挂载 Display + 播放控制 + 生命周期」。与 .cast 的 xterm 回放器互补：
-// 终端用开放格式（脱离 Guacamole 可回放），桌面用 Guacamole 格式。
+// GuacPlayer: .guac session recording playback (todo.md M3 D5).
+// Guacamole.SessionRecording handles parsing and playback (internally builds
+// PlaybackTunnel + Client, auto keyframe frame indexing, full play/pause/seek/getDisplay);
+// this component only handles "mount Display + playback controls + lifecycle". Complementary
+// to the .cast xterm player: terminal uses the open format (replayable without Guacamole), desktop the Guacamole format.
 
 interface GuacPlayerProps {
-  /** 录制内容（.guac 二进制流） */
+  /** Recording content (.guac binary stream) */
   blob: Blob
   onError?: (message: string) => void
 }
 
-// parseGuacInstructions 解析 .guac 指令流（长度前缀 `len.val,...;` 序列，
-// Guacamole 协议标准格式）。按 JS 字符口径切片——与官方 parser
-// （instruction 解析）一致；畸形流抛错（构造 try/catch 收口）。
+// parseGuacInstructions parses the .guac instruction stream (length-prefixed `len.val,...;`
+// sequence, the standard Guacamole protocol format). Slices by JS character
+// semantics — consistent with the official parser (instruction parsing); malformed streams throw (caught by the constructor try/catch).
 function parseGuacInstructions(text: string): Array<{ opcode: string; args: string[] }> {
   const out: Array<{ opcode: string; args: string[] }> = []
   let i = 0
@@ -33,22 +33,22 @@ function parseGuacInstructions(text: string): Array<{ opcode: string; args: stri
       const len = parseInt(text.slice(i, dot), 10)
       if (Number.isNaN(len) || dot + 1 + len > text.length) throw new Error('malformed guac stream')
       elements.push(text.slice(dot + 1, dot + 1 + len))
-      i = dot + 1 + len + 1 // 值尾 + 分隔符（',' 或 ';'）
+      i = dot + 1 + len + 1 // value end + separator (',' or ';')
     }
-    i++ // 指令结尾 ';'
+    i++ // instruction-ending ';'
     if (elements.length > 0) out.push({ opcode: elements[0], args: elements.slice(1) })
   }
   return out
 }
 
-// makeBlobTunnel 用 Blob 驱动 SessionRecording 的 tunnel 分支。
-// 为什么不直接 SessionRecording(blob)：guacamole-common-js 1.5.0 dist
-// （cjs/esm 双构建同缺）的 Blob 入参分支缺 `recordingBlob = source` 赋值，
-// parseBlob(undefined) 恒 0 帧（getDuration()=0、play() 立即暂停）——真机
-// 验收 2026-09-30 发现。duck tunnel 把 blob 解析成指令序列经基类
-// receiveInstruction 注入（SessionRecording 构造时已挂 oninstruction 收帧，
-// 帧索引/keyframe/seek/Display 全由官方实现承担），CLOSED 收尾对齐官方
-// notifyLoaded 语义。
+// makeBlobTunnel drives SessionRecording's tunnel branch with a Blob.
+// Why not SessionRecording(blob) directly: in the guacamole-common-js 1.5.0 dist
+// (both cjs/esm builds lack it) the Blob-argument branch misses the `recordingBlob = source` assignment,
+// so parseBlob(undefined) always yields 0 frames (getDuration()=0, play() pauses immediately) — found in
+// real-machine acceptance on 2026-09-30. The duck tunnel parses the blob into an instruction sequence
+// injected via the base class receiveInstruction (SessionRecording hooks oninstruction at construction to
+// receive frames; frame indexing/keyframe/seek/Display are all handled by the official implementation),
+// and the CLOSED closing aligns with the official notifyLoaded semantics.
 function makeBlobTunnel(blob: Blob): InstanceType<typeof Guacamole.Tunnel> {
   const tunnel = new Guacamole.Tunnel()
   tunnel.connect = () => {
@@ -78,7 +78,7 @@ const GuacPlayer: React.FC<GuacPlayerProps> = ({ blob, onError }) => {
     let rec: InstanceType<typeof Guacamole.SessionRecording>
     try {
       rec = new Guacamole.SessionRecording(makeBlobTunnel(blob))
-      rec.connect() // 触发 duck tunnel 注入指令流（Blob 分支官方即坏，见上）
+      rec.connect() // triggers the duck tunnel to inject the instruction stream (the Blob branch is broken upstream, see above)
     } catch (err) {
       const msg = err instanceof Error ? err.message : '录制解析失败'
       onError?.(msg)
@@ -99,9 +99,9 @@ const GuacPlayer: React.FC<GuacPlayerProps> = ({ blob, onError }) => {
 
     const displayElement = rec.getDisplay().getElement()
     displayRef.current.appendChild(displayElement)
-    // duration 不在 effect 里同步 setState（set-state-in-effect）：
-    // SessionRecording 的 getDuration 依赖异步解析的 frames，首次播放时
-    // 才可靠；在 toggle 事件处理器里读，顺带更新 Slider 上限
+    // duration is not set via setState inside the effect (set-state-in-effect):
+    // SessionRecording's getDuration depends on asynchronously parsed frames and is
+    // only reliable on first play; read it in the toggle handler, which also updates the Slider max
     return () => {
       rec.pause()
       rec.disconnect()

@@ -12,15 +12,15 @@ import (
 	"github.com/cuihairu/cockpit/core/platform/darwin"
 )
 
-// ============ macOS launchd 服务管理 Provider（service-design.md D10）============
+// ============ macOS launchd service management Provider (service-design.md D10) ============
 //
-// launchctl argv 直调与 LaunchDaemons 目录读取在 core/platform/darwin，本
-// 文件只做动作分发、plist/launchctl list 输出解析与 ServiceUnit 观测映射
-// （纯函数见 service_launchd_model.go，无 build tag Linux CI 可测）。只管
-// system 域 LaunchDaemons；launchctl 现代动词执行动作（bootout 即 stop、
-// kickstart -k 即 restart、enable/disable 写 disabled DB）。
+// launchctl argv direct invocation and LaunchDaemons directory reading live in core/platform/darwin; this
+// file only does action dispatch, plist / launchctl list output parsing, and ServiceUnit observation mapping
+// (pure functions in service_launchd_model.go, no build tag, testable on Linux CI). Only
+// system-domain LaunchDaemons are managed; launchctl modern verbs perform actions (bootout = stop,
+// kickstart -k = restart, enable/disable write the disabled DB).
 
-// LaunchdServiceProvider launchd 服务管理 Provider
+// LaunchdServiceProvider is the launchd service management Provider
 type LaunchdServiceProvider struct{}
 
 func NewLaunchdServiceProvider() *LaunchdServiceProvider {
@@ -42,8 +42,8 @@ func (p *LaunchdServiceProvider) Call(action string, params map[string]interface
 	}
 }
 
-// scanPlistDaemons 平台层枚举读取 + plist 轻量解析：单文件解析失败跳过
-// （log），无 Label 的 plist 无法操作跳过
+// scanPlistDaemons reads the platform-layer enumeration + lightweight plist parsing: a per-file parse
+// failure is skipped (log); plists with no Label cannot be operated and are skipped
 func (p *LaunchdServiceProvider) scanPlistDaemons() []LaunchdService {
 	var out []LaunchdService
 	for _, pl := range darwin.DaemonPlists() {
@@ -53,7 +53,7 @@ func (p *LaunchdServiceProvider) scanPlistDaemons() []LaunchdService {
 			continue
 		}
 		if svc.Label == "" {
-			continue // 无 Label 的 plist 无法操作，跳过
+			continue // plist without a Label cannot be operated; skip
 		}
 		svc.Path = pl.Path
 		out = append(out, svc)
@@ -61,9 +61,9 @@ func (p *LaunchdServiceProvider) scanPlistDaemons() []LaunchdService {
 	return out
 }
 
-// List 观测：launchctl list（运行态）+ LaunchDaemons 目录扫描（安装项 +
-// RunAtLoad/Disabled）按 Label 合并；仅出现在 launchctl list 的为 launchd
-// 内置服务（无 plist），Path 留空照常保留
+// List observation: launchctl list (runtime state) + LaunchDaemons directory scan (installed items +
+// RunAtLoad/Disabled) merged by Label; entries appearing only in launchctl list are launchd
+// built-in services (no plist), kept as-is with Path left empty
 func (p *LaunchdServiceProvider) List() (interface{}, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), serviceActionTimeout)
 	defer cancel()
@@ -91,8 +91,8 @@ func (p *LaunchdServiceProvider) List() (interface{}, error) {
 	return map[string]interface{}{"services": units}, nil
 }
 
-// Status 概览：launchd 无全局状态概念（PID 1 恒在），systemState 恒 unknown
-// （D10.5，前端按 backend 隐藏该项），只提供计数
+// Status overview: launchd has no global state concept (PID 1 is always present), systemState is always unknown
+// (D10.5, the frontend hides this item by backend); only counts are provided
 func (p *LaunchdServiceProvider) Status() (interface{}, error) {
 	listRaw, err := p.List()
 	if err != nil {
@@ -120,7 +120,7 @@ func (p *LaunchdServiceProvider) Status() (interface{}, error) {
 	}, nil
 }
 
-// DoAction 执行 launchctl 动词（白名单校验后 argv 直调，system 域服务目标）
+// DoAction runs a launchctl verb (argv direct call after whitelist validation, system-domain service target)
 func (p *LaunchdServiceProvider) DoAction(name, action string) (interface{}, error) {
 	if err := validateLaunchdUnit(name, action); err != nil {
 		return nil, err
@@ -142,11 +142,11 @@ func (p *LaunchdServiceProvider) DoAction(name, action string) (interface{}, err
 
 	switch action {
 	case "start":
-		// kickstart 仅对已加载服务有效；bootout 过的回退 bootstrap plist（D10.3）
+		// kickstart only works on loaded services; a bootout-ed service falls back to bootstrap via plist (D10.3)
 		if err := runLaunch("kickstart", target); err != nil {
 			plist, findErr := p.findLaunchdPlist(name)
 			if findErr != nil {
-				return nil, err // 保留 kickstart 原错误
+				return nil, err // keep the original kickstart error
 			}
 			if err := runLaunch("bootstrap", "system", plist); err != nil {
 				return nil, err
@@ -172,7 +172,7 @@ func (p *LaunchdServiceProvider) DoAction(name, action string) (interface{}, err
 	return map[string]interface{}{"name": name, "action": action}, nil
 }
 
-// findLaunchdPlist 按 Label 反查 plist 路径（start 的 bootstrap 回退用）
+// findLaunchdPlist reverse-looks-up the plist path by Label (used by start's bootstrap fallback)
 func (p *LaunchdServiceProvider) findLaunchdPlist(label string) (string, error) {
 	for _, svc := range p.scanPlistDaemons() {
 		if svc.Label == label && svc.Path != "" {

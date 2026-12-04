@@ -6,18 +6,18 @@ import (
 	"strings"
 )
 
-// SMART 磁盘健康解析（纯函数，见 docs/guide/disk-health-design.md D3/D4）。
-// 只取白名单字段（D4），smartctl 的完整 JSON 绝不透传；
-// 取不到的数值字段保持 nil（json omitempty），前端展示 "—"。
+// SMART disk health parsing (pure functions, see docs/guide/disk-health-design.md D3/D4).
+// Only whitelist fields are taken (D4); smartctl's full JSON is never passed through;
+// unavailable numeric fields stay nil (json omitempty), the frontend displays "—".
 
-// smartHealth 健康三态（D5）
+// smartHealth has three health states (D5)
 const (
 	smartHealthPassed  = "passed"
 	smartHealthFailed  = "failed"
 	smartHealthUnknown = "unknown"
 )
 
-// smartDevice smart.status devices[] 元素
+// smartDevice is a smart.status devices[] element
 type smartDevice struct {
 	Name               string  `json:"name"`
 	Model              string  `json:"model,omitempty"`
@@ -33,7 +33,7 @@ type smartDevice struct {
 	Error              string  `json:"error,omitempty"`
 }
 
-// lsblkDisk lsblk 发现的一块物理盘
+// lsblkDisk is a physical disk discovered by lsblk
 type lsblkDisk struct {
 	Name      string
 	Model     string
@@ -41,7 +41,7 @@ type lsblkDisk struct {
 	SizeBytes uint64
 }
 
-// parseLsblkDisks 解析 lsblk --json 输出，过滤 TYPE=="disk"（排除 loop/ram/分区）
+// parseLsblkDisks parses lsblk --json output, filtering TYPE=="disk" (excluding loop/ram/partitions)
 func parseLsblkDisks(out []byte) []lsblkDisk {
 	var parsed struct {
 		BlockDevices []struct {
@@ -69,7 +69,7 @@ func parseLsblkDisks(out []byte) []lsblkDisk {
 	return disks
 }
 
-// smartRawNumber smartctl raw.value 兼容解析：不同版本可能是数字或字符串
+// smartRawNumber parses smartctl raw.value compatibly: different versions may use a number or a string
 func smartRawNumber(v interface{}) *uint64 {
 	switch n := v.(type) {
 	case float64:
@@ -87,7 +87,7 @@ func smartRawNumber(v interface{}) *uint64 {
 	return nil
 }
 
-// ataAttrByID 从 ata_smart_attributes.table 里按 id 找 raw.value
+// ataAttrByID finds raw.value by id from ata_smart_attributes.table
 func ataAttrByID(table []interface{}, id float64) *uint64 {
 	for _, item := range table {
 		attr, ok := item.(map[string]interface{})
@@ -106,7 +106,7 @@ func ataAttrByID(table []interface{}, id float64) *uint64 {
 	return nil
 }
 
-// smartErrSummary 错误摘要：stderr 去 blank 后截断（前端提示用，不告警）
+// smartErrSummary error summary: truncates stderr after trimming blanks (frontend hint only, no alerting)
 func smartErrSummary(stderr []byte, err error) string {
 	s := strings.TrimSpace(string(stderr))
 	if s == "" && err != nil {
@@ -118,8 +118,8 @@ func smartErrSummary(stderr []byte, err error) string {
 	return s
 }
 
-// parseSmartctlDevice 解析单盘 smartctl --json -H -A 输出，填白名单字段（D4）。
-// base 携带 lsblk 侧已知的名称/型号/容量；无 smart_status 时 health=unknown。
+// parseSmartctlDevice parses one disk's smartctl --json -H -A output, filling whitelist fields (D4).
+// base carries the name/model/size known on the lsblk side; health=unknown when no smart_status.
 func parseSmartctlDevice(base lsblkDisk, out []byte) smartDevice {
 	dev := smartDevice{
 		Name:      base.Name,
@@ -160,21 +160,21 @@ func parseSmartctlDevice(base lsblkDisk, out []byte) smartDevice {
 			dev.Health = smartHealthFailed
 		}
 	} else if dev.Error == "" {
-		// 无健康结论（盘不支持 SMART / 权限受限等），给前端一句说明（D5）
+		// No health conclusion (disk lacks SMART support / restricted permissions etc.), give the frontend a hint (D5)
 		dev.Error = "SMART 状态不可用"
 	}
 	if parsed.Temperature.Current != 0 {
 		dev.TemperatureC = parsed.Temperature.Current
 	}
 
-	// ATA 关键属性：5=Reallocated_Sector_Ct 197=Current_Pending_Sector 9=Power_On_Hours
+	// ATA key attributes: 5=Reallocated_Sector_Ct 197=Current_Pending_Sector 9=Power_On_Hours
 	if len(parsed.AtaAttrs.Table) > 0 {
 		dev.ReallocatedSectors = ataAttrByID(parsed.AtaAttrs.Table, 5)
 		dev.PendingSectors = ataAttrByID(parsed.AtaAttrs.Table, 197)
 		dev.PowerOnHours = ataAttrByID(parsed.AtaAttrs.Table, 9)
 	}
 
-	// NVMe：smart_health_information_log（critical_warning 非 0 记入 error 提示）
+	// NVMe: smart_health_information_log (a non-zero critical_warning is recorded as an error hint)
 	if parsed.Device.Type == "nvme" {
 		if dev.PowerOnHours == nil {
 			dev.PowerOnHours = smartRawNumber(parsed.NVMeHealth.PowerOnHours)

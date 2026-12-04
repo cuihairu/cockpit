@@ -34,11 +34,11 @@ import type {
   OverlayTool,
 } from '@/types'
 
-// Overlay 组网：M1 运行态只读观测 + M2 云端管理面（见 docs/guide/overlay-design.md）。
-// 观测：server 纯转发不落库，「全网总览」由前端逐 agent 拉取后聚合——同节点
-// 多路径可见时按延迟最低合并并保留来源徽标。
-// 云端管理：server 直连 ZeroTier Central / Tailscale 控制面，managed 徽标由
-// server 依 agent 上报身份对照（D17），前端只做展示与变更操作。
+// Overlay networking: M1 read-only runtime observation + M2 cloud management plane (see docs/guide/overlay-design.md).
+// Observation: the server is a pure passthrough and stores nothing; the "mesh overview" is fetched per agent by the frontend and aggregated —
+// when the same node is visible via multiple paths, merge by lowest latency and keep the source badge.
+// Cloud management: the server connects directly to the ZeroTier Central / Tailscale control planes; the managed badge is
+// cross-checked by the server against agent-reported identities (D17); the frontend only does display and change operations.
 
 const TOOL_LABELS: Record<string, string> = {
   zerotier: 'ZeroTier',
@@ -68,7 +68,7 @@ const formatTime = (iso?: string) => {
   return d.toLocaleString()
 }
 
-// toolPeers 展平工具的 peers（含 wg 接口内 peers，来源标注接口名）
+// toolPeers flattens a tool's peers (including peers inside wg interfaces, with the interface name as the source label)
 const toolPeers = (tool: OverlayTool): { peer: OverlayPeer; from?: string }[] => {
   const out: { peer: OverlayPeer; from?: string }[] = [...(tool.peers ?? []).map((p) => ({ peer: p }))]
   for (const iface of tool.interfaces ?? []) {
@@ -79,7 +79,7 @@ const toolPeers = (tool: OverlayTool): { peer: OverlayPeer; from?: string }[] =>
   return out
 }
 
-// 全网总览行：同一对端（tool+id）跨 agent 合并，保留最低延迟
+// Mesh overview row: the same peer (tool+id) seen across agents is merged, keeping the lowest latency
 interface MeshRow {
   key: string
   tool: string
@@ -191,14 +191,14 @@ const meshColumns: ColumnsType<MeshRow> = [
   },
 ]
 
-// agent 上报的虚拟网身份（D15/D16：注册时快照，重连刷新）
+// Virtual-network identity reported by the agent (D15/D16: snapshot at registration, refreshed on reconnect)
 const agentIdentity = (a: Agent): OverlayAgentIdentity | undefined => {
   const cap = (a.capabilities ?? []).find((c) => c.type === 'overlay')
   const id = cap?.metadata?.identity
   return id && typeof id === 'object' ? (id as OverlayAgentIdentity) : undefined
 }
 
-// 身份 chip：本机 ZeroTier node id / Tailscale device id（与云端 member/device id 同键）
+// Identity chips: local ZeroTier node id / Tailscale device id (same key as the cloud member/device id)
 const IdentityChips: React.FC<{ identity?: OverlayAgentIdentity }> = ({ identity }) => {
   if (!identity) return null
   const chips: string[] = []
@@ -219,9 +219,9 @@ const IdentityChips: React.FC<{ identity?: OverlayAgentIdentity }> = ({ identity
   )
 }
 
-// ============ 云端管理（M2，D11-D17） ============
+// ============ Cloud management (M2, D11-D17) ============
 
-// ManagedTag managed 徽标：面板内有 agent 上报同 id 身份
+// ManagedTag managed badge: an agent in the panel reported the same id identity
 const ManagedTag: React.FC<{ managed: boolean }> = ({ managed }) =>
   managed ? (
     <Tooltip title="面板内有 Agent 上报了该身份（capability metadata.identity）">
@@ -277,7 +277,7 @@ const CloudPanel: React.FC = () => {
     onError: (e) => message.error(`删除失败：${String(e)}`),
   })
 
-  // Tailscale 删除确认（破坏性高于 ZT 除名：设备需重新登录）
+  // Tailscale delete confirmation (more destructive than ZT removal: the device must log in again)
   const [tsDeleteTarget, setTsDeleteTarget] = useState<OverlayCloudDevice | null>(null)
   const [tsDeleteInput, setTsDeleteInput] = useState('')
   const tsDeleteName = tsDeleteTarget?.name || tsDeleteTarget?.id || ''
@@ -562,9 +562,9 @@ const CloudPanel: React.FC = () => {
   )
 }
 
-// ============ 本机侧管理（M3，D21-D30） ============
+// ============ Local-side management (M3, D21-D30) ============
 
-// 加入表单占位/提示按工具区分（D30）
+// Join form placeholder/hints differ per tool (D30)
 const JOIN_HINTS: Record<string, { placeholder: string; hint: string }> = {
   zerotier: {
     placeholder: '16 位十六进制网络 ID',
@@ -576,8 +576,8 @@ const JOIN_HINTS: Record<string, { placeholder: string; hint: string }> = {
   },
 }
 
-// ToolCard 单工具卡：观测内容 + M3 加入/离开动作。wireguard/frp 无加入
-// 语义不出口（D25）；离开就近放在各自的网络行（ZT 逐网、TS 卡级 down）
+// ToolCard single-tool card: observation content + M3 join/leave actions. wireguard/frp have no join
+// semantics and are not exposed (D25); leave is placed nearest its own network row (ZT per-network, TS card-level down)
 const ToolCard: React.FC<{ agentId: string; tool: OverlayTool }> = ({ agentId, tool }) => {
   const queryClient = useQueryClient()
   const [joinOpen, setJoinOpen] = useState(false)
@@ -590,8 +590,8 @@ const ToolCard: React.FC<{ agentId: string; tool: OverlayTool }> = ({ agentId, t
         ? api.joinAgentOverlayNetwork(agentId, v.netId, tool.tool)
         : api.leaveAgentOverlayNetwork(agentId, v.netId, tool.tool),
     onSuccess: (resp, vars) => {
-      // D26：响应携带最新快照与身份——快照直接入缓存免二次请求，
-      // agents 列表失效以刷新身份 chip
+      // D26: the response carries the latest snapshot and identity — the snapshot goes straight into the cache, avoiding a second request,
+      // and the agents list is invalidated to refresh the identity chips
       if (resp?.status) queryClient.setQueryData(['overlay-status', agentId], resp.status)
       message.success(vars.verb === 'join' ? '已发起加入' : '已离开网络')
       queryClient.invalidateQueries({ queryKey: ['overlay-status', agentId] })
@@ -671,7 +671,7 @@ const ToolCard: React.FC<{ agentId: string; tool: OverlayTool }> = ({ agentId, t
                 {(n.ips ?? []).map((ip) => (
                   <Typography.Text key={ip} code style={{ fontSize: 12 }}>{ip}</Typography.Text>
                 ))}
-                {/* ZeroTier 逐网络离开（D30）：网络 id 已知，Popconfirm 二次确认 */}
+                {/* ZeroTier per-network leave (D30): the network id is known, Popconfirm double confirmation */}
                 {tool.tool === 'zerotier' && (
                   <PermGuard perm="overlay:admin">
                     {leaveButton(n.id, n.name || n.id, '离开后该主机将失去此网络的虚拟 IP。')}
@@ -753,8 +753,8 @@ const ToolCard: React.FC<{ agentId: string; tool: OverlayTool }> = ({ agentId, t
   )
 }
 
-// DaemonCard daemon/systemd 单元状态卡（D27/D30）：安装态 + 运行/自启徽标 +
-// 缺装引导 + 启停/自启按钮。daemon 归 systemd，agent 只管理不宿主（D22）。
+// DaemonCard daemon/systemd unit status card (D27/D30): install state + running/autostart badges +
+// missing-install guidance + start/stop/autostart buttons. daemon belongs to systemd; the agent only manages it, does not host it (D22).
 const DAEMON_ACTIONS: { action: string; label: string; danger?: boolean }[] = [
   { action: 'start', label: '启动' },
   { action: 'stop', label: '停止', danger: true },
@@ -847,7 +847,7 @@ const DaemonCard: React.FC<{ agentId: string }> = ({ agentId }) => {
   )
 }
 
-// 单 agent 详情面板：身份 chip + daemon 卡 + 工具卡（观测 + M3 动作）
+// Single-agent detail panel: identity chips + daemon card + tool cards (observation + M3 actions)
 const AgentOverlayPanel: React.FC<{ agentId: string; identity?: OverlayAgentIdentity }> = ({
   agentId,
   identity,
@@ -874,7 +874,7 @@ const AgentOverlayPanel: React.FC<{ agentId: string; identity?: OverlayAgentIden
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <IdentityChips identity={identity} />
-      {/* daemon 卡不受 status 快照影响——未安装工具的引导也在这里（D30） */}
+      {/* The daemon card is not affected by the status snapshot — guidance for uninstalled tools also lives here (D30) */}
       <DaemonCard agentId={agentId} />
       {active.length === 0 ? (
         <Empty description="未检测到组网工具" />
@@ -889,7 +889,7 @@ const Network = () => {
   const [view, setView] = useState<'mesh' | 'cloud'>('mesh')
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 带 overlay capability 的在线 agent
+  // Online agents carrying the overlay capability
   const overlayAgents = useMemo(
     () =>
       (agents ?? []).filter(
