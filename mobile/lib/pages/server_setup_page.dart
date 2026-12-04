@@ -7,7 +7,7 @@ import 'dart:io';
 import '../state/auth.dart';
 import '../state/settings.dart';
 
-/// 引导页：配置 server 地址并测试连通（GET /health，无需认证）。
+/// Onboarding page: configure the server address and test connectivity (GET /health, no auth).
 class ServerSetupPage extends ConsumerStatefulWidget {
   const ServerSetupPage({super.key});
 
@@ -53,7 +53,7 @@ class _ServerSetupPageState extends ConsumerState<ServerSetupPage> {
       };
       await dio.get<String>('/health');
       await ref.read(settingsProvider.notifier).setServerUrl(dio.options.baseUrl);
-      // apiProvider 依赖 settingsProvider，地址落盘后失效重建，路由随之切到登录页。
+      // apiProvider depends on settingsProvider; once the address is persisted it is invalidated and rebuilt, and the route switches to the login page.
       ref.invalidate(apiProvider);
       await ref.read(authProvider.notifier).bootstrap();
     } on DioException catch (e) {

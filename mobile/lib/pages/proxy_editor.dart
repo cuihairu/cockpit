@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 
-/// 反代站点新建/编辑表单（M5）。
-/// 字段与校验严格对齐 web pages/Proxy 表单（正则/错文案/trim 语义逐字段核对）。
+/// Reverse proxy site create/edit form (M5).
+/// Fields and validation strictly align with the web pages/Proxy form (regex/error text/trim semantics verified field by field).
 class ProxyEditor extends StatefulWidget {
   const ProxyEditor({
     super.key,
@@ -13,7 +13,7 @@ class ProxyEditor extends StatefulWidget {
     required this.onSave,
   });
 
-  /// 非空 = 编辑（name 禁用），null = 新建。
+  /// Non-null = edit (name disabled), null = create.
   final ProxySite? editing;
   final bool isTraefik;
   final Future<void> Function(ProxySite site) onSave;
@@ -77,7 +77,7 @@ class _ProxyEditorState extends State<ProxyEditor> {
   Future<void> _submit() async {
     setState(() => _applyError = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    // trim 语义对齐 web（Go 不 trim）：serverNames 逐项 trim 后 filter(Boolean)
+    // Trim semantics aligned with web (Go does not trim): serverNames trimmed item by item, then filter(Boolean)
     final names = _serverNames
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
@@ -94,7 +94,7 @@ class _ProxyEditorState extends State<ProxyEditor> {
       tlsCert: _scheme == 'https' ? _tlsCert.text.trim() : null,
       tlsKey: _scheme == 'https' ? _tlsKey.text.trim() : null,
       websocket: _websocket,
-      // extra 空串归一为不传（toPayload 按 isNotEmpty 过滤）
+      // An empty extra string is normalized to not-passed (toPayload filters by isNotEmpty)
       extra: _extra.text.trim(),
     );
     setState(() => _saving = true);
@@ -102,7 +102,7 @@ class _ProxyEditorState extends State<ProxyEditor> {
       await widget.onSave(site);
       if (mounted) Navigator.of(context).pop(site);
     } catch (e) {
-      // 应用失败不关 Modal，错误原文呈现在表单内 Alert（对齐 web）
+      // On apply failure the Modal is not closed, the raw error is shown in the in-form Alert (aligned with web)
       setState(() => _applyError = _extractError(e));
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -110,7 +110,7 @@ class _ProxyEditorState extends State<ProxyEditor> {
   }
 
   static String _extractError(Object e) {
-    // 对齐 web getApiErrorMessage：取响应体 error 字段原文
+    // Aligned with web getApiErrorMessage: take the raw error field from the response body
     if (e is DioException) {
       final data = e.response?.data;
       if (data is Map && data['error'] != null) {

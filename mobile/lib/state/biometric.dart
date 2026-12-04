@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
-/// 生物识别抽象：测试环境（无 platform channel）可替换。
+/// Biometric abstraction: replaceable in test environments (no platform channel).
 abstract class BiometricAuth {
   Future<bool> isSupported();
   Future<bool> authenticate(String reason);
@@ -12,7 +12,7 @@ class LocalAuthBiometric implements BiometricAuth {
 
   @override
   Future<bool> isSupported() async {
-    // 两个条件都满足才算可用：设备有安全硬件/录入（android 门控指纹、Face ID）
+    // Both conditions must hold to count as available: the device has secure hardware/enrollment (android gated fingerprint, Face ID)
     if (!await _la.isDeviceSupported()) return false;
     return _la.canCheckBiometrics;
   }
@@ -20,10 +20,10 @@ class LocalAuthBiometric implements BiometricAuth {
   @override
   Future<bool> authenticate(String reason) => _la.authenticate(
         localizedReason: reason,
-        biometricOnly: true, // 不回落设备 PIN——锁屏语义就是生物识别
-        persistAcrossBackgrounding: true, // 认证中切走再回来不中断流程
+        biometricOnly: true, // no fallback to the device PIN — the lock semantics are biometric
+        persistAcrossBackgrounding: true, // switching away mid-auth and coming back does not interrupt the flow
       );
 }
 
-/// 全局唯一实例；widget 测试 override 为假实现。
+/// Global singleton instance; widget tests override it with a fake implementation.
 final biometricProvider = Provider<BiometricAuth>((ref) => LocalAuthBiometric());

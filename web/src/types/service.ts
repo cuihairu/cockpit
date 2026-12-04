@@ -1,22 +1,22 @@
-// ============ systemd 服务管理（见 docs/guide/service-design.md） ============
+// ============ systemd service management (see docs/guide/service-design.md) ============
 
-// 一个 *.service unit 的观测快照
+// Observed snapshot of one *.service unit
 export interface ServiceUnit {
   name: string
   description: string
   loadState: string
   activeState: string
   subState: string
-  unitFileState: string // enabled/disabled/static/... （自启态）
+  unitFileState: string // enabled/disabled/static/... (autostart state)
   preset: string
 }
 
-// service.list 返回
+// service.list result
 export interface ServiceListResult {
   services: ServiceUnit[]
 }
 
-// service.status：概览
+// service.status: overview
 export interface ServiceStatus {
   systemState: string
   total: number
@@ -25,17 +25,17 @@ export interface ServiceStatus {
   enabled: number
 }
 
-// 服务管理动作（白名单，双端同规则；mask/unmask 仅 systemd 后端）
+// Service management actions (whitelist, same rules on both sides; mask/unmask only for the systemd backend)
 export type ServiceActionName = 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'disable' | 'mask' | 'unmask'
 
-// service.unitfile 返回（D13）：systemctl cat 有效视图
+// service.unitfile result (D13): effective view of systemctl cat
 export interface ServiceUnitFile {
   name: string
   fragmentPath: string
   content: string
 }
 
-// service.unitsave 返回：包管文件保存时 path 为 /etc 覆盖位
+// service.unitsave result: when saving a package-managed file, path is the /etc override location
 export interface ServiceUnitFileSaveResult {
   name: string
   path: string

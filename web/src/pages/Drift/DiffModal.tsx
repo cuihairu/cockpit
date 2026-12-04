@@ -34,7 +34,7 @@ const signOf = (type?: DiffLine['type']): string =>
 const signColor = (type?: DiffLine['type']): string | undefined =>
   type === 'del' ? '#cf1322' : type === 'add' ? '#389e0d' : undefined
 
-// 着色后的行内容（配置轻量词法，宁缺毋错——见 configHighlight.ts）
+// Colorized line content (lightweight config lexer, prefer missing over wrong — see configHighlight.ts)
 const Highlighted = ({ text }: { text: string }) => (
   <>
     {highlightConfigLine(text).map((t, i) =>
@@ -58,7 +58,7 @@ const gutterStyle: CSSProperties = {
   flexShrink: 0,
 }
 
-// 统一视图一行：双行号沟槽 + 符号 + 内容
+// One unified-view row: dual line-number gutter + sign + content
 const UnifiedRow = ({ l }: { l: DiffLine }) => (
   <div style={{ display: 'flex', background: rowBackground(l.type) }}>
     <span style={gutterStyle}>{`${num4(l.oldLine)} ${num4(l.newLine)} `}</span>
@@ -71,7 +71,7 @@ const UnifiedRow = ({ l }: { l: DiffLine }) => (
   </div>
 )
 
-// 对照视图半边：单侧行号 + 符号 + 内容；缺位侧画底纹
+// One side-by-side-view half: single-side line number + sign + content; missing side gets a shaded background
 const Half = ({ l, right }: { l?: DiffLine; right: boolean }) => (
   <div
     style={{
@@ -92,14 +92,14 @@ const Half = ({ l, right }: { l?: DiffLine; right: boolean }) => (
   </div>
 )
 
-// 漂移 diff 视图（drift-design M3/D22 + M5/D26）：基线原文 vs 磁盘当前，
-// 行级 LCS diff，统一 / 双栏对照两种视图 + 配置轻量着色。
-// 失败透出 agent 原因（无基线 / 基线无原文 / 两侧过大）。
+// Drift diff view (drift-design M3/D22 + M5/D26): baseline original text vs current on-disk content,
+// line-level LCS diff, unified / side-by-side views + lightweight config coloring.
+// On failure, surfaces the agent's reason (no baseline / baseline has no text / both sides too large).
 const DiffModal = ({ agentId, target, onClose }: DiffModalProps) => {
   const [view, setView] = useState<'side' | 'unified'>('side')
 
-  // 弹窗打开（target 非空）才拉取；失败透出 agent 原因
-  // （无基线 / 基线无原文 / 两侧过大）。retry:false 保持与原手写链一致
+  // Fetch only when the modal is open (target non-null); on failure, surface the agent's reason
+  // (no baseline / baseline has no text / both sides too large). retry:false stays consistent with the original hand-written chain
   const { data, error, isLoading: loading } = useQuery({
     queryKey: ['drift-diff', agentId, target?.kind, target?.name],
     queryFn: () => api.driftDiff(agentId, target!.kind, target!.name),

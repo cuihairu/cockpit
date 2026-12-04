@@ -7,10 +7,10 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 应用部署（Stacks）页（M3 路线图）：stack 列表 + up/down/restart/pull
-/// 异步操作（taskId 2s 轮询）+ compose/.env 只读预览。
-/// compose 编辑、stack 删除与部署历史留桌面端——移动端只看与启停，
-/// 与「手机看、桌面改」定位一致。
+/// App deployment (Stacks) page (M3 roadmap): stack list + up/down/restart/pull
+/// async actions (taskId 2s polling) + compose/.env read-only preview.
+/// compose editing, stack deletion and deploy history stay on the desktop — mobile only views and starts/stops,
+/// matching the "mobile views, desktop edits" positioning.
 class StacksPage extends ConsumerStatefulWidget {
   const StacksPage({super.key, required this.agent});
 
@@ -23,7 +23,7 @@ class StacksPage extends ConsumerStatefulWidget {
 class _StacksPageState extends ConsumerState<StacksPage> {
   late Future<StacksResult> _future;
   Timer? _pollTimer;
-  String? _acting; // 正在下发动作的 stack 名（行内小 spinner）
+  String? _acting; // name of the stack currently dispatching an action (inline spinner)
 
   @override
   void initState() {
@@ -62,7 +62,7 @@ class _StacksPageState extends ConsumerState<StacksPage> {
     }
   }
 
-  /// down 会下线该应用全部服务，二次确认。
+  /// down takes all services of this app offline, hence the second confirmation.
   Future<bool> _confirmDown(StackSummary s) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -84,7 +84,7 @@ class _StacksPageState extends ConsumerState<StacksPage> {
     return ok == true;
   }
 
-  /// 启动类动作拿到 taskId 后 2s 轮询终态；新任务会顶掉旧轮询。
+  /// After a start-type action gets a taskId, poll every 2s for the terminal state; a new task preempts the old polling.
   void _startPolling(CockpitApi api, String taskId, String name, String action) {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
@@ -97,8 +97,8 @@ class _StacksPageState extends ConsumerState<StacksPage> {
     try {
       t = await api.stackTask(widget.agent.id, taskId);
     } catch (_) {
-      // 单次轮询失败不终止（agent 抖动/重启常见），下个周期重试；
-      // 页面退出时 dispose 取消定时器兜底。
+      // A single failed poll does not terminate (agent flaps/restarts are common), retry next cycle;
+      // dispose cancels the timer as a fallback when the page exits.
       return;
     }
     if (!t.done || !mounted) return;

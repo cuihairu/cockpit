@@ -5,9 +5,9 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// SMART 磁盘健康页（M3 路线图）：per-agent 只读快照。
-/// 异常盘置顶与字段口径对齐 web Disk 页（failed > unknown > passed，
-/// 同级按扇区数倒序）；巡检配置与告警留桌面端——「手机看、桌面改」。
+/// SMART disk health page (M3 roadmap): per-agent read-only snapshot.
+/// Failing drives pinned to the top and field semantics aligned with the web Disk page (failed > unknown > passed,
+/// ties within a tier sorted by sector count descending); inspection config and alerts stay on the desktop — "mobile views, desktop edits".
 class SmartPage extends ConsumerStatefulWidget {
   const SmartPage({super.key, required this.agent});
 
@@ -32,7 +32,7 @@ class _SmartPageState extends ConsumerState<SmartPage> {
         .then((api) => api.smartStatus(widget.agent.id));
   }
 
-  // 健康三态（对齐 web HEALTH_META：passed 绿 / failed 红 / unknown 灰）
+  // Three health states (aligned with web HEALTH_META: passed green / failed red / unknown grey)
   static const _healthMeta = <String, (String, Color, IconData)>{
     'passed': ('健康', Colors.green, Icons.check_circle),
     'failed': ('FAILED', Colors.red, Icons.error),
@@ -85,7 +85,7 @@ class _SmartPageState extends ConsumerState<SmartPage> {
                 Center(child: Text('未发现可读 SMART 的磁盘（需 root 权限运行 Agent）')),
               ]);
             }
-            // 异常盘置顶：failed > unknown > passed，同级按扇区数倒序
+            // Failing drives pinned to the top: failed > unknown > passed, ties within a tier sorted by sector count descending
             final devices = [...r.devices]..sort((a, b) =>
                 _severity(a) != _severity(b)
                     ? _severity(a) - _severity(b)

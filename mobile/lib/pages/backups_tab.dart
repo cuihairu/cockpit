@@ -5,7 +5,7 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 备份 tab（资源页第三 tab）：任务列表 + 最近运行 + 手动触发。
+/// Backups tab (third tab on the resources page): task list + recent runs + manual trigger.
 class BackupsTab extends ConsumerStatefulWidget {
   const BackupsTab({super.key});
 
@@ -187,7 +187,7 @@ class _BackupsTabState extends ConsumerState<BackupsTab>
   }
 
   String _fmtSize(int bytes) {
-    // 与 web 端 formatBytes 同规则：B 整数、KB/MB 一位小数、GB/TB 两位小数
+    // Same rules as the web-side formatBytes: integer B, one decimal for KB/MB, two decimals for GB/TB
     if (bytes <= 0) return '0 B';
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';

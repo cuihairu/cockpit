@@ -5,7 +5,7 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 审计日志（admin/audit/logs）：分页列表 + 加载更多。
+/// Audit logs (admin/audit/logs): paginated list + load more.
 class AuditPage extends ConsumerStatefulWidget {
   const AuditPage({super.key});
 
@@ -80,7 +80,7 @@ class _AuditPageState extends ConsumerState<AuditPage> {
                     itemBuilder: (context, i) {
                       if (i >= _logs.length) {
                         if (_hasMore) {
-                          // 不能在 build 期间 setState，延后一帧再拉下一页。
+                          // Cannot call setState during build; defer fetching the next page by one frame.
                           WidgetsBinding.instance
                               .addPostFrameCallback((_) => _loadMore());
                         }

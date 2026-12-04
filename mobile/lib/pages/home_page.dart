@@ -6,9 +6,9 @@ import 'dashboard_page.dart';
 import 'resources_page.dart';
 import 'settings_page.dart';
 
-/// 登录后主框架：底部五 tab。
-/// 返回键/手势语义（对齐 Material 规范）：非首页 tab → 回首页 tab；
-/// 首页 tab → 退出 app（默认行为）。
+/// Main shell after login: five bottom tabs.
+/// Back key/gesture semantics (aligned with the Material spec): a non-home tab → back to the home tab;
+/// the home tab → exit the app (default behavior).
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -32,7 +32,7 @@ class _HomePageState extends State<HomePage> {
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        // 非首页 tab：返回先回首页 tab，不退出
+        // Non-home tab: going back first returns to the home tab instead of exiting
         setState(() => _index = 0);
       },
       child: Scaffold(

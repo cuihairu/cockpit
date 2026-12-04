@@ -7,7 +7,7 @@ import '../state/settings.dart';
 import '../theme/app_theme.dart';
 import 'audit_page.dart';
 
-/// 设置：server 信息、主题外观、自签开关、退出登录。
+/// Settings: server info, theme appearance, self-signed toggle, sign out.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -82,8 +82,8 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-/// 主题外观面板：明暗档位 + 皮肤（每项带该皮肤自身色板绘制的缩略预览，
-/// 与 Web 端设置页「主题皮肤」卡片同思路：所见即切换后的效果）。
+/// Appearance panel: light/dark mode + skins (each entry carries a thumbnail preview drawn with that skin's own palette,
+/// the same idea as the Web settings page "theme skin" card: what you see is the effect after switching).
 class _AppearanceSheet extends ConsumerWidget {
   const _AppearanceSheet();
 
@@ -142,7 +142,7 @@ class _AppearanceSheet extends ConsumerWidget {
   }
 }
 
-/// 皮肤缩略图：用皮肤自身色板现画小窗（不依赖当前生效主题）。
+/// Skin thumbnail: a mini window drawn live with the skin's own palette (not dependent on the currently active theme).
 class _SkinPreview extends StatelessWidget {
   const _SkinPreview({required this.skin, required this.dark});
 
@@ -214,7 +214,7 @@ class _SkinPreview extends StatelessWidget {
   }
 }
 
-/// 生物识别锁开关：设备不支持时禁用；平台通道异常视为不支持。
+/// Biometric lock toggle: disabled when the device does not support it; a platform channel exception counts as unsupported.
 class _BiometricTile extends ConsumerWidget {
   const _BiometricTile({required this.enabled});
 

@@ -38,9 +38,9 @@ import type {
 import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 
-// 服务域名绑定（domain-binding-design.md）：「域名 → agent 目标服务」唯一
-// 事实源。列表 + 登记/编辑 + apply 三联动 + D6 漂移检查 + D7 配置片段。
-// 漂移为实时检查（DNS 打 provider API、proxy 打 agent RPC），按需触发。
+// Service domain binding (domain-binding-design.md): the single source of truth for the
+// "domain -> agent target service" mapping. Listing + register/edit + apply three-way linkage + D6 drift check + D7 config snippet.
+// Drift is checked live (DNS hits the provider API, proxy hits the agent RPC), triggered on demand.
 
 interface BindingFormValues {
   domain: string
@@ -62,7 +62,7 @@ const emptyForm: BindingFormValues = {
   autoCert: true,
 }
 
-// D6 漂移三态 Tag：绿 ok / 红 确认漂移（missing|mismatch|foreign）/ 黄 检查失败
+// D6 three-state drift Tag: green ok / red confirmed drift (missing|mismatch|foreign) / yellow check failed
 const DRIFT_STATUS_LABEL: Record<string, string> = {
   missing: '缺失',
   mismatch: '不符',
@@ -108,11 +108,11 @@ const DomainsPage = () => {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<DomainBinding | null>(null)
   const [form] = Form.useForm<BindingFormValues>()
-  // D7 片段弹窗：选中的 agentId + 拉取到的文本
+  // D7 snippet modal: the selected agentId + the fetched text
   const [snippetFor, setSnippetFor] = useState<string | null>(null)
-  // apply 结果弹窗（steps 明细，排障用）
+  // apply result modal (steps detail, for troubleshooting)
   const [applySteps, setApplySteps] = useState<DomainApplyStep[] | null>(null)
-  // D6 漂移检查结果按 domain 索引（表格「漂移」列渲染）
+  // D6 drift check results indexed by domain (rendered in the table's "drift" column)
   const [driftMap, setDriftMap] = useState<Record<string, DomainDriftReport>>({})
 
   const { data: bindings = [], isLoading } = useQuery({
@@ -130,7 +130,7 @@ const DomainsPage = () => {
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['domain-bindings'] })
 
-  // D6 漂移：按需实时检查，结果按 domain 存 map 供表格列渲染
+  // D6 drift: live check on demand; results stored in a map keyed by domain for table column rendering
   const driftMutation = useMutation({
     mutationFn: () => api.getDomainDrift(),
     onSuccess: (resp) => {
@@ -432,7 +432,7 @@ const DomainsPage = () => {
             key="copy"
             icon={<CopyOutlined />}
             onClick={() => {
-              // 先写再提示：写失败/剪贴板不可用时不假报成功（W5）。
+              // Write first, then report: never falsely claim success when the write fails or the clipboard is unavailable (W5).
               const clipboard = navigator.clipboard
               if (!clipboard || typeof clipboard.writeText !== 'function') {
                 message.warning('当前环境不支持剪贴板')

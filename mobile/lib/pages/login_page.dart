@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/auth.dart';
 
-/// 登录页：密码认证 → requires_totp 时切验证码二步（对齐 web LoginResponse 双步流程）。
+/// Login page: password auth → switches to the TOTP code step when requires_totp (aligned with the web LoginResponse two-step flow).
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 

@@ -6,7 +6,7 @@ import '../models/models.dart';
 import '../state/settings.dart';
 import 'backups_tab.dart';
 
-/// 域名/证书到期视图（M2，只读）：两 tab，状态徽标用后端 status。
+/// Domain/certificate expiry view (M2, read-only): two tabs, status badges use the backend status.
 class ResourcesPage extends StatelessWidget {
   const ResourcesPage({super.key});
 
@@ -57,7 +57,7 @@ class _AsyncList<T> extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(apiProvider),
       child: FutureBuilder<List<T>>(
-        // watch 而非 read：下拉刷新 invalidate(apiProvider) 才会触发本列表重建
+        // watch instead of read: only pull-to-refresh invalidate(apiProvider) triggers this list rebuild
         future:
             ref.watch(apiProvider.future).then((api) => load(api)),
         builder: (context, snap) {

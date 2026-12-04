@@ -11,8 +11,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import './index.less'
 
-// 结构性子集：与 App.tsx 的 PermRouteItem（filterMenuRoutes 产物）同构，
-// 组件不感知 perm 语义——传入前已裁剪。
+// Structural subset: isomorphic to App.tsx's PermRouteItem (product of filterMenuRoutes);
+// the component is unaware of perm semantics — already pruned before being passed in.
 export interface MobileNavRoute {
   path: string
   name?: string
@@ -25,9 +25,9 @@ interface TabDef {
   icon: ReactNode
 }
 
-// 固定四槽按移动场景频率挑选（总览看状态、主机/容器做关键操作、设置改连接），
-// 其余目的地收敛进「更多」；可见性随传入路由树裁剪（无权限的槽自动隐藏），
-// 与 mobile-design.md「手机看、桌面改」定位一致。
+// The fixed four slots are picked by mobile-scenario frequency (Overview for status, hosts/containers for key actions, settings for connection changes);
+// all other destinations collapse into "More"; visibility follows the passed-in route tree pruning (slots without permission hide automatically),
+// consistent with mobile-design.md's "view on phone, change on desktop" positioning.
 const FIXED_TABS: TabDef[] = [
   { path: '/', label: '总览', icon: <DashboardOutlined /> },
   { path: '/agents', label: '主机', icon: <DesktopOutlined /> },
@@ -35,7 +35,7 @@ const FIXED_TABS: TabDef[] = [
   { path: '/settings', label: '设置', icon: <SettingOutlined /> },
 ]
 
-// 更多面板：树展开为叶子，父级名做前缀消歧（「域名」与「域名绑定」等同名面）
+// More panel: expand the tree into leaves, parent name as a disambiguating prefix (same-named labels such as "Domains" vs "Domain bindings")
 const flattenLeaves = (routes: MobileNavRoute[], parent?: string): { path: string; label: string }[] =>
   routes.flatMap((r) => {
     if (r.routes?.length) {
@@ -48,12 +48,12 @@ const flattenLeaves = (routes: MobileNavRoute[], parent?: string): { path: strin
 const routeInTree = (routes: MobileNavRoute[], path: string): boolean =>
   routes.some((r) => r.path === path || (r.routes?.length ? routeInTree(r.routes, path) : false))
 
-// 底部导航（<768px）：fixed 吸底 + safe-area 适配；桌面（≥md）不渲染。
+// Bottom navigation (<768px): fixed to bottom + safe-area handling; desktop (>=md) renders nothing.
 export const MobileTabBar = ({ routes }: { routes: MobileNavRoute[] }) => {
   const location = useLocation()
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
-  // 断点未确定（首次渲染 {}）时不渲染——桌面端避免首帧闪现，移动端一帧后再现
+  // Don't render while the breakpoint is undetermined (first render {}) — avoids a first-frame flash on desktop, appears a frame later on mobile
   if (screens.md !== false) {
     return null
   }

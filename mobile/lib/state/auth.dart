@@ -6,24 +6,24 @@ sealed class AuthState {
   const AuthState();
 }
 
-/// 未配置 server 地址。
+/// No server URL configured.
 class AuthUnconfigured extends AuthState {
   const AuthUnconfigured();
 }
 
-/// 未登录。
+/// Not signed in.
 class AuthAnonymous extends AuthState {
   const AuthAnonymous();
 }
 
-/// 密码通过，等待 TOTP 验证码。
+/// Password accepted, awaiting the TOTP code.
 class AuthTotpRequired extends AuthState {
   const AuthTotpRequired(this.tmpToken);
 
   final String tmpToken;
 }
 
-/// 已登录（token 已持久化）。
+/// Signed in (token persisted).
 class Authenticated extends AuthState {
   const Authenticated({required this.username, required this.role});
 
@@ -35,8 +35,8 @@ class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() => const AuthUnconfigured();
 
-  /// 启动恢复：settings 就绪后调用；本地有 token 即视为已登录，
-  /// 失效由 401 拦截器刷新、刷新失败走 signedOut。
+  /// Startup recovery: called once settings is ready; a local token means signed in,
+  /// expiry is handled by the 401 interceptor refresh, and a failed refresh goes to signedOut.
   Future<void> bootstrap() async {
     final token = await ref.read(settingsProvider.notifier).readToken();
     final configured = ref.read(settingsProvider).configured;
@@ -70,7 +70,7 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> _complete(String token, String username, String role) async {
     final settings = ref.read(settingsProvider.notifier);
     await settings.saveToken(token);
-    // 刷新后的 token 同步进现有 Dio 拦截链，避免重建 API 栈。
+    // Sync the refreshed token into the existing Dio interceptor chain, avoiding an API stack rebuild.
     final api = await ref.read(apiProvider.future);
     api.client.updateToken(token);
     state = Authenticated(username: username, role: role);
@@ -83,7 +83,7 @@ class AuthNotifier extends Notifier<AuthState> {
     state = const AuthAnonymous();
   }
 
-  /// 401 拦截器回调：token 彻底失效。
+  /// 401 interceptor callback: the token is fully invalid.
   void signedOut() => state = const AuthAnonymous();
 }
 

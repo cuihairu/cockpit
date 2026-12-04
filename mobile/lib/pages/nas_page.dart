@@ -5,10 +5,10 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// NAS 存储观测页（M3 路线图）：per-agent 只读快照——存储池 / 挂载点容量 /
-/// 网络共享三段，异常池置顶、挂载超阈值红高亮（阈值取全局巡检配置
-/// usage_warn_percent，配置读取失败按 server 默认 80 呈现）。
-/// 巡检配置与告警留桌面端——「手机看、桌面改」。
+/// NAS storage observability page (M3 roadmap): per-agent read-only snapshot -- three sections for
+/// storage pools / mount capacity / network shares; unhealthy pools float to the top and mounts over
+/// threshold are red-highlighted (threshold from the global inspection config usage_warn_percent, falling
+/// back to the server default 80 when the config read fails). Inspection config and alerting stay on the desktop.
 class NasPage extends ConsumerStatefulWidget {
   const NasPage({super.key, required this.agent});
 
@@ -18,7 +18,7 @@ class NasPage extends ConsumerStatefulWidget {
   ConsumerState<NasPage> createState() => _NasPageState();
 }
 
-/// 页面数据：快照 + 红高亮阈值（config 拉取失败时兜底 server 默认值）。
+/// Page data: snapshot + red-highlight threshold (falls back to the server default when the config fetch fails).
 class NasPageData {
   final NasStatus status;
   final int warnPct;
@@ -38,17 +38,17 @@ class _NasPageState extends ConsumerState<NasPage> {
   void _reload() {
     _future = ref.read(apiProvider.future).then((api) async {
       final status = await api.nasStatus(widget.agent.id);
-      var warnPct = 80; // server 默认阈值
+      var warnPct = 80; // server default threshold
       try {
         warnPct = (await api.nasConfig()).usageWarnPercent;
       } catch (_) {
-        // 配置端点失败不阻塞观测（旧版本 server 无该端点等），红高亮按默认阈值
+        // A failing config endpoint must not block observation (older servers lack the endpoint, etc.); red highlight uses the default threshold
       }
       return NasPageData(status: status, warnPct: warnPct);
     });
   }
 
-  // 池状态（对齐 web POOL_META：healthy 绿 / degraded、failed 红 / resync 蓝 / unknown 灰）
+  // Pool states (aligned with web POOL_META: healthy green / degraded, failed red / resync blue / unknown grey)
   static const _poolMeta = <String, (String, Color)>{
     'healthy': ('健康', Colors.green),
     'degraded': ('降级', Colors.red),
@@ -71,7 +71,7 @@ class _NasPageState extends ConsumerState<NasPage> {
     'nfs': 'NFS',
   };
 
-  // 池异常严重度：failed > degraded/resync > unknown > healthy（对齐 web）
+  // Pool anomaly severity: failed > degraded/resync > unknown > healthy (aligned with web)
   int _poolSeverity(String state) => switch (state) {
         'failed' => 0,
         'degraded' || 'resync' => 1,
@@ -79,7 +79,7 @@ class _NasPageState extends ConsumerState<NasPage> {
         _ => 3,
       };
 
-  // web formatGB：GB→TB 按 1024 进位（与 smart 的字节换算不同）
+  // web formatGB: GB→TB carried at 1024 (different from smart's byte conversion)
   String _fmtGB(double gb) {
     if (gb <= 0) return '—';
     return gb >= 1024
@@ -201,7 +201,7 @@ class _NasPageState extends ConsumerState<NasPage> {
         ),
       ];
 
-  /// 挂载已用百分比 + 用量；超阈值红高亮（对齐 web #cf1322 + w600）。
+  /// Mount used percentage + usage; red highlight over threshold (aligned with web #cf1322 + w600).
   Widget _usageText(NasMount m, int warnPct) {
     if (m.totalGB <= 0) return const Text('—');
     final pct = ((m.usedGB / m.totalGB) * 100).round();

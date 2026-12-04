@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// 主题皮肤（移动端口径与 Web 端 web/src/theme/themeSkins.ts 一致）：
-/// 同名、同 key、同色值，四套皮肤 × 明暗两档。移动端只调中性色板，
-/// 强调色沿用 [cockpitAccent]（= Web 默认主题色「蔷薇红」）；
-/// Web 端强调色可独立切换，移动端暂不支持自定义，两端口径差异见
-/// docs/ui-theme-design.md。
+/// Theme skins (the mobile port matches the Web side web/src/theme/themeSkins.ts):
+/// same names, same keys, same color values, four skins x two brightness modes. Mobile only tunes the neutral palette,
+/// the accent stays [cockpitAccent] (= the Web default theme color "rose red");
+/// the Web side can switch the accent independently, mobile does not support customization yet; see
+/// docs/ui-theme-design.md for the cross-platform differences.
 const Color cockpitAccent = Color(0xFFE11D8F);
 
-/// 单个皮肤在中/深一档下的色板。
+/// The palette of one skin in the light/dark tier.
 class SkinPalette {
   const SkinPalette({
     required this.bg,
@@ -20,25 +20,25 @@ class SkinPalette {
     required this.textMuted,
   });
 
-  /// 页面底色
+  /// Page background
   final Color bg;
 
-  /// 卡片/面板面
+  /// Card/panel surface
   final Color surface;
 
-  /// 次级面
+  /// Secondary surface
   final Color surfaceAlt;
 
-  /// 主边框
+  /// Primary border
   final Color border;
 
-  /// 更弱的分割线
+  /// Weaker divider
   final Color borderSoft;
 
-  /// 主文字
+  /// Primary text
   final Color text;
 
-  /// 次级文字
+  /// Secondary text
   final Color textMuted;
 }
 
@@ -158,7 +158,7 @@ const List<AppSkin> appSkins = [
 
 const String defaultAppSkin = 'default';
 
-/// 非法 skin key 回退默认皮肤（与 Web 端 resolveThemeSkin 同策略）。
+/// An invalid skin key falls back to the default skin (same policy as the Web resolveThemeSkin).
 AppSkin resolveAppSkin(String? key) => appSkins.firstWhere(
       (s) => s.key == key,
       orElse: () => appSkins.first,
@@ -170,15 +170,15 @@ const Map<String, String> themeModeLabels = {
   'dark': '深色',
 };
 
-/// 非法/未知模式回退跟随系统。
+/// An invalid/unknown mode falls back to follow-system.
 ThemeMode themeModeOf(String? mode) => switch (mode) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
 
-/// 按皮肤 + 亮度生成 ThemeData。色板取自 [AppSkin]，
-/// 强调色固定 [cockpitAccent]（与 Web 默认主题色一致）。
+/// Builds ThemeData from skin + brightness. The palette comes from [AppSkin],
+/// the accent is fixed to [cockpitAccent] (matching the Web default theme color).
 ThemeData buildAppTheme(AppSkin skin, Brightness brightness) {
   final p = skin.paletteFor(brightness);
   final dark = brightness == Brightness.dark;
@@ -186,8 +186,8 @@ ThemeData buildAppTheme(AppSkin skin, Brightness brightness) {
     seedColor: cockpitAccent,
     brightness: brightness,
   ).copyWith(
-    // fromSeed 会把主色映射到 tonal 变体，这里显式钉回品牌色相，
-    // 保证两端强调色一致（Web 端 colorPrimary 即该值）
+    // fromSeed maps the primary color to a tonal variant, so pin the brand hue back explicitly,
+    // keeping the accent identical on both platforms (the Web colorPrimary is exactly this value)
     primary: cockpitAccent,
     onPrimary: Colors.white,
     secondary: cockpitAccent,
@@ -205,7 +205,7 @@ ThemeData buildAppTheme(AppSkin skin, Brightness brightness) {
     appBarTheme: AppBarTheme(
       backgroundColor: p.surface,
       foregroundColor: p.text,
-      // 浅色：深色状态栏图标；深色：浅色状态栏图标
+      // Light mode: dark status bar icons; dark mode: light status bar icons
       systemOverlayStyle: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,

@@ -1,5 +1,5 @@
-// 与后端 Go model json tag 对齐的数据模型。
-// 字段以 `internal/storage` 序列化为准，禁止凭记忆互抄（见 web 侧 8f928baf 教训）。
+// Data models aligned with the backend Go model json tags.
+// Fields follow `internal/storage` serialization as the source of truth; never copy across from memory (see the web-side 8f928baf lesson).
 
 class Capability {
   final String type;
@@ -17,7 +17,7 @@ class Capability {
       );
 }
 
-/// 对齐 storage.Agent：region/zone 为顶层可选字段。
+/// Aligned with storage.Agent: region/zone are top-level optional fields.
 class Agent {
   final String id;
   final String? region;
@@ -46,21 +46,21 @@ class Agent {
   bool get hasProxy => capabilities.any(
       (c) => c.type == 'nginx-proxy' || c.type == 'traefik-proxy');
 
-  /// stacks 与容器同一能力门（docker / docker-api，对齐 server requireStackAgent）。
+  /// stacks uses the same capability gate as containers (docker / docker-api, aligned with server requireStackAgent).
   bool get hasStacks => hasDocker;
 
-  /// SMART 与 web Disk 页同口径：hardware-monitor 且 metadata.smart 已探测
-  /// （detector/hardware.go 只有 hasSmartctl 才置 smart=true）。
+  /// SMART uses the same criterion as the web Disk page: hardware-monitor and metadata.smart already probed
+  /// (detector/hardware.go only sets smart=true when hasSmartctl is present).
   bool get hasSmart => capabilities.any(
       (c) => c.type == 'hardware-monitor' && c.metadata?['smart'] == true);
 
-  /// NAS 存储观测能力（agent.go DetectNas，无 metadata）。
+  /// NAS storage observability capability (agent.go DetectNas, no metadata).
   bool get hasNas => capabilities.any((c) => c.type == 'nas');
 
-  /// 组网观测能力（detector/overlay.go，四类工具任一可用）。
+  /// Overlay/network observability capability (detector/overlay.go, any of the four tools available).
   bool get hasOverlay => capabilities.any((c) => c.type == 'overlay');
 
-  /// remote-services capability 里的 SSH 服务（agent 上报 running 才返回）。
+  /// The SSH service inside the remote-services capability (only returned when the agent reports running).
   SshService? get sshService {
     for (final c in capabilities) {
       if (c.type != 'remote-services') continue;
@@ -94,7 +94,7 @@ class Agent {
       );
 }
 
-/// 对齐 web services/api.ts Alert（后端 alert 表）。
+/// Aligned with web services/api.ts Alert (backend alert table).
 class Alert {
   final String id;
   final String type; // info / warning / error / success
@@ -128,13 +128,13 @@ class Alert {
       );
 }
 
-/// 对齐 internal/docker ContainerInfo：Go 大写缩写词命名，Created 为 Unix 秒。
+/// Aligned with internal/docker ContainerInfo: Go capitalized-acronym naming, Created is Unix seconds.
 class ContainerInfo {
   final String id;
   final String name;
   final String image;
   final String state; // running / paused / exited / created
-  final String status; // 可读状态串，如 "Up 2 hours"
+  final String status; // human-readable status string, e.g. "Up 2 hours"
   final int created;
 
   ContainerInfo({
@@ -156,7 +156,7 @@ class ContainerInfo {
       );
 }
 
-/// 对齐 POST /api/auth/login 响应：requires_totp 时携带 tmp_token 走二次验证。
+/// Aligned with the POST /api/auth/login response: carries tmp_token for the second verification step when requires_totp is set.
 class LoginResponse {
   final String? token;
   final int? expiresAt;
@@ -187,7 +187,7 @@ class LoginResponse {
       );
 }
 
-/// 对齐 POST /api/auth/totp/verify 响应。
+/// Aligned with the POST /api/auth/totp/verify response.
 class TotpVerifyResponse {
   final String token;
   final int expiresAt;
@@ -213,7 +213,7 @@ class TotpVerifyResponse {
       );
 }
 
-/// 对齐 GET /api/admin/audit/logs 行（web AuditLog 同款 snake_case）。
+/// Aligned with GET /api/admin/audit/logs rows (same snake_case as web AuditLog).
 class AuditLog {
   final int id;
   final String userId;
@@ -253,7 +253,7 @@ class AuditLog {
       );
 }
 
-/// 对齐 web Domain：status/daysRemaining 由后端算好，前端不重算。
+/// Aligned with web Domain: status/daysRemaining are computed by the backend; the frontend does not recompute them.
 class Domain {
   final String id;
   final String name;
@@ -261,7 +261,7 @@ class Domain {
   final String expiryDate;
   final bool autoRenew;
   final String dnsProvider;
-  final String status; // valid / expiring / expired / 空=未知
+  final String status; // valid / expiring / expired / empty = unknown
 
   Domain({
     required this.id,
@@ -284,7 +284,7 @@ class Domain {
       );
 }
 
-/// 对齐 web Certificate（移动端展示子集）。
+/// Aligned with web Certificate (mobile display subset).
 class Certificate {
   final String id;
   final String commonName;
@@ -293,7 +293,7 @@ class Certificate {
   final bool autoRenew;
   final String? acmeProvider;
   final int? daysRemaining;
-  final String status; // valid / expiring / expired / 空=未知
+  final String status; // valid / expiring / expired / empty = unknown
 
   Certificate({
     required this.id,
@@ -318,7 +318,7 @@ class Certificate {
       );
 }
 
-/// 对齐 GET /api/status 聚合（仪表盘四组计数）。
+/// Aligned with the GET /api/status aggregation (four groups of dashboard counts).
 class StatusSummary {
   final int agentsTotal;
   final int agentsOnline;
@@ -355,7 +355,7 @@ class StatusSummary {
   }
 }
 
-/// 对齐 web BackupConfig（agent 侧备份任务）。
+/// Aligned with web BackupConfig (agent-side backup task).
 class BackupConfig {
   final int id;
   final String agentId;
@@ -364,8 +364,8 @@ class BackupConfig {
   final String schedule; // manual / daily@HH:mm / every:Nh
   final bool enabled;
   final String lastStatus; // "" / running / success / failed
-  final int lastRunAt; // unix 秒
-  final int nextRunAt; // manual 恒为 0
+  final int lastRunAt; // unix seconds
+  final int nextRunAt; // always 0 for manual
 
   BackupConfig({
     required this.id,
@@ -394,7 +394,7 @@ class BackupConfig {
       );
 }
 
-/// 对齐 web BackupRun（camelCase，remoteStatus 空=未启用异地）。
+/// Aligned with web BackupRun (camelCase, empty remoteStatus = offsite replication not enabled).
 class BackupRun {
   final int id;
   final int configId;
@@ -402,8 +402,8 @@ class BackupRun {
   final int size;
   final String error;
   final String remoteStatus; // "" / ok / failed
-  final int startedAt; // unix 秒
-  final int finishedAt; // unix 秒
+  final int startedAt; // unix seconds
+  final int finishedAt; // unix seconds
 
   BackupRun({
     required this.id,
@@ -428,13 +428,13 @@ class BackupRun {
       );
 }
 
-/// 对齐 web CronJob（cockpit 名下任务，next_run unix 秒可选）。
+/// Aligned with web CronJob (jobs owned by cockpit, next_run unix seconds optional).
 class CronJob {
   final String name;
   final String schedule;
   final String command;
   final bool enabled;
-  final int nextRun; // 0 或缺省 = 未知
+  final int nextRun; // 0 or absent = unknown
 
   CronJob({
     required this.name,
@@ -453,7 +453,7 @@ class CronJob {
       );
 }
 
-/// 对齐 web CronJobsResult：jobs + 外部条目原文（只读）。
+/// Aligned with web CronJobsResult: jobs + raw external entries (read-only).
 class CronJobsResult {
   final List<CronJob> jobs;
   final String external;
@@ -469,11 +469,11 @@ class CronJobsResult {
       );
 }
 
-/// 对齐 web FileEntry（isDir/isSymlink/mtime unix 秒；uid/gid 旧 agent 可缺省）。
+/// Aligned with web FileEntry (isDir/isSymlink/mtime unix seconds; uid/gid may be absent on older agents).
 class FileEntry {
   final String name;
   final int size;
-  final String mode; // 八进制权限字符串，如 "0644"
+  final String mode; // octal permission string, e.g. "0644"
   final int uid;
   final int gid;
   final int mtime;
@@ -506,7 +506,7 @@ class FileEntry {
       );
 }
 
-/// POST files/list 响应：{dir, entries}。
+/// POST files/list response: {dir, entries}.
 class FileListResult {
   final String dir;
   final List<FileEntry> entries;
@@ -522,7 +522,7 @@ class FileListResult {
 }
 
 
-/// Workbench remote-services 里可用的 SSH 服务端点。
+/// The SSH service endpoint usable from Workbench remote-services.
 class SshService {
   final String host;
   final int port;
@@ -530,7 +530,7 @@ class SshService {
   SshService({required this.host, required this.port});
 }
 
-/// POST /api/remote/tickets 响应（expires_at ISO 字符串，移动端不解析）。
+/// POST /api/remote/tickets response (expires_at is an ISO string, not parsed on mobile).
 class RemoteTicket {
   final String ticket;
   final String expiresAt;
@@ -544,8 +544,8 @@ class RemoteTicket {
 }
 
 
-/// 对齐 agent proxy.status（nginx_provider.go / traefik_provider.go 输出）。
-/// backend 旧 agent 可缺省——按 nginx 兜底。
+/// Aligned with agent proxy.status (output of nginx_provider.go / traefik_provider.go).
+/// backend may be absent on older agents -- falls back to nginx.
 class ProxyStatus {
   final String? backend;
   final bool installed;
@@ -574,7 +574,7 @@ class ProxyStatus {
 
   bool get isTraefik => backend == 'traefik';
 
-  /// 对齐 web 状态卡文案：systemctl / 热加载（file provider）/ nginx -s reload。
+  /// Matches the web status-card copy: systemctl / hot reload (file provider) / nginx -s reload.
   String get reloadModeLabel {
     switch (reloadMode) {
       case 'systemctl':
@@ -587,8 +587,8 @@ class ProxyStatus {
   }
 }
 
-/// 对齐 agent ProxySite（json tag 即 camelCase）。
-/// 列表响应是裁剪版（无 tlsCert/tlsKey/extra），详情/证书路径必须走 site.get。
+/// Aligned with agent ProxySite (json tags are camelCase).
+/// The list response is a trimmed version (no tlsCert/tlsKey/extra); details/cert paths must go through site.get.
 class ProxySite {
   final String name;
   final List<String> serverNames;
@@ -624,8 +624,8 @@ class ProxySite {
         extra: j['extra'] as String? ?? '',
       );
 
-  /// PUT body（json key 对齐 Go proxySitePayload tag）。
-  /// 项目约定：写操作在 endpoints 手拼 map，此处提供组装方法保持字段同源。
+  /// PUT body (json keys aligned with the Go proxySitePayload tags).
+  /// Project convention: write operations hand-assemble the map in endpoints; this assembly method keeps the fields from a single source.
   Map<String, dynamic> toPayload() => {
         'name': name,
         'serverNames': serverNames,
@@ -638,7 +638,7 @@ class ProxySite {
       };
 }
 
-/// 对齐 proxy.site.get 响应：{name, site, content}。
+/// Aligned with the proxy.site.get response: {name, site, content}.
 class ProxySiteDetail {
   final String name;
   final ProxySite site;
@@ -657,7 +657,7 @@ class ProxySiteDetail {
       );
 }
 
-/// proxy 页并发拉取的聚合（status + sites）。
+/// Aggregate of the proxy page's concurrent fetches (status + sites).
 class ProxyViewData {
   final ProxyStatus status;
   final List<ProxySite> sites;
@@ -665,7 +665,7 @@ class ProxyViewData {
   ProxyViewData({required this.status, required this.sites});
 }
 
-/// PUT proxy/sites/{name} 响应：{name, file}（file = 片段文件 basename）。
+/// PUT proxy/sites/{name} response: {name, file} (file = snippet file basename).
 class ProxyApplyResult {
   final String name;
   final String file;
@@ -678,17 +678,17 @@ class ProxyApplyResult {
       );
 }
 
-/// 对齐 web StackView（agent stack.list 条目 + server 侧元数据）。
-/// services 明细移动端不展示，不建模。
+/// Aligned with web StackView (agent stack.list entries + server-side metadata).
+/// services details are not shown on mobile and are not modeled.
 class StackSummary {
   final String agentId;
   final String agentName;
   final String name;
   final int running;
   final int total;
-  final String lastAction; // 最近部署动作，如 up / down
-  final String lastStatus; // 最近部署结果，如 success / failed
-  final int lastDeployedAt; // Unix 秒，0 = 无部署记录
+  final String lastAction; // most recent deploy action, e.g. up / down
+  final String lastStatus; // most recent deploy result, e.g. success / failed
+  final int lastDeployedAt; // Unix seconds, 0 = no deploy record
   final bool online;
 
   StackSummary({
@@ -716,7 +716,7 @@ class StackSummary {
       );
 }
 
-/// 对齐 web StackInfo（agent 侧 stacks 目录自检，M1.5）。
+/// Aligned with web StackInfo (agent-side stacks directory self-check, M1.5).
 class StackInfo {
   final String dir;
   final bool dirWritable;
@@ -738,15 +738,15 @@ class StackInfo {
       );
 }
 
-/// 对齐 web StackTask（stack.task.get 响应；up/down/restart/pull 异步轮询）。
+/// Aligned with web StackTask (stack.task.get response; up/down/restart/pull polled asynchronously).
 class StackTask {
   final String id;
   final String stack;
   final String action; // up / down / restart / pull / delete
   final String status; // running / success / failed
   final String log;
-  final int startedAt; // unix 秒
-  final int finishedAt; // unix 秒，0 = 未结束
+  final int startedAt; // unix seconds
+  final int finishedAt; // unix seconds, 0 = not finished
 
   StackTask({
     required this.id,
@@ -771,13 +771,13 @@ class StackTask {
       );
 }
 
-/// 对齐 web StackCompose（stack.file.get 响应；移动端只读预览，编辑留桌面）。
+/// Aligned with web StackCompose (stack.file.get response; mobile read-only preview, editing left to desktop).
 class StackCompose {
   final String name;
   final String compose;
   final String env;
-  final String composeFile; // agent 侧实际文件路径
-  final int modifiedAt; // unix 秒
+  final String composeFile; // actual file path on the agent side
+  final int modifiedAt; // unix seconds
 
   StackCompose({
     required this.name,
@@ -796,7 +796,7 @@ class StackCompose {
       );
 }
 
-/// GET /api/stacks/agents/{id} 响应：{stacks, info}（info 拉取失败为 null）。
+/// GET /api/stacks/agents/{id} response: {stacks, info} (info is null when the fetch fails).
 class StacksResult {
   final List<StackSummary> stacks;
   final StackInfo? info;
@@ -813,9 +813,9 @@ class StacksResult {
       );
 }
 
-/// SMART 磁盘健康（对齐 internal/agent/rpc smart_parse.go smartDevice 与
-/// web SmartDevice：白名单字段，取不到的数值 Go 侧 omitempty → Dart int?；
-/// health ∈ passed / failed / unknown）。
+/// SMART disk health (aligned with internal/agent/rpc smart_parse.go smartDevice and
+/// web SmartDevice: whitelist fields; numeric values that cannot be fetched are omitempty on the Go side → Dart int?;
+/// health ∈ passed / failed / unknown).
 class SmartDevice {
   final String name;
   final String model;
@@ -861,7 +861,7 @@ class SmartDevice {
       );
 }
 
-/// smart.status 返回（agent 侧只读快照，server 纯转发无包装壳）。
+/// smart.status return (agent-side read-only snapshot, server pure passthrough with no wrapper).
 class SmartStatus {
   final bool available;
   final List<SmartDevice> devices;
@@ -876,10 +876,10 @@ class SmartStatus {
       );
 }
 
-/// NAS 存储观测（对齐 internal/agent/rpc nas_provider.go 与 web NasStatus；
-/// host 为网络 NAS 来源设备名，本地观测为空）。
+/// NAS storage observability (aligned with internal/agent/rpc nas_provider.go and web NasStatus;
+/// host is the source device name of a network NAS; empty for local observation).
 
-/// 存储池 / RAID / 卷组。
+/// Storage pools / RAID / volume groups.
 class NasPool {
   final String name;
   final String kind; // mdadm | zfs | lvm | dsm | truenas | omv
@@ -915,7 +915,7 @@ class NasPool {
       );
 }
 
-/// 本地文件系统挂载容量。
+/// Local filesystem mount capacity.
 class NasMount {
   final String device;
   final String mountPath;
@@ -943,7 +943,7 @@ class NasMount {
       );
 }
 
-/// SMB / NFS 共享导出。
+/// SMB / NFS share exports.
 class NasShare {
   final String protocol; // smb | nfs
   final String name;
@@ -971,7 +971,7 @@ class NasShare {
       );
 }
 
-/// nas.status 返回（多 provider 统一快照）。
+/// nas.status return (unified multi-provider snapshot).
 class NasStatus {
   final bool available;
   final String source;
@@ -1002,8 +1002,8 @@ class NasStatus {
       );
 }
 
-/// GET /api/nas/config（全局巡检配置）；移动端只读 usage_warn_percent
-/// 作挂载容量红高亮阈值，配置修改留桌面端。
+/// GET /api/nas/config (global inspection config); mobile reads only usage_warn_percent
+/// as the mount capacity red-highlight threshold; config editing is left to the desktop client.
 class NasConfig {
   final int scanIntervalSeconds;
   final int usageWarnPercent;
@@ -1017,10 +1017,10 @@ class NasConfig {
       );
 }
 
-/// 组网观测（对齐 internal/agent/rpc overlay_provider.go / overlay_parse.go
-/// 与 web OverlayStatus）。
+/// Overlay/network observability (aligned with internal/agent/rpc overlay_provider.go / overlay_parse.go
+/// and web OverlayStatus).
 
-/// 对端节点（ZT/TS/WG 三源同构，白名单字段）。
+/// Peer nodes (ZT/TS/WG share the same shape across all three sources; whitelist fields).
 class OverlayPeer {
   final String id;
   final String name;
@@ -1062,8 +1062,8 @@ class OverlayPeer {
       );
 }
 
-/// 工具网络（ZT {id,name,status,type,dev,ips} / TS {id,name,status,online,ips}
-/// 键集不同，按并集建模，缺席字段空值呈现）。
+/// Tool networks (ZT {id,name,status,type,dev,ips} / TS {id,name,status,online,ips}
+/// have different key sets; modeled on the union, absent fields render as empty values).
 class OverlayNetwork {
   final String id;
   final String name;
@@ -1096,7 +1096,7 @@ class OverlayNetwork {
       );
 }
 
-/// WireGuard 接口（listenPort 在 wg dump 里是字符串列，宽限解析）。
+/// WireGuard interfaces (listenPort is a string column in the wg dump, parsed leniently).
 class OverlayWGInterface {
   final String name;
   final String listenPort;
@@ -1121,8 +1121,8 @@ class OverlayWGInterface {
       );
 }
 
-/// 单工具观测快照（status ∈ ok | degraded | error | unavailable；
-/// extra 为 frp 分级观测的进程/隧道计数，web 端同样未展开渲染）。
+/// Per-tool observability snapshot (status ∈ ok | degraded | error | unavailable;
+/// extra holds frp's tiered-observation process/tunnel counts; the web side likewise does not expand or render it).
 class OverlayTool {
   final String tool;
   final String status;
@@ -1162,7 +1162,7 @@ class OverlayTool {
       );
 }
 
-/// overlay.status 返回。
+/// overlay.status return.
 class OverlayStatus {
   final List<OverlayTool> tools;
 

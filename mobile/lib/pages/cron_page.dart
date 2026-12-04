@@ -5,8 +5,8 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 定时任务只读视图（M2）：cockpit 任务 + 外部条目原文。
-/// 写操作（增删改 cron job）不在移动端提供——桌面端做。
+/// Read-only view of cron jobs (M2): cockpit jobs + raw external entries.
+/// Write operations (add/edit/delete cron jobs) are not provided on mobile -- they are done on the desktop.
 class CronJobsPage extends ConsumerStatefulWidget {
   const CronJobsPage({super.key, required this.agent});
 

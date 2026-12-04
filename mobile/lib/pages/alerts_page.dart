@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 告警列表 + 全部已读（PUT /alerts/read-all）。
+/// Alert list + mark all read (PUT /alerts/read-all).
 class AlertsPage extends ConsumerStatefulWidget {
   const AlertsPage({super.key});
 

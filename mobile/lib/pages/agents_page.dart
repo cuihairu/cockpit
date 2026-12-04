@@ -12,7 +12,7 @@ import 'smart_page.dart';
 import 'stacks_page.dart';
 import 'terminal_page.dart';
 
-/// 主机列表：hostname · region/zone · 在线徽标 · docker/cron/file 能力入口。
+/// Host list: hostname · region/zone · online badge · docker/cron/file capability entries.
 class AgentsPage extends ConsumerStatefulWidget {
   const AgentsPage({super.key});
 
@@ -34,7 +34,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
         ref.read(apiProvider.future).then((api) => api.agents());
   }
 
-  /// 能力动作单：行点开的完整入口（含终端），trailing 图标是高频捷径。
+  /// Capability action sheet: the full entry points opened by tapping a row (terminal included); trailing icons are the high-frequency shortcuts.
   void _showActions(Agent a) {
     final ssh = a.sshService;
     showModalBottomSheet<void>(
@@ -60,8 +60,8 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
               title: const Text('容器'),
               onTap: () => _push(sheetContext, ContainersPage(agent: a)),
             ),
-          // 动作单内入口，不加 trailing 捷径图标：docker 机常有
-          // 容器+应用部署+cron+文件+反代 五入口，窄屏 trailing 会溢出。
+          // Entries inside the action sheet get no trailing shortcut icons: docker hosts often have
+          // five entries (containers+app deploys+cron+files+reverse proxy) and trailing would overflow on narrow screens.
           if (a.hasStacks)
             ListTile(
               leading: const Icon(Icons.layers),
@@ -86,8 +86,8 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
               title: const Text('反代'),
               onTap: () => _push(sheetContext, ProxyPage(agent: a)),
             ),
-          // M3 观测只读三入口（web 导航语义 Hdd/Database/Cluster；
-          // Icons.lan 已被反代占用，磁盘→storage / NAS→dataset / 组网→hub）
+          // M3 observability read-only trio (web navigation semantics Hdd/Database/Cluster;
+          // Icons.lan is already taken by the reverse proxy: disks→storage / NAS→dataset / overlay→hub)
           if (a.hasSmart)
             ListTile(
               leading: const Icon(Icons.storage),
@@ -211,7 +211,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
   }
 }
 
-/// 容器列表 + start/stop/restart（M1 核心写操作）。
+/// Container list + start/stop/restart (M1 core write operations).
 class ContainersPage extends ConsumerStatefulWidget {
   const ContainersPage({super.key, required this.agent});
 

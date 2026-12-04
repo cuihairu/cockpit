@@ -6,8 +6,8 @@ import '../models/models.dart';
 import '../state/settings.dart';
 import 'proxy_editor.dart';
 
-/// 反代只读视图（M4）：状态卡 + 站点列表 + 配置预览。
-/// 写操作（新建/编辑/删除）不在移动端提供——桌面端做。
+/// Reverse proxy read-only view (M4): status card + site list + config preview.
+/// Write actions (create/edit/delete) are not offered on mobile — they are done on the desktop.
 class ProxyPage extends ConsumerStatefulWidget {
   const ProxyPage({super.key, required this.agent});
 
@@ -247,8 +247,8 @@ class _ProxyPageState extends ConsumerState<ProxyPage> {
     );
   }
 
-  /// 新建/编辑表单（M5）：editing 传站点名 = 编辑（拉详情预填，列表是裁剪版
-  /// 无 tlsCert/tlsKey/extra，必须走 site.get 才能预填全量）。
+  /// Create/edit form (M5): passing a site name as editing = edit (fetch the detail to prefill, since the list is a trimmed
+  /// version without tlsCert/tlsKey/extra; site.get must be called to prefill the full record).
   Future<void> _showEditor(String? name, bool isTraefik) async {
     final api = await ref.read(apiProvider.future);
     ProxySite? editing;

@@ -5,8 +5,8 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 远程文件只读浏览（M2）：目录导航 + 条目详情。
-/// 写操作（写/删/改名/chmod）与文件内容查看不在移动端提供——桌面端做。
+/// Read-only remote file browsing (M2): directory navigation + entry details.
+/// Write operations (write/delete/rename/chmod) and file content viewing are not provided on mobile -- they are done on the desktop.
 class FilesPage extends ConsumerStatefulWidget {
   const FilesPage({super.key, required this.agent, this.initialDir = '/'});
 
@@ -19,7 +19,7 @@ class FilesPage extends ConsumerStatefulWidget {
 
 class _FilesPageState extends ConsumerState<FilesPage> {
   late String _dir;
-  final _stack = <String>[]; // 目录回退栈
+  final _stack = <String>[]; // directory back-navigation stack
   late Future<FileListResult> _future;
 
   @override
@@ -155,7 +155,7 @@ class _FilesPageState extends ConsumerState<FilesPage> {
   }
 
   String _fmtSize(int bytes) {
-    // 与 web 端 formatBytes 同规则：B 整数、KB/MB 一位小数、GB/TB 两位小数
+    // Same rules as the web-side formatBytes: integer B, one decimal for KB/MB, two decimals for GB/TB
     if (bytes <= 0) return '0 B';
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';

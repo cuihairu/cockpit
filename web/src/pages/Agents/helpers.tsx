@@ -9,7 +9,7 @@ import type * as React from 'react'
 import type { Agent } from '@/types'
 import type { RemoteProtocol } from '@/services/remote'
 
-// 虚拟化类型显示配置
+// Virtualization type display config
 export const virtTypeConfig: Record<
   string,
   { label: string; icon: React.ReactNode; color: string }
@@ -26,7 +26,7 @@ export const virtTypeConfig: Record<
   none: { label: '物理机', icon: <DesktopOutlined />, color: 'default' },
 }
 
-// 获取虚拟化显示信息
+// Get virtualization display info
 export const getVirtDisplay = (agent: Agent) => {
   if (agent.virtRole === 'host' || agent.virtType === 'none') {
     return virtTypeConfig.none
@@ -45,8 +45,8 @@ export interface RemoteService {
   running: boolean
 }
 
-// 从 Agent 提取可用的远程服务：优先服务端持久化的 services 字段，
-// 回退能力元数据（口径与 workbench/services.ts 一致）
+// Extract the remote services available on an Agent: prefer the server-side persisted services field,
+// falling back to the capability metadata (same criteria as workbench/services.ts)
 export const getRemoteServices = (agent: Agent | null): RemoteService[] => {
   if (!agent) return []
   if (agent.services && agent.services.length > 0) {
@@ -82,7 +82,7 @@ export const getRemoteServices = (agent: Agent | null): RemoteService[] => {
   return services
 }
 
-// 状态显示配置
+// Status display config
 export const statusConfig: Record<
   string,
   { icon: React.ReactNode; color: string; text: string }
@@ -92,10 +92,10 @@ export const statusConfig: Record<
   error: { icon: <ExclamationCircleOutlined />, color: 'error', text: '异常' },
 }
 
-// 过期判定（与服务端 expireStaleAgents 同口径，D-2026-10-08-3）：
-// last_seen 距今超过阈值即过期——不看 status（服务端 30s sweep 才把假在线
-// 标 offline，UI 不等它，直接按 last_seen 说话）。expireMinutes<=0 = 自动
-// 过期关闭，永不过期；last_seen 缺失/为 0 视为未过期（避免隐藏首帧数据）。
+// Expiry check (same criteria as the server-side expireStaleAgents, D-2026-10-08-3):
+// last_seen older than the threshold means expired -- status is not consulted (the server-side 30s sweep is what
+// marks a falsely online agent offline; the UI does not wait for it and reads last_seen directly). expireMinutes<=0 = auto
+// expiry disabled, never expires; a missing/0 last_seen counts as not expired (avoids hiding first-frame data).
 export const isAgentExpired = (
   agent: Pick<Agent, 'lastSeen'>,
   expireMinutes: number,

@@ -23,9 +23,9 @@ import type { Agent, SmartDevice, SmartStatus } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 
-// 磁盘健康（SMART）：各主机磁盘只读观测 + server 定时巡检告警
-// （见 docs/guide/disk-health-design.md）。server 纯转发不落库，
-// 总览由前端逐 agent 拉取后聚合。
+// Disk health (SMART): read-only observation of each host's disks + server scheduled inspection alerts
+// (see docs/guide/disk-health-design.md). The server purely forwards and persists nothing;
+// the overview is fetched per agent by the frontend and aggregated there.
 
 const HEALTH_META: Record<SmartDevice['health'], { label: string; status: 'success' | 'error' | 'default' }> = {
   passed: { label: '健康', status: 'success' },
@@ -45,7 +45,7 @@ const formatHours = (h?: number) => {
   return `${Math.floor(h / 24)} 天 ${h % 24} 小时`
 }
 
-// 总览行：一块盘（跨主机平铺，主机列区分）
+// Overview row: one disk (flattened across hosts, distinguished by the agent column)
 interface DiskRow extends SmartDevice {
   key: string
   agent: string
@@ -62,7 +62,7 @@ const buildDiskRows = (statuses: { agent: Agent; status: SmartStatus }[]): DiskR
       })
     }
   }
-  // 异常盘排前面：failed > unknown > passed，同级按扇区数倒序
+  // Unhealthy disks first: failed > unknown > passed, ties sorted by sector count descending
   const severity = (r: DiskRow) =>
     r.health === 'failed' ? 0 : r.health === 'unknown' ? 1 : 2
   const badSectors = (r: DiskRow) =>
@@ -72,7 +72,7 @@ const buildDiskRows = (statuses: { agent: Agent; status: SmartStatus }[]): DiskR
   )
 }
 
-// 健康徽标：unknown 时 Tooltip 说明原因（权限/不支持 SMART）
+// Health badge: when unknown, a Tooltip explains the reason (permission/SMART not supported)
 const HealthCell: React.FC<{ dev: SmartDevice }> = ({ dev }) => {
   const meta = HEALTH_META[dev.health] ?? HEALTH_META.unknown
   const badge = <Badge status={meta.status} text={meta.label} />
@@ -88,7 +88,7 @@ const HealthCell: React.FC<{ dev: SmartDevice }> = ({ dev }) => {
 
 const SECTOR_CELL_STYLE = { fontSize: 12 }
 
-// 单主机详情（Collapse 内）：与总览同构，少一列主机
+// Single-host detail (inside the Collapse): same shape as the overview, minus the agent column
 const AgentDiskPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['smart-status', agentId],
@@ -136,7 +136,7 @@ const AgentDiskPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
 const Disk = () => {
   const { data: agents = [] } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 巡检设置编辑态：改动才落本地，未编辑从服务端派生（与 Drift 页同模式）
+  // Inspection settings edit state: only edits land locally; when unedited, derived from the server (same pattern as the Drift page)
   const [scanEdit, setScanEdit] = useState<{ on?: boolean; minutes?: number } | null>(null)
   const [savingScan, setSavingScan] = useState(false)
   const queryClient = useQueryClient()
@@ -166,7 +166,7 @@ const Disk = () => {
     }
   }
 
-  // 带 hardware-monitor + smart 标志的在线 agent（D1）
+  // Online agents carrying the hardware-monitor + smart capability flags (D1)
   const smartAgents = useMemo(
     () =>
       agents.filter(

@@ -12,8 +12,8 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// SSH 终端（M2/D7）：POST tickets 换票据 → WS 子协议握手 → xterm 双向转发。
-/// 协议对齐 web TerminalModal：下行 {type:data|error|close}，上行 {type:input}。
+/// SSH terminal (M2/D7): POST tickets to exchange for a ticket → WS subprotocol handshake → xterm bidirectional forwarding.
+/// Protocol aligned with the web TerminalModal: downstream {type:data|error|close}, upstream {type:input}.
 class TerminalPage extends ConsumerStatefulWidget {
   const TerminalPage({super.key, required this.agent, required this.ssh});
 
@@ -41,9 +41,9 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   }
 
   Future<void> _connect() async {
-    // 重连先取消旧订阅：旧连接的 onDone/onError 不再触发 _fail（W8）。
-    // 旧 channel 稍后在替代连接就绪后关闭，避免未完成握手的 close 阻塞
-    // 新 WebSocket 建连。
+    // On reconnect cancel the old subscription first: the old connection's onDone/onError no longer triggers _fail (W8).
+    // The old channel is closed a little later, once the replacement connection is ready, so a close with an unfinished handshake does not block
+    // establishing the new WebSocket.
     final generation = ++_connectGeneration;
     unawaited(_sub?.cancel());
     _sub = null;
@@ -71,26 +71,26 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       _terminal.onOutput = (data) {
         channel.sink.add(jsonEncode({'type': 'input', 'data': data}));
       };
-      // PTY 尺寸同步：xterm 回调 (cols, rows) → resize 消息 → agent WindowChange
+      // PTY size sync: xterm callback (cols, rows) → resize message → agent WindowChange
       _terminal.onResize = (width, height, pixelWidth, pixelHeight) {
         channel.sink.add(
           jsonEncode({'type': 'resize', 'rows': height, 'cols': width}),
         );
       };
-      // 保存 subscription 以便 dispose 时取消：WS 回调落在真 async 区，
-      // 测试/页面销毁后仍会触发 _fail → setState(defunct)。
+      // Keep the subscription so dispose can cancel it: WS callbacks land in a true async zone,
+      // and would still trigger _fail → setState(defunct) after tests/page destruction.
       _sub = channel.stream.listen(
         (msg) => _onServerMessage(msg as String, generation: generation),
         onError: (Object e) => _fail('连接错误：$e', generation: generation),
         onDone: () => _fail('连接已关闭', generation: generation),
       );
     } catch (e) {
-      // 同帧双击竞态（W8 残余）：旧代请求失败不得误关新代已建立的连接。
-      // 代际已过期说明本 catch 属于被更新的 _connect 取代的旧调用，任何
-      // 对 _channel 的关闭/置空都会破坏新连接的收发，直接弃置。
+      // Same-frame double-click race (W8 residual): a failed old-generation request must not wrongly close a connection the new generation already established.
+      // An expired generation means this catch belongs to an old call superseded by a newer _connect; any
+      // closing/clearing of _channel would break the new connection's send/receive, so just discard it.
       if (generation != _connectGeneration) return;
-      // 新连接失败时旧 channel 仍存活（W8）：关闭僵尸 socket，
-      // 清掉仍指向旧 channel 的 xterm 回调，避免输入发往无人读取的旧流。
+      // When a new connection fails the old channel is still alive (W8): close the zombie socket,
+      // clear the xterm callbacks still pointing at the old channel, avoiding input going to an old stream nobody reads.
       unawaited(_channel?.sink.close());
       _channel = null;
       _terminal.onOutput = null;
@@ -99,7 +99,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     }
   }
 
-  /// ticket 作 WS 子协议；自签名开关同样作用于 wss。
+  /// The ticket acts as the WS subprotocol; the self-signed toggle also applies to wss.
   Future<WebSocketChannel> _openChannel(String ticket) async {
     final server = Uri.parse(ref.read(settingsProvider).serverUrl);
     final wsScheme = server.scheme == 'https' ? 'wss' : 'ws';
@@ -117,8 +117,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
         customClient: client,
       );
     }
-    // 连接期异常由 stream onError 统一呈现；ready 携带同源错误但无
-    // 消费者，显式忽略避免每次握手失败都产生 unhandled async error
+    // Connection-time exceptions are shown uniformly by the stream onError; ready carries the same-origin error but has no
+    // consumer, so ignore it explicitly to avoid an unhandled async error on every handshake failure
     channel.ready.ignore();
     return channel;
   }
@@ -146,9 +146,9 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     if (generation != null && generation != _connectGeneration) return;
     if (!mounted) return;
     setState(() {
-      // 兜底的「连接已关闭」在两种情况下抑制：connected 态的正常关闭
-      // （保持空横幅）、onError 已写入具体错误（连接错误：…）——避免
-      // 紧随其后的 onDone 把可诊断文案冲成无信息量的通用提示
+      // The fallback connection-closed literal (compared verbatim below) is suppressed in two cases:
+      // a normal close while connected (keep an empty banner), or onError already wrote a specific
+      // connection-error message — avoiding onDone overwriting a diagnosable message with a generic one
       final suppressClose =
           msg == '连接已关闭' &&
           (_state == _ConnState.connected || _error.isNotEmpty);

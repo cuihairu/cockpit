@@ -1,29 +1,29 @@
-// 远程文件域类型
-// Agent 远程文件条目（目录直属，不递归）
+// Remote file domain types
+// Agent remote file entry (direct child of a directory, not recursive)
 export interface FileEntry {
   name: string
   size: number
-  mode: string // 八进制权限，如 "0644"
-  uid?: number // 属主 uid（unix；windows/旧 agent 无为 -1 或缺省）
+  mode: string // Octal permission, e.g. "0644"
+  uid?: number // Owner uid (unix; windows/old agent is -1 or absent)
   gid?: number
   mtime: number
   isDir: boolean
   isSymlink: boolean
-  target: string // symlink 目标（仅 isSymlink 时有值）
+  target: string // symlink target (only present when isSymlink)
 }
 
-// file.read 分块结果
+// file.read chunk result
 export interface FileReadResult {
   data: string // base64
   size: number
   eof: boolean
 }
 
-// file.search 文本搜索结果（见 file-manager-design.md D10-D11）
+// file.search text search result (see file-manager-design.md D10-D11)
 export interface FileSearchMatch {
-  path: string // 相对搜索根目录
+  path: string // Relative to the search root directory
   line: number
-  text: string // 命中行（agent 侧已截断 200 字符）
+  text: string // Matched line (already truncated to 200 chars on the agent side)
 }
 
 export interface FileSearchResult {

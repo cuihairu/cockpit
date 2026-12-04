@@ -4,10 +4,10 @@ import 'client.dart';
 
 import '../models/models.dart';
 
-/// 分页响应壳：data + pagination.total。
+/// Paginated response wrapper: data + pagination.total.
 
-/// M1 端点封装。响应形状逐一对齐 web `services/api.ts`：
-/// `/agents` 裸数组、`/alerts` 包 `{data}`、Docker 走 `/docker/agents/{id}` 代理。
+/// M1 endpoint wrappers. Response shapes align one-by-one with web `services/api.ts`:
+/// `/agents` is a bare array, `/alerts` is wrapped in `{data}`, Docker goes through the `/docker/agents/{id}` proxy.
 class CockpitApi {
   CockpitApi(this.client);
 
@@ -86,7 +86,7 @@ extension AuditApi on CockpitApi {
 }
 
 extension ResourceApi on CockpitApi {
-  /// GET /api/status（仪表盘聚合）。
+  /// GET /api/status (dashboard aggregation).
   Future<StatusSummary> status() async {
     final r = await client.dio
         .get<Map<String, dynamic>>('/api/status');
@@ -131,7 +131,7 @@ extension BackupApi on CockpitApi {
         .toList();
   }
 
-  /// POST /api/backups/configs/{id}/run → {status}（手动触发一次）。
+  /// POST /api/backups/configs/{id}/run -> {status} (manually trigger once).
   Future<String> runBackup(int configId) async {
     final r = await client.dio
         .post<Map<String, dynamic>>('/api/backups/configs/$configId/run');
@@ -140,7 +140,7 @@ extension BackupApi on CockpitApi {
 }
 
 extension CronApi on CockpitApi {
-  /// GET /api/agents/{id}/cron/jobs（cockpit 任务 + 外部条目原文）。
+  /// GET /api/agents/{id}/cron/jobs (cockpit jobs + raw external entries).
   Future<CronJobsResult> cronJobs(String agentId) async {
     final r = await client.dio
         .get<Map<String, dynamic>>('/api/agents/$agentId/cron/jobs');
@@ -149,7 +149,7 @@ extension CronApi on CockpitApi {
 }
 
 extension FilesApi on CockpitApi {
-  /// POST /api/agents/{id}/files/list——列目录直属条目（移动端只读浏览）。
+  /// POST /api/agents/{id}/files/list -- list the direct entries of a directory (mobile read-only browsing).
   Future<FileListResult> listFiles(String agentId, String dir) async {
     final r = await client.dio.post<Map<String, dynamic>>(
         '/api/agents/$agentId/files/list',
@@ -160,14 +160,14 @@ extension FilesApi on CockpitApi {
 
 
 extension ProxyApi on CockpitApi {
-  /// GET /api/agents/{id}/proxy/status——反代后端概览。
+  /// GET /api/agents/{id}/proxy/status -- reverse-proxy backend overview.
   Future<ProxyStatus> proxyStatus(String agentId) async {
     final r = await client.dio
         .get<Map<String, dynamic>>('/api/agents/$agentId/proxy/status');
     return ProxyStatus.fromJson(r.data!);
   }
 
-  /// GET /api/agents/{id}/proxy/sites——站点列表（裁剪版，无 tls/extra）。
+  /// GET /api/agents/{id}/proxy/sites -- site list (trimmed version, no tls/extra).
   Future<List<ProxySite>> proxySites(String agentId) async {
     final r = await client.dio
         .get<Map<String, dynamic>>('/api/agents/$agentId/proxy/sites');
@@ -177,16 +177,16 @@ extension ProxyApi on CockpitApi {
         .toList();
   }
 
-  /// GET /api/agents/{id}/proxy/sites/{name}——站点详情 + 渲染后配置全文。
+  /// GET /api/agents/{id}/proxy/sites/{name} -- site details + full rendered config.
   Future<ProxySiteDetail> proxySite(String agentId, String name) async {
     final r = await client.dio.get<Map<String, dynamic>>(
         '/api/agents/$agentId/proxy/sites/$name');
     return ProxySiteDetail.fromJson(r.data!);
   }
 
-  /// PUT /api/agents/{id}/proxy/sites/{name}——应用站点。
-  /// body 完整 ProxySite；**URL name 与 body name 必须一致**（Go 侧
-  /// `payload.Name != name` 即 400 `site name in URL and body must match`）。
+  /// PUT /api/agents/{id}/proxy/sites/{name} -- apply a site.
+  /// The body is a complete ProxySite; **the URL name and the body name must match** (on the Go side
+  /// `payload.Name != name` means 400 `site name in URL and body must match`).
   Future<ProxyApplyResult> applyProxySite(
       String agentId, String name, Map<String, dynamic> body) async {
     final r = await client.dio.put<Map<String, dynamic>>(
@@ -195,37 +195,37 @@ extension ProxyApi on CockpitApi {
     return ProxyApplyResult.fromJson(r.data!);
   }
 
-  /// DELETE /api/agents/{id}/proxy/sites/{name}——删除站点。
+  /// DELETE /api/agents/{id}/proxy/sites/{name} -- delete a site.
   Future<void> deleteProxySite(String agentId, String name) async {
     await client.dio.delete('/api/agents/$agentId/proxy/sites/$name');
   }
 }
 
 extension StackApi on CockpitApi {
-  /// GET /api/stacks/agents/{id}——单 agent stack 列表 + 目录自检信息。
+  /// GET /api/stacks/agents/{id} -- single agent stack list + directory self-check info.
   Future<StacksResult> stacks(String agentId) async {
     final r = await client.dio
         .get<Map<String, dynamic>>('/api/stacks/agents/$agentId');
     return StacksResult.fromJson(r.data!);
   }
 
-  /// GET /api/stacks/agents/{id}/{name}/compose——compose/.env 只读预览。
+  /// GET /api/stacks/agents/{id}/{name}/compose -- compose/.env read-only preview.
   Future<StackCompose> stackCompose(String agentId, String name) async {
     final r = await client.dio.get<Map<String, dynamic>>(
         '/api/stacks/agents/$agentId/$name/compose');
     return StackCompose.fromJson(r.data!);
   }
 
-  /// GET /api/stacks/agents/{id}/tasks/{taskId}——异步任务状态轮询。
+  /// GET /api/stacks/agents/{id}/tasks/{taskId} -- async task status polling.
   Future<StackTask> stackTask(String agentId, String taskId) async {
     final r = await client.dio.get<Map<String, dynamic>>(
         '/api/stacks/agents/$agentId/tasks/$taskId');
     return StackTask.fromJson(r.data!);
   }
 
-  /// POST /api/stacks/agents/{id}/{name}/{action}——up/down/restart/pull，
-  /// 返回 taskId（空串=agent 未回任务 id），终态由 stackTask 轮询。
-  /// 白名单对齐 server 路由面；compose 编辑与 remove 留桌面端。
+  /// POST /api/stacks/agents/{id}/{name}/{action} -- up/down/restart/pull,
+  /// returns taskId (empty string = agent did not return a task id); the terminal state is polled by stackTask.
+  /// The allow-list mirrors the server routing surface; compose editing and remove are left to the desktop client.
   Future<String> stackAction(String agentId, String name, String action) async {
     const allowed = ['up', 'down', 'restart', 'pull'];
     if (!allowed.contains(action)) {
@@ -237,7 +237,7 @@ extension StackApi on CockpitApi {
   }
 }
 
-/// SMART 磁盘健康（per-agent 只读，server 纯转发——响应为裸 map 无包装壳）。
+/// SMART disk health (per-agent read-only, server pure passthrough -- response is a bare map with no wrapper).
 extension SmartApi on CockpitApi {
   Future<SmartStatus> smartStatus(String agentId) async {
     final r = await client.dio
@@ -246,7 +246,7 @@ extension SmartApi on CockpitApi {
   }
 }
 
-/// NAS 存储观测（per-agent 快照 + 全局巡检配置只读）。
+/// NAS storage observability (per-agent snapshot + global inspection config read-only).
 extension NasApi on CockpitApi {
   Future<NasStatus> nasStatus(String agentId) async {
     final r = await client.dio
@@ -254,14 +254,14 @@ extension NasApi on CockpitApi {
     return NasStatus.fromJson(r.data!);
   }
 
-  /// GET /api/nas/config——挂载容量红高亮阈值（usage_warn_percent）。
+  /// GET /api/nas/config -- mount capacity red-highlight threshold (usage_warn_percent).
   Future<NasConfig> nasConfig() async {
     final r = await client.dio.get<Map<String, dynamic>>('/api/nas/config');
     return NasConfig.fromJson(r.data!);
   }
 }
 
-/// 组网观测（per-agent 只读快照）。
+/// Overlay/network observability (per-agent read-only snapshot).
 extension OverlayApi on CockpitApi {
   Future<OverlayStatus> overlayStatus(String agentId) async {
     final r = await client.dio
@@ -271,7 +271,7 @@ extension OverlayApi on CockpitApi {
 }
 
 extension RemoteApi on CockpitApi {
-  /// POST /api/remote/tickets——换取终端 WS 子协议票据（body snake_case 对齐 web）。
+  /// POST /api/remote/tickets -- exchange for a terminal WS subprotocol ticket (body snake_case aligned with web).
   Future<RemoteTicket> createRemoteTicket({
     required String agentId,
     required String host,

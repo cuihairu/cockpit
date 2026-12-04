@@ -5,9 +5,9 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 组网观测页（M3 路线图）：per-agent 只读快照——工具卡（状态/版本/
-/// 网络/对端/WireGuard 接口）+ capability metadata 里的本机虚拟网身份。
-/// join/leave、daemon 启停等写操作留桌面端——「手机看、桌面改」。
+/// Overlay network observability page (M3 roadmap): per-agent read-only snapshot — tool cards (status/version/
+/// networks/peers/WireGuard interfaces) + the local virtual-network identity from capability metadata.
+/// Write actions such as join/leave and daemon start/stop stay on the desktop — "mobile views, desktop edits".
 class OverlayPage extends ConsumerStatefulWidget {
   const OverlayPage({super.key, required this.agent});
 
@@ -32,7 +32,7 @@ class _OverlayPageState extends ConsumerState<OverlayPage> {
         .then((api) => api.overlayStatus(widget.agent.id));
   }
 
-  // 对齐 web Network 页 TOOL_LABELS / STATUS_LABELS / STATUS_COLORS
+  // Aligned with the web Network page TOOL_LABELS / STATUS_LABELS / STATUS_COLORS
   static const _toolLabel = <String, String>{
     'zerotier': 'ZeroTier',
     'tailscale': 'Tailscale',
@@ -49,8 +49,8 @@ class _OverlayPageState extends ConsumerState<OverlayPage> {
 
   String _peerName(OverlayPeer p) => p.name.isNotEmpty ? p.name : p.id;
 
-  /// capability metadata.identity（detector extractIdentity 上报）：
-  /// ZT {nodeId, networks[]} / TS {id, hostName}——缺席字段跳过。
+  /// capability metadata.identity (reported by detector extractIdentity):
+  /// ZT {nodeId, networks[]} / TS {id, hostName} — missing fields are skipped.
   List<String> _identityChips() {
     Map<String, dynamic>? identity;
     for (final c in widget.agent.capabilities) {
@@ -201,8 +201,8 @@ class _OverlayPageState extends ConsumerState<OverlayPage> {
     );
   }
 
-  /// frp 分级观测：extra.frpc/frps 进程态（web 端同样未展开，移动端给一行
-  /// 只读提示；隧道计数需 admin API 配置，呈现留桌面端）。
+  /// frp tiered observability: extra.frpc/frps process state (the web side has not expanded this either, so mobile shows one
+  /// read-only line; tunnel counts require admin API config, presentation stays on the desktop).
   Widget _frpProcesses(OverlayTool t) {
     bool? runningOf(String key) {
       final m = t.extra?[key] as Map<String, dynamic>?;

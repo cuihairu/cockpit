@@ -4,18 +4,18 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:meta/meta.dart';
 
-/// server API 客户端：base URL 可切换、JWT 自动附带、401 刷新重放一次、
-/// 自签证书显式开关（默认严格校验，见 mobile-design D4/D5）。
+/// server API client: switchable base URL, automatic JWT attachment, a single
+/// 401 refresh-and-replay, plus an explicit self-signed cert switch (strict by default; see mobile-design D4/D5).
 class ApiClient {
   ApiClient._(this.dio);
 
-  /// 测试专用：注入预配置的 Dio（mock adapter）。
+  /// Testing only: inject a preconfigured Dio (mock adapter).
   @visibleForTesting
   ApiClient.forTest(this.dio) {
     _installInterceptors();
   }
 
-  /// 测试专用：注入 Dio 并带完整回调（401 刷新链路验证）。
+  /// Testing only: inject a Dio together with the full callbacks (401 refresh chain verification).
   @visibleForTesting
   ApiClient.createWith({
     required this.dio,
@@ -80,12 +80,12 @@ class ApiClient {
       },
       onError: (e, handler) async {
         if (e.response?.statusCode != 401) return handler.next(e);
-        // 刷新请求自身的 401 不再触发刷新（否则无限递归），直接交给 onUnauthorized。
+        // A 401 raised by the refresh request itself no longer triggers a refresh (otherwise infinite recursion); hand it straight to onUnauthorized.
         if (e.requestOptions.extra['skipRefresh'] == true) {
           await _onUnauthorized?.call();
           return handler.next(e);
         }
-        // 401 → 尝试刷新一次并重放；刷新失败视为登出。
+        // 401 -> attempt a single refresh and replay the request; a failed refresh counts as logout.
         try {
           final resp = await dio.post('/api/auth/refresh',
               options: Options(extra: {'skipAuth': true, 'skipRefresh': true}));
@@ -119,7 +119,7 @@ class ApiClient {
 
   void updateToken(String? token) => _token = token;
 
-  /// GET /health（引导页连接测试，无需认证）。
+  /// GET /health (setup page connection test, no authentication required).
   Future<void> health() async {
     await dio.get<String>('/health',
         options: Options(extra: {'skipAuth': true}));

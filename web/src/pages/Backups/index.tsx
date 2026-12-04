@@ -44,7 +44,7 @@ import ServerBackupCard from './ServerBackupCard'
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
-// schedule → 展示文本
+// schedule -> display text
 const scheduleLabel = (s: string): string => {
   if (s === 'manual') return '手动'
   if (s.startsWith('daily@')) return `每日 ${s.slice(6)}`
@@ -69,8 +69,8 @@ const statusTag = (status: string) => {
 const formatTime = (unix: number): string =>
   unix ? dayjs.unix(unix).format('YYYY-MM-DD HH:mm:ss') : '—'
 
-// 备份管理：配置 CRUD + 立即运行 + 运行历史 + 备份文件浏览。
-// 备份文件在 Agent 侧本地生成（tar.gz），server 只做调度与历史。
+// Backup management: config CRUD + run now + run history + backup file browsing.
+// Backup files are generated locally on the agent side (tar.gz); the server only schedules and keeps history.
 const Backups = () => {
   const queryClient = useQueryClient()
   const [editorOpen, setEditorOpen] = useState(false)
@@ -78,7 +78,7 @@ const Backups = () => {
   const [saving, setSaving] = useState(false)
   const [historyFor, setHistoryFor] = useState<BackupConfig | null>(null)
   const [filesFor, setFilesFor] = useState<BackupConfig | null>(null)
-  // 恢复（restore）：表单阶段 → 提交后切任务视图轮询
+  // Restore: form stage -> switch to the task view polling after submission
   const [restoreTarget, setRestoreTarget] = useState<{ cfg: BackupConfig; file: BackupFile } | null>(null)
   const [restoreForm] = Form.useForm<{ destDir: string; confirmName: string }>()
   const [restoreTaskId, setRestoreTaskId] = useState<string | null>(null)
@@ -101,7 +101,7 @@ const Backups = () => {
   const { data: configsData, isLoading } = useQuery({
     queryKey: ['backup-configs'],
     queryFn: () => api.getBackupConfigs(),
-    // 有运行中的备份时轮询，终态自动刷新
+    // Poll while a backup is running; refresh automatically on a terminal state
     refetchInterval: (query) =>
       query.state.data?.configs.some((c) => c.last_status === 'running') ? 5000 : false,
   })
@@ -207,7 +207,7 @@ const Backups = () => {
       setEditorOpen(false)
       invalidate()
     } catch (err) {
-      if (err && typeof err === 'object' && 'errorFields' in err) return // 表单校验错误
+      if (err && typeof err === 'object' && 'errorFields' in err) return // form validation error
       message.error(getApiErrorMessage(err, '保存配置失败'))
     } finally {
       setSaving(false)
@@ -340,7 +340,7 @@ const Backups = () => {
     onError: (err) => message.error(getApiErrorMessage(err, '删除备份文件失败')),
   })
 
-  // 手动补传（M2 D24）：自动推送失败通知后的面板内动作；rclone 幂等可重复点击
+  // Manual re-push (M2 D24): the in-panel action after the automatic push failure notification; rclone is idempotent and can be clicked repeatedly
   const [syncingRemote, setSyncingRemote] = useState<string | null>(null)
   const syncRemoteMutation = useMutation({
     mutationFn: ({ configId, name }: { configId: number; name: string }) => {
@@ -352,7 +352,7 @@ const Backups = () => {
     onSettled: () => setSyncingRemote(null),
   })
 
-  // 下载：axios blob 带 JWT（window.open 带不上 Authorization），createObjectURL 触发保存
+  // Download: an axios blob carries the JWT (window.open cannot attach Authorization); createObjectURL triggers the save
   const [downloading, setDownloading] = useState<string | null>(null)
   const downloadFile = async (configId: number, name: string) => {
     setDownloading(name)
@@ -398,7 +398,7 @@ const Backups = () => {
     }
   }
 
-  // 恢复任务状态轮询（有 taskId 时启用，终态自动停）
+  // Restore task status polling (enabled when there is a taskId, stops automatically on a terminal state)
   const restoreTaskQuery = useQuery({
     queryKey: ['backup-restore-task', restoreTarget?.cfg.id, restoreTaskId],
     queryFn: () => api.getBackupTask(restoreTarget!.cfg.id, restoreTaskId!),
@@ -430,7 +430,7 @@ const Backups = () => {
       dataIndex: 'remoteStatus',
       key: 'remoteStatus',
       width: 90,
-      // 空 = 该次运行未启用异地推送（D20/D21：失败不改本地终态，仅独立提示）
+      // empty = remote push was not enabled for this run (D20/D21: a failure does not change the local terminal state, only a separate notification)
       render: (st: string | undefined, run) => {
         if (!st) return <Typography.Text type="secondary">—</Typography.Text>
         if (st === 'ok') return <Tag color="success">已推送</Tag>

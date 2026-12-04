@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/biometric.dart';
 
-/// 生物识别锁（M2）：biometricLock 开启时盖在已登录 UI 上的启动门。
-/// 认证通过才露出 child；失败/异常停留在蒙层，可重试。
+/// Biometric lock (M2): a startup gate laid over the signed-in UI when biometricLock is on.
+/// child is revealed only once authentication succeeds; failure/exception stays on the overlay, retryable.
 class LockGate extends ConsumerStatefulWidget {
   const LockGate({super.key, required this.child});
 
@@ -49,13 +49,13 @@ class _LockGateState extends ConsumerState<LockGate> {
   @override
   Widget build(BuildContext context) {
     if (!_locked) return widget.child;
-    // 锁定态拦截系统返回/手势：不能靠「返回」绕过解锁门直接退出到桌面，
-    // 也不能让它弹出空白路由。解锁后交回默认行为。
+    // While locked, intercept the system back/gesture: back must not bypass the unlock gate
+    // and exit straight to the desktop, nor should it pop an empty route. After unlocking, hand back the default behavior.
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        // 未解锁时忽略返回，保持蒙层
+        // Ignore back while locked, keep the overlay
       },
       child: Scaffold(
         body: Center(

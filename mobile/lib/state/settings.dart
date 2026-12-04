@@ -7,7 +7,7 @@ import '../api/endpoints.dart';
 import '../theme/app_theme.dart';
 import 'auth.dart';
 
-/// 非敏感配置走 SharedPreferences，token 走 secure storage（D4）。
+/// Non-sensitive settings go to SharedPreferences, the token goes to secure storage (D4).
 class SettingsState {
   const SettingsState({
     this.serverUrl = '',
@@ -22,10 +22,10 @@ class SettingsState {
   final bool allowSelfSigned;
   final bool biometricLock;
 
-  /// 明暗档位：system / light / dark（与 Web 端 UITheme 同名同义）
+  /// Light/dark mode: system / light / dark (same names and semantics as the Web UITheme)
   final String themeMode;
 
-  /// 皮肤 key（与 Web 端 THEME_SKINS 同名同值，见 theme/app_theme.dart）
+  /// Skin key (same names and values as the Web THEME_SKINS, see theme/app_theme.dart)
   final String themeSkin;
 
   final bool loaded;
@@ -71,7 +71,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
     final url = _prefs!.getString(_serverKey) ?? '';
     final selfSigned = _prefs!.getBool(_selfSignedKey) ?? false;
     final biometric = _prefs!.getBool(_biometricKey) ?? false;
-    // 存量 app 无外观键：缺省跟随系统 + 默认皮肤
+    // Pre-existing installs have no appearance keys: default to follow-system + default skin
     final mode = _prefs!.getString(_themeModeKey) ?? 'system';
     final skin = _prefs!.getString(_themeSkinKey) ?? defaultAppSkin;
     state = SettingsState(
@@ -101,7 +101,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
     state = state.copyWith(biometricLock: v);
   }
 
-  /// 切外观即时生效：落盘 + 广播 state，MaterialApp 随之重算主题
+  /// Appearance changes take effect immediately: persist + broadcast state, MaterialApp recomputes its theme
   Future<void> setThemeMode(String mode) async {
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setString(_themeModeKey, mode);
@@ -126,8 +126,8 @@ class SettingsNotifier extends Notifier<SettingsState> {
 final settingsProvider =
     NotifierProvider<SettingsNotifier, SettingsState>(SettingsNotifier.new);
 
-/// 依赖 settings 重建：server URL / 自签开关变化时整个 API 栈重建。
-/// 未配置 server 时读它抛 ServerNotConfigured，由引导流程捕获。
+/// Rebuilt on settings change: the whole API stack rebuilds when the server URL / self-signed toggle changes.
+/// Reading it with no server configured throws ServerNotConfigured, caught by the onboarding flow.
 class ServerNotConfigured implements Exception {
   const ServerNotConfigured();
 }

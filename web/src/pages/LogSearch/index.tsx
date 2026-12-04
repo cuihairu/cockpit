@@ -19,14 +19,14 @@ import type { LogsSearchResult } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { GrepLine } from '@/workbench/LogsPanel'
 
-// 跨机日志联邦检索（logs-design.md M3，web 侧 D16）：
-// server 对全部在线且带 logs capability 的 agent 并行转发既有 logs.query，
-// 按主机分组返回，server 零存储。与 Workbench 单机「日志」Tab 是两条动线
-// （单机深查与实时尾随留在 Workbench）；source 手填——跨机源下拉需 N 次
-// sources 枚举（扇出放大器），设计上回避。
+// Cross-host log federated search (logs-design.md M3, web-side D16):
+// the server fans the existing logs.query out in parallel to every online agent with the logs capability,
+// returns results grouped by host, server keeps zero storage. This and the Workbench single-host "Logs" Tab are two separate flows
+// (single-host deep query and live tailing stay in Workbench); source is typed by hand — a cross-host source dropdown
+// would need N rounds of sources enumeration (a fan-out amplifier), avoided by design.
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
-const MAX_TAIL = 500 // server 同款收窄上限（D11）
+const MAX_TAIL = 500 // same narrowing cap as the server (D11)
 
 const SINCE_OPTIONS = [
   { value: 0, label: '不限' },
@@ -42,7 +42,7 @@ const SKIPPED_REASON: Record<string, string> = {
 }
 
 const LogSearch = () => {
-  // 可选目标：在线且带 logs capability 的 agent（server 侧同规则二次过滤）
+  // Candidate targets: online agents with the logs capability (server re-filters by the same rule)
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
   const logAgents = useMemo(
     () => (agents ?? []).filter((a) => (a.capabilities || []).some((c) => c.type === 'logs')),
@@ -67,7 +67,7 @@ const LogSearch = () => {
     }
     setSearching(true)
     try {
-      // 未指定子集时不传 agents = 全部目标（与 server 缺省语义一致）
+      // When no subset is selected, omit agents = all targets (matches the server's default semantics)
       const res = await api.searchLogs({
         type,
         source: src,

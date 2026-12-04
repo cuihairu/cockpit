@@ -5,7 +5,7 @@ import '../api/endpoints.dart';
 import '../models/models.dart';
 import '../state/settings.dart';
 
-/// 仪表盘：agent 在线/离线、未读告警、error 告警三卡片（M1 只读）。
+/// Dashboard: agent online/offline, unread alerts, and error alerts cards (M1 read-only).
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
 
@@ -14,7 +14,7 @@ class DashboardPage extends ConsumerStatefulWidget {
 }
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
-  // Future.wait 缓存为字段：build 重建不重启加载；下拉刷新时重赋值触发重取。
+  // Future.wait is cached in a field: rebuilding build does not restart the load; reassigning it on pull-to-refresh triggers a refetch.
   Future<List<Object>>? _future;
   CockpitApi? _futureApi;
 
@@ -30,7 +30,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     try {
       await f;
     } catch (_) {
-      // 错误由 FutureBuilder 呈现；onRefresh 自身不冒泡。
+      // Errors are surfaced by the FutureBuilder; onRefresh itself does not rethrow.
     }
   }
 

@@ -1,8 +1,8 @@
 import axios from 'axios'
 import { logger } from '@/utils/logger'
 
-// 审批门 API（docs/guide/workflow-design.md M2d）：高危 Job 提交先落审批，
-// 批准后才派发。等待态在 server 库里（重启不丢待批）；过期未决只能重新提交。
+// Approval gate API (docs/guide/workflow-design.md M2d): high-risk Jobs land in approval first,
+// dispatched only after approval. Pending state lives in the server DB (survives restart); expired undecided can only be resubmitted.
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
 
@@ -12,14 +12,14 @@ export interface Approval {
   target: string
   actor: string
   status: ApprovalStatus
-  /** 命令摘要（agent.exec 的 command 截断，列表视图免点开可辨） */
+  /** Command summary (agent.exec command truncated; identifiable in list view without expanding) */
   summary?: string
-  /** 完整入参（审批人须看到将执行什么） */
+  /** Full input params (the approver must see what will run) */
   parameters?: Record<string, unknown>
   expiresAt?: string
   decidedBy?: string
   decidedAt?: string
-  /** 批准后派发出的 Job（对账用） */
+  /** Job dispatched after approval (for reconciliation) */
   jobId?: string
   createdAt: string
 }
@@ -56,7 +56,7 @@ approvalsClient.interceptors.response.use(
   }
 )
 
-/** 审批台账（倒序；status 过滤，server 侧惰性清扫过期） */
+/** Approval ledger (newest first; status filter, server lazily sweeps expired) */
 export async function listApprovals(status?: ApprovalStatus): Promise<Approval[]> {
   const response = await approvalsClient.get<unknown, { approvals: Approval[] }>('', {
     params: status ? { status } : undefined,
@@ -64,12 +64,12 @@ export async function listApprovals(status?: ApprovalStatus): Promise<Approval[]
   return response.approvals ?? []
 }
 
-/** 批准并派发（重复决策/已过期 409） */
+/** Approve and dispatch (duplicate decision / already-expired returns 409) */
 export async function approveApproval(id: string): Promise<Approval> {
   return approvalsClient.post<unknown, Approval>(`/${encodeURIComponent(id)}/approve`)
 }
 
-/** 驳回（终态，不派发） */
+/** Reject (terminal state, no dispatch) */
 export async function rejectApproval(id: string): Promise<Approval> {
   return approvalsClient.post<unknown, Approval>(`/${encodeURIComponent(id)}/reject`)
 }
