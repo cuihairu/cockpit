@@ -14,31 +14,31 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 服务健康探针与自愈 API（设计见 docs/guide/service-health-design.md）。
-// 挂在 /api/agents/{id}/health 下（serveAPI 的 /agents/ 分支转发到这里）。
+// Service health probe and self-heal API (design in docs/guide/service-health-design.md).
+// Mounted under /api/agents/{id}/health (serveAPI's /agents/ branch forwards here).
 //
-//	GET  /api/agents/{id}/health                        概览：配置 + 运行态（在线实时拉取，离线回落缓存灰态）
-//	PUT  /api/agents/{id}/health                        保存探针/白名单（审计 service_health_config；在线则推送，离线待注册补推）
-//	POST /api/agents/{id}/health/probes/{probeId}/check 立即探测一次（转发 service.health.now，读语义不审计）
+//	GET  /api/agents/{id}/health                        overview: config + runtime state (live pull when online, falls back to cached gray state when offline)
+//	PUT  /api/agents/{id}/health                        save probes/whitelist (audits service_health_config; pushes when online, re-pushed on registration when offline)
+//	POST /api/agents/{id}/health/probes/{probeId}/check run a probe immediately (forwards service.health.now, read semantics, not audited)
 //
-// server 是配置唯一事实源（D3，Setting KV），agent 只持运行副本；校验
-// 规则与 agent 侧 service_health.go 同源（D12 双端同规则），另加 D6 白名单
-// 门：heal 目标不在白名单直接 400，文案指引改 heal=false 只告警。
+// The server is the single source of truth for config (D3, Setting KV); the agent only holds a runtime copy. Validation
+// rules share their origin with the agent-side service_health.go (D12 same rules on both ends), plus the D6 whitelist
+// gate: a heal target not in the whitelist gets a direct 400, with the message pointing to heal=false for alert-only.
 
 const (
-	// ServiceHealthConfigPrefix 探针配置 Setting 键前缀（+agentID）
+	// ServiceHealthConfigPrefix Setting key prefix for probe config (+agentID)
 	ServiceHealthConfigPrefix = "service_health.config."
-	// ServiceHealthStatePrefix 运行态缓存 Setting 键前缀（+agentID，离线灰态）
+	// ServiceHealthStatePrefix Setting key prefix for runtime state cache (+agentID, gray state when offline)
 	ServiceHealthStatePrefix = "service_health.state."
-	// healthConfigBodyLimit PUT 请求体上限（与配置体积上限同量级再加余量）
+	// healthConfigBodyLimit cap on the PUT request body (same order of magnitude as the config size cap plus headroom)
 	healthConfigBodyLimit = 16 << 10
-	// healthMaxConfigBytes 序列化后配置体积上限（Setting.Value 4096 字节，
-	// 留余量；32 条探针全量字段约 10KB，超限属配置异常）
+	// healthMaxConfigBytes cap on the serialized config size (Setting.Value is 4096 bytes,
+	// leave headroom; 32 probes with full fields run about 10KB, exceeding the cap is a config anomaly)
 	healthMaxConfigBytes = 3500
 )
 
-// healthProbeCfg 单条探针定义（镜像 agent 侧 rpc.HealthProbe 的 JSON 形态，
-// server 不 import agent 包——双端只共享协议，与 smartScanDevice 同纪律）
+// healthProbeCfg single probe definition (mirrors the JSON shape of agent-side rpc.HealthProbe;
+// the server does not import the agent package — both ends share only the protocol, same discipline as smartScanDevice)
 type healthProbeCfg struct {
 	ID                  string `json:"id"`
 	Type                string `json:"type"`
@@ -53,7 +53,7 @@ type healthProbeCfg struct {
 	MaxRestartsInWindow int    `json:"maxRestartsInWindow"`
 }
 
-// healthConfigRecord 探针配置存储记录（含审计元数据）
+// healthConfigRecord probe config storage record (including audit metadata)
 type healthConfigRecord struct {
 	Probes    []healthProbeCfg `json:"probes"`
 	Whitelist []string         `json:"whitelist"`
@@ -61,7 +61,7 @@ type healthConfigRecord struct {
 	UpdatedBy string           `json:"updatedBy"`
 }
 
-// healthHealRecView 最近自愈决策（镜像 agent 侧 healthHealRec）
+// healthHealRecView latest self-heal decision (mirrors agent-side healthHealRec)
 type healthHealRecView struct {
 	Time       int64  `json:"time"`
 	Unit       string `json:"unit"`
@@ -70,9 +70,9 @@ type healthHealRecView struct {
 	DurationMs int64  `json:"durationMs"`
 }
 
-// healthWindowView 故障窗口（镜像 agent 侧 core/healthprobe.Window，
-// P6 三语义）：EndedAt 零值表示仍在故障中；[StartedAt, EndedAt] 即
-// 「什么时间段服务不可用」的回查答案，Semantics 留痕判定语义。
+// healthWindowView fault window (mirrors agent-side core/healthprobe.Window,
+// P6 three semantics): zero EndedAt means still in fault; [StartedAt, EndedAt] is
+// the look-back answer to "what time span was the service unavailable"; Semantics records the decision semantics.
 type healthWindowView struct {
 	Target    string    `json:"target"`
 	Semantics string    `json:"semantics"`
@@ -81,8 +81,8 @@ type healthWindowView struct {
 	LastError string    `json:"lastError"`
 }
 
-// healthStateEntry 单探针运行态（镜像 agent 侧 healthProbeState，P6：
-// 判定语义与故障窗口随状态上行——openWindow 非空 ⟺ 判定期 Faulty）
+// healthStateEntry per-probe runtime state (mirrors agent-side healthProbeState, P6:
+// decision semantics and fault window travel up with the state — openWindow non-nil ⟺ Faulty in the decided period)
 type healthStateEntry struct {
 	Status           string             `json:"status"`
 	Semantics        string             `json:"semantics"`
@@ -94,18 +94,18 @@ type healthStateEntry struct {
 	RecentWindows    []healthWindowView `json:"recentWindows"`
 }
 
-// healthStateCache 运行态缓存（离线灰态 + GET 回落）
+// healthStateCache runtime state cache (gray state when offline + GET fallback)
 type healthStateCache struct {
 	States    map[string]healthStateEntry `json:"states"`
 	UpdatedAt int64                       `json:"updatedAt"`
 }
 
-// healthProbeIDRe 探针 id 白名单（agent 侧 healthProbeIDRe 同规则）
+// healthProbeIDRe probe id whitelist (same rules as agent-side healthProbeIDRe)
 var healthProbeIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-// validateHealthProbes server 侧配置校验（D12 + D6）：缺省补齐 + 形状/
-// 范围白名单 + heal 目标必须在白名单内。与 agent 侧 validateHealthConfig
-// 同规则——规则简单（十几条范围判断），双端各自维护不抽公共包。
+// validateHealthProbes server-side config validation (D12 + D6): fill in defaults + shape/
+// range whitelist + the heal target must be inside the whitelist. Same rules as the agent-side
+// validateHealthConfig — the rules are simple (a dozen-odd range checks), maintained separately on both ends without extracting a shared package.
 func validateHealthProbes(probes []healthProbeCfg, whitelist map[string]bool) error {
 	if len(probes) == 0 {
 		return fmt.Errorf("probes must not be empty")
@@ -125,8 +125,8 @@ func validateHealthProbes(probes []healthProbeCfg, whitelist map[string]bool) er
 		seen[p.ID] = true
 		switch p.Type {
 		case "http":
-			// 形状细校在 agent 侧执行器（url.Parse 双端一致）；这里挡
-			// 明显的 scheme 拼写
+			// detailed shape validation lives in the agent-side executor (url.Parse identical on both ends); here only
+			// obvious scheme misspellings are blocked
 			if !strings.HasPrefix(p.Target, "http://") && !strings.HasPrefix(p.Target, "https://") {
 				return fmt.Errorf("probe %q: http target must start with http:// or https://", p.ID)
 			}
@@ -137,7 +137,7 @@ func validateHealthProbes(probes []healthProbeCfg, whitelist map[string]bool) er
 				return fmt.Errorf("probe %q: expectStatus %d out of range [100,599]", p.ID, p.ExpectStatus)
 			}
 		case "tcp":
-			// host:port 形状由 agent 侧执行器细校；server 只挡空 target
+			// the host:port shape is validated in detail by the agent-side executor; the server only blocks empty targets
 			if p.Target == "" {
 				return fmt.Errorf("probe %q: tcp target is required (host:port)", p.ID)
 			}
@@ -179,7 +179,7 @@ func validateHealthProbes(probes []healthProbeCfg, whitelist map[string]bool) er
 		if !serviceUnitNamePattern.MatchString(p.Unit) {
 			return fmt.Errorf("probe %q: heal unit %q must be a *.service unit", p.ID, p.Unit)
 		}
-		// D6 白名单门：自愈目标必须显式点名；只想告警请关 heal
+		// D6 whitelist gate: self-heal targets must be named explicitly; if you only want alerts, turn heal off
 		if !whitelist[p.Unit] {
 			return fmt.Errorf("probe %q: heal unit %q is not in the self-heal whitelist; add it to whitelist, or set heal=false for alert-only", p.ID, p.Unit)
 		}
@@ -204,8 +204,8 @@ func validateHealthProbes(probes []healthProbeCfg, whitelist map[string]bool) er
 	return nil
 }
 
-// loadHealthConfig 读配置记录；未配置/读失败返回 nil（无配置是常态，
-// 与 acme_scan 等 GetSetting 读径同口径）；JSON 损坏才作为错误上抛
+// loadHealthConfig reads the config record; unconfigured/read failure returns nil (no config is the normal state,
+// same convention as the acme_scan-style GetSetting read paths); only corrupted JSON is thrown up as an error
 func (s *Server) loadHealthConfig(agentID string) (*healthConfigRecord, error) {
 	raw, err := s.db.GetSetting(ServiceHealthConfigPrefix + agentID)
 	if err != nil || raw == "" {
@@ -218,8 +218,8 @@ func (s *Server) loadHealthConfig(agentID string) (*healthConfigRecord, error) {
 	return &rec, nil
 }
 
-// handleAgentHealthAPI 分发 /api/agents/{id}/health{,/probes/{id}/check}
-// rest 是 "/agents/" 之后的部分（形如 "a1/health" 或 "a1/health/probes/p/check"）
+// handleAgentHealthAPI dispatches /api/agents/{id}/health{,/probes/{id}/check}
+// rest is the part after "/agents/" (shaped like "a1/health" or "a1/health/probes/p/check")
 func (s *Server) handleAgentHealthAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/health"
 	idx := strings.Index(rest, suffix)
@@ -247,8 +247,8 @@ func (s *Server) handleAgentHealthAPI(w http.ResponseWriter, r *http.Request, re
 	}
 }
 
-// handleHealthOverview GET：配置 + 运行态。在线实时拉取（drain=false，
-// 事件留给归集循环）并顺带刷新缓存；失败/离线回落缓存灰态（D8）。
+// handleHealthOverview GET: config + runtime state. Live pull when online (drain=false,
+// events left for the aggregation loop) also refreshes the cache; failure/offline falls back to the cached gray state (D8).
 func (s *Server) handleHealthOverview(w http.ResponseWriter, r *http.Request, agentID string) {
 	config, err := s.loadHealthConfig(agentID)
 	if err != nil {
@@ -279,8 +279,8 @@ func (s *Server) handleHealthOverview(w http.ResponseWriter, r *http.Request, ag
 	})
 }
 
-// fetchHealthStates 调 agent service.health.status；drain=true 仅供归集
-// 循环（事件取走即清），仪表盘读路径恒 drain=false 防止事件被浏览吞掉
+// fetchHealthStates calls agent service.health.status; drain=true is only for the aggregation
+// loop (events cleared once taken); the dashboard read path is always drain=false to keep browsing from swallowing events
 func (s *Server) fetchHealthStates(agentID string, drain bool) (map[string]healthStateEntry, error) {
 	resp, err := s.CallAgent(agentID, "service.health.status", map[string]interface{}{"drain": drain})
 	if err != nil {
@@ -306,8 +306,8 @@ func (s *Server) fetchHealthStates(agentID string, drain bool) (map[string]healt
 	return payload.States, nil
 }
 
-// handleHealthConfigSave PUT：校验（D12/D6）→ 落 Setting KV → 在线推送 →
-// 审计 service_health_config。离线保存成功（pushed=false，注册上线补推）。
+// handleHealthConfigSave PUT: validate (D12/D6) → persist to Setting KV → push when online →
+// audit service_health_config. Offline the save still succeeds (pushed=false, re-pushed when registration brings it online).
 func (s *Server) handleHealthConfigSave(w http.ResponseWriter, r *http.Request, agentID string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, healthConfigBodyLimit))
 	if err != nil {
@@ -335,7 +335,7 @@ func (s *Server) handleHealthConfigSave(w http.ResponseWriter, r *http.Request, 
 		rec.UpdatedBy = userInfo.Username
 	}
 	rec.UpdatedAt = timeNowUnix()
-	// 元数据先落结构再序列化：体积上限按最终落库字节计
+	// metadata lands in the struct before serialization: the size cap counts the final bytes stored
 	raw, err := healthJSONMarshal(rec)
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "marshal config: "+err.Error())
@@ -372,7 +372,7 @@ func (s *Server) handleHealthConfigSave(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-// handleHealthProbeCheck POST：立即探测一次（诊断动作，读语义不审计 D9）
+// handleHealthProbeCheck POST: run a probe immediately (a diagnostic action, read semantics, not audited, D9)
 func (s *Server) handleHealthProbeCheck(w http.ResponseWriter, r *http.Request, agentID, probeID string) {
 	resp, err := s.CallAgent(agentID, "service.health.now", map[string]interface{}{"id": probeID})
 	if err != nil {
@@ -395,7 +395,7 @@ func (s *Server) handleHealthProbeCheck(w http.ResponseWriter, r *http.Request, 
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// loadHealthStateCache 读离线灰态缓存；无缓存返回 nil
+// loadHealthStateCache reads the offline gray-state cache; returns nil when there is no cache
 func (s *Server) loadHealthStateCache(agentID string) *healthStateCache {
 	raw, err := s.db.GetSetting(ServiceHealthStatePrefix + agentID)
 	if err != nil || raw == "" {
@@ -408,7 +408,7 @@ func (s *Server) loadHealthStateCache(agentID string) *healthStateCache {
 	return &cached
 }
 
-// cacheHealthState 写运行态缓存（失败只记日志，灰态是尽力而为）
+// cacheHealthState writes the runtime state cache (failures only log; the gray state is best-effort)
 func (s *Server) cacheHealthState(agentID string, states map[string]healthStateEntry) {
 	raw, err := healthJSONMarshal(healthStateCache{States: states, UpdatedAt: timeNowUnix()})
 	if err != nil {
@@ -417,10 +417,10 @@ func (s *Server) cacheHealthState(agentID string, states map[string]healthStateE
 	_ = s.db.SetSetting(ServiceHealthStatePrefix+agentID, string(raw))
 }
 
-// pushServiceHealthConfig 把库内配置推给 agent（注册上线补推与保存后推送
-// 共用）；agent 离线/推送失败返回 false（配置已落库，不阻塞保存）。
-// params 直接带类型化值：CallAgent 在 wire 上统一 JSON 序列化，与手工
-// 转 map 等价且免掉不可达的二次 marshal/unmarshal 错误分支
+// pushServiceHealthConfig pushes the stored config to the agent (shared by the on-registration
+// re-push and the post-save push); agent offline/push failure returns false (config already persisted, does not block the save).
+// params carries typed values directly: CallAgent uniformly JSON-serializes on the wire, equivalent to a manual
+// map conversion and it avoids the unreachable second marshal/unmarshal error branch
 func (s *Server) pushServiceHealthConfig(agentID string) bool {
 	rec, err := s.loadHealthConfig(agentID)
 	if err != nil || rec == nil {
@@ -433,10 +433,10 @@ func (s *Server) pushServiceHealthConfig(agentID string) bool {
 	return true
 }
 
-// timeNowUnix 当前 unix 秒（var 仅为测试可注入）
+// timeNowUnix current unix seconds (a var only so tests can inject it)
 var timeNowUnix = func() int64 { return time.Now().Unix() }
 
-// healthJSONMarshal json.Marshal 注入点（行为中性，stdinPipeFn 先例）：
-// 四个调用点（配置落库、状态缓存、fetch/drain 的 Data 重编码）的对象都是
-// 解码后的纯 JSON 数据，真实错误路径不可达，仅供测试覆盖防御分支
+// healthJSONMarshal json.Marshal injection point (behavior-neutral, following the stdinPipeFn precedent):
+// the objects at the four call sites (config persistence, state cache, re-encoding of fetch/drain Data) are all
+// decoded pure JSON data; the real error path is unreachable — it exists only so tests can cover the defensive branch
 var healthJSONMarshal = json.Marshal

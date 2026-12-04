@@ -13,29 +13,29 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// Workflow 编排 API（设计见 docs/guide/workflow-design.md）。
+// Workflow orchestration API (design see docs/guide/workflow-design.md).
 //
-//	GET|POST /api/workflows                 定义列表/创建
-//	GET|PUT|DELETE /api/workflows/{id}      定义详情/更新/删除
-//	POST /api/workflows/{id}/run            创建 run 并后台推进（W8 重入 409）
-//	GET  /api/workflows/{id}/runs           该定义的 run 台账
-//	GET  /api/workflow-runs/{rid}           run 详情（含步骤快照）
-//	POST /api/workflow-runs/{rid}/cancel    取消 run（W3：停止推进后续步骤）
+//	GET|POST /api/workflows                 definition list/create
+//	GET|PUT|DELETE /api/workflows/{id}      definition details/update/delete
+//	POST /api/workflows/{id}/run            create a run and advance it in the background (W8 re-entrancy 409)
+//	GET  /api/workflows/{id}/runs           run ledger for this definition
+//	GET  /api/workflow-runs/{rid}           run details (with step snapshots)
+//	POST /api/workflow-runs/{rid}/cancel    cancel a run (W3: stop advancing subsequent steps)
 //
-// 步骤即 Job（W5）：每步建真实 Job 进统一台账，编排器只是 server 侧
-// goroutine 状态机，等的是与单条 Job 相同的 RPC。
+// Steps are Jobs (W5): each step creates a real Job in the unified ledger, the orchestrator is just a server-side
+// goroutine state machine, waiting on the same RPC as an individual Job.
 type workflowPayload struct {
 	Name        string             `json:"name"`
 	Description string             `json:"description"`
 	Steps       []jobCreatePayload `json:"steps"`
 }
 
-// workflowStepRun 步骤运行态快照（持久化在 run.Steps JSON 里）
+// workflowStepRun step run-state snapshot (persisted in the run.Steps JSON)
 type workflowStepRun struct {
 	Name            string                  `json:"name"`
 	Type            string                  `json:"type"`
 	Target          string                  `json:"target"`
-	Targets         []workflowStepTargetRun `json:"targets,omitempty"` // 扇出步逐台结果（M2b F6，单目标步恒空）
+	Targets         []workflowStepTargetRun `json:"targets,omitempty"` // per-machine results of a fan-out step (M2b F6, always empty for single-target steps)
 	Status          string                  `json:"status"`
 	JobID           string                  `json:"jobId,omitempty"`
 	Attempts        int                     `json:"attempts"`
@@ -43,8 +43,8 @@ type workflowStepRun struct {
 	ContinueOnError bool                    `json:"continueOnError,omitempty"`
 }
 
-// workflowStepTargetRun 扇出步单台结果（M2b F6）：Status 用 JobStatus* 同款
-// 词表（pending=未跑到，cancelled=run 取消时未跑到的目标）
+// workflowStepTargetRun single-machine result of a fan-out step (M2b F6): Status uses the same
+// vocabulary as JobStatus* (pending=not reached yet, cancelled=a target not reached when the run was cancelled)
 type workflowStepTargetRun struct {
 	AgentID    string `json:"agentId"`
 	Status     string `json:"status"`
@@ -53,8 +53,8 @@ type workflowStepTargetRun struct {
 	StopReason string `json:"stopReason,omitempty"`
 }
 
-// workflowStepStatusSkipped 跳过步快照状态（M2e G4）：步级词表新态——
-// 如实陈述「没跑」，与 pending（还没轮到）区分；JobStatus 词表不加词
+// workflowStepStatusSkipped skipped-step snapshot status (M2e G4): a new step-level vocabulary state —
+// truthfully states "did not run", distinguished from pending (not yet reached); the JobStatus vocabulary is not extended
 const workflowStepStatusSkipped = "skipped"
 
 type stepOptions struct {
@@ -63,8 +63,8 @@ type stepOptions struct {
 	Retry           int
 }
 
-// handleWorkflowAPI 分发 /api/workflows[/{id}[/run|/runs]] 与 /api/workflow-runs/{rid}[/cancel]
-// （挂在 api.go 中央分发器，认证由外层 /api/ 中间件统一承担）
+// handleWorkflowAPI dispatches /api/workflows[/{id}[/run|/runs]] and /api/workflow-runs/{rid}[/cancel]
+// (mounted on the api.go central dispatcher, authentication handled uniformly by the outer /api/ middleware)
 func (s *Server) handleWorkflowAPI(w http.ResponseWriter, r *http.Request, path string) {
 	if strings.HasPrefix(path, "/workflow-runs") {
 		s.handleWorkflowRunsAPI(w, r, path)
@@ -73,7 +73,7 @@ func (s *Server) handleWorkflowAPI(w http.ResponseWriter, r *http.Request, path 
 	s.handleWorkflowsAPI(w, r, path)
 }
 
-// handleWorkflowsAPI 分发 /api/workflows[/{id}[/run|/runs]]
+// handleWorkflowsAPI dispatches /api/workflows[/{id}[/run|/runs]]
 func (s *Server) handleWorkflowsAPI(w http.ResponseWriter, r *http.Request, path string) {
 	switch {
 	case path == "/workflows" && r.Method == http.MethodGet:
@@ -111,7 +111,7 @@ func (s *Server) handleWorkflowsAPI(w http.ResponseWriter, r *http.Request, path
 	}
 }
 
-// handleWorkflowRunsAPI 分发 /api/workflow-runs/{rid}[/cancel]
+// handleWorkflowRunsAPI dispatches /api/workflow-runs/{rid}[/cancel]
 func (s *Server) handleWorkflowRunsAPI(w http.ResponseWriter, r *http.Request, path string) {
 	rest := strings.TrimPrefix(path, "/workflow-runs/")
 	if rest == "" {
@@ -133,11 +133,11 @@ func (s *Server) handleWorkflowRunsAPI(w http.ResponseWriter, r *http.Request, p
 	s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
 }
 
-// stepOutputRefRe 步骤输出引用 {{steps.NAME.output}}（M2a V1）。NAME 为
-// 步骤 name；仅此一种 token 形态参与替换，其余 {{...}} 原样保留（V6）。
+// stepOutputRefRe step output reference {{steps.NAME.output}} (M2a V1). NAME is the step name;
+// only this token form participates in substitution, all other {{...}} are kept verbatim (V6).
 var stepOutputRefRe = regexp.MustCompile(`\{\{steps\.([A-Za-z0-9_-]+)\.output\}\}`)
 
-// collectStepRefs 递归收集参数树 string 值里的输出引用名
+// collectStepRefs recursively collects output reference names from string values in the parameter tree
 func collectStepRefs(v interface{}, into map[string]bool) {
 	switch t := v.(type) {
 	case string:
@@ -155,10 +155,10 @@ func collectStepRefs(v interface{}, into map[string]bool) {
 	}
 }
 
-// validateWorkflowPayload 定义校验：name ≤64、步骤 1-20 且逐项过 Job 校验
-// （type 白名单/target/command/timeout 沿用 P1 各限，W12）；step.name 同
-// workflow 内唯一；输出引用与 depends_on 都必须指向更靠前的步骤（M2a V2/
-// M2e G2——顺序链语义下前向/自引用运行期必拿空值或无意义，保存期拒绝）
+// validateWorkflowPayload definition validation: name <=64, steps 1-20 each passing Job validation
+// (type allowlist/target/command/timeout follow the P1 limits, W12); step.name unique within the workflow; output
+// references and depends_on must both point to earlier steps (M2a V2/M2e G2 — under sequential-chain semantics forward/self
+// references would get empty or meaningless values at run time, so they are rejected at save time)
 func validateWorkflowPayload(p *workflowPayload) error {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" {
@@ -182,7 +182,7 @@ func validateWorkflowPayload(p *workflowPayload) error {
 		if err := validateStepTargets(step); err != nil {
 			return fmt.Errorf("steps[%d]: %w", i, err)
 		}
-		// name 提取须类型断言——fmt.Sprint(缺失键) 得 "<nil>" 会漏校验
+		// name extraction must use a type assertion — fmt.Sprint(missing key) yields "<nil>" and would slip past validation
 		_, name := stepOptionsFromParams(step)
 		if name == "" {
 			return fmt.Errorf("steps[%d]: parameters.name is required", i)
@@ -205,13 +205,13 @@ func validateWorkflowPayload(p *workflowPayload) error {
 	return nil
 }
 
-// stepOptionsFromParams 提取步骤可选参数（timeout_s/continue_on_error/retry/name）
-// workflowMaxTargets 扇出目标数上限（M2b F1）：个人 infra 规模 sanity 闸，
-// 与 WorkflowMaxSteps 同量级的防误用边界
+// stepOptionsFromParams extracts step optional parameters (timeout_s/continue_on_error/retry/name)
+// workflowMaxTargets upper limit of fan-out target count (M2b F1): a sanity gate for personal infra scale,
+// an anti-misuse boundary of the same order as WorkflowMaxSteps
 const workflowMaxTargets = 20
 
-// validateStepTargets 扇出目标数组校验（M2b F1）：与 target 互斥、条目非空、
-// 去重、≤20 台。单目标步（无 targets）恒过。
+// validateStepTargets fan-out target array validation (M2b F1): mutually exclusive with target, non-empty entries,
+// deduplicated, <=20 machines. Single-target steps (without targets) always pass.
 func validateStepTargets(step *jobCreatePayload) error {
 	if len(step.Targets) == 0 {
 		return nil
@@ -236,10 +236,10 @@ func validateStepTargets(step *jobCreatePayload) error {
 	return nil
 }
 
-// validateStepDependsOn 依赖声明校验（M2e G1/G2）：条目 trim 后非空、列表内
-// 去重、只能指向更靠前已声明的 name（seen 随循环累积，自引用天然不在）——
-// 数组序即拓扑序，编排器循环顺序零改动；前向/未知引用与 M2a V2 输出引用
-// 同措辞拒绝，环在构造上不可能，无需运行期环检测。无 depends_on 恒过。
+// validateStepDependsOn dependency declaration validation (M2e G1/G2): entries non-empty after trim, deduplicated within
+// the list, may only point to earlier already-declared names (seen accumulates with the loop, so self-reference is naturally
+// absent) — array order is topological order, zero change to the orchestrator's loop order; forward/unknown references
+// rejected with the M2a V2 output-reference wording, cycles impossible by construction, no runtime detection. No depends_on always passes.
 func validateStepDependsOn(step *jobCreatePayload, seen map[string]bool) error {
 	if len(step.DependsOn) == 0 {
 		return nil
@@ -281,8 +281,8 @@ func stepOptionsFromParams(p *jobCreatePayload) (stepOptions, string) {
 	return opts, name
 }
 
-// sanitizeStepParams 剥离编排元参数（name/continue_on_error/retry），只留
-// Job 类型自身参数下发 agent
+// sanitizeStepParams strips orchestration meta-parameters (name/continue_on_error/retry), leaving only
+// Job-type parameters to be dispatched to the agent
 func sanitizeStepParams(params map[string]interface{}) map[string]interface{} {
 	out := make(map[string]interface{}, len(params))
 	for k, v := range params {
@@ -295,7 +295,7 @@ func sanitizeStepParams(params map[string]interface{}) map[string]interface{} {
 	return out
 }
 
-// workflowView 定义视图：Steps 解析为对象返回
+// workflowView definition view: Steps is parsed into an object and returned
 type workflowView struct {
 	ID          string             `json:"id"`
 	Name        string             `json:"name"`
@@ -325,7 +325,7 @@ func toWorkflowView(wf *storage.Workflow) workflowView {
 	return v
 }
 
-// workflowRunView run 视图：Steps 快照解析为对象返回
+// workflowRunView run view: the Steps snapshot is parsed into an object and returned
 type workflowRunView struct {
 	ID           string            `json:"id"`
 	WorkflowID   string            `json:"workflowId"`
@@ -379,7 +379,7 @@ func (s *Server) handleWorkflowGet(w http.ResponseWriter, r *http.Request, id st
 	s.writeJSON(w, http.StatusOK, toWorkflowView(wf))
 }
 
-// decodeWorkflowPayload 公共入参解码（创建/更新共用）
+// decodeWorkflowPayload shared request decoding (used by both create and update)
 func (s *Server) decodeWorkflowPayload(w http.ResponseWriter, r *http.Request) (*workflowPayload, bool) {
 	var payload workflowPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -430,8 +430,8 @@ func (s *Server) handleWorkflowUpdate(w http.ResponseWriter, r *http.Request, id
 		s.handleError(w, r, http.StatusNotFound, "workflow not found")
 		return
 	}
-	// active run 在途时定义不得变更（推进中的编排器读的是自己的快照，但
-	// 台账一致性要求运行期间定义冻结）
+	// The definition must not change while an active run is in flight (the advancing orchestrator reads its own snapshot, but
+	// ledger consistency requires the definition to be frozen for the duration of the run)
 	if active, err := s.db.ActiveWorkflowRun(id); err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "failed to check active run")
 		return

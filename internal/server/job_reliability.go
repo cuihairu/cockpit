@@ -17,26 +17,26 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// Job 可靠性（P0 Agent 第三片，见 docs/design/task-recovery-design.md）：
-// 任务身份/目标去重（§6.1）、人工重试审计（§6.2）、执行窗口门控（§6.3）、
-// 重启遗留孤儿清扫接线（§6 表格）。自动重试明确不做（决策项 31：不自动重放
-// 所有 failed/pending、不承诺任意脚本恰好执行一次）。
+// Job reliability (P0 Agent third slice, see docs/design/task-recovery-design.md):
+// task identity/target dedup (§6.1), manual retry audit (§6.2), execution window gating (§6.3),
+// and wiring for the restart-orphan sweep (§6 table). Automatic retry is explicitly not done (decision item 31: no automatic replay
+// of all failed/pending, and no promise that arbitrary scripts execute exactly once).
 
-// jobDedupKey 计算去重键（§6.1）：type + target + 规范化 params 的 SHA-256。
-// json.Marshal(map) 键序稳定（Go 按 key 排序），同一 params 对象序列化
-// 结果确定；params nil 与空 map 同键（语义等价）。
+// jobDedupKey computes the dedup key (§6.1): SHA-256 of type + target + normalized params.
+// json.Marshal(map) has stable key order (Go sorts by key), so the same params object serializes
+// deterministically; params nil and empty map share the same key (semantically equivalent).
 func jobDedupKey(jobType, target string, params map[string]interface{}) string {
 	if params == nil {
-		params = map[string]interface{}{} // nil 与空 map 同键（语义等价）
+		params = map[string]interface{}{} // nil and empty map share the same key (semantically equivalent)
 	}
 	raw, _ := json.Marshal(params)
 	sum := sha256.Sum256([]byte(jobType + "\x00" + target + "\x00" + string(raw)))
 	return hex.EncodeToString(sum[:])
 }
 
-// jobWindowBlockReason 执行窗口门控（§6.3）：nil 窗口（未配置）或窗口内
-// 返回 ""（放行）；窗外/配置无效返回人类可读原因。配置无效 fail-open 并
-// 告警（错误配置不应把全部任务锁死，窗口是自愿性约束）。
+// jobWindowBlockReason execution window gating (§6.3): nil window (unconfigured) or inside the window
+// returns "" (allow); outside the window/invalid config returns a human-readable reason. Invalid config fails open and
+// alerts (a broken config must not lock down all jobs; the window is a voluntary constraint).
 func jobWindowBlockReason(now time.Time, w *config.JobWindowConfig) string {
 	if w == nil {
 		return ""
@@ -48,9 +48,9 @@ func jobWindowBlockReason(now time.Time, w *config.JobWindowConfig) string {
 	return reason
 }
 
-// withinJobWindow 纯判定（可单测）：Start/End 为「HH:MM」本地墙钟，
-// Days 空 = 每日；Start>End 视为跨午夜（22:00-02:00）。
-// 解析失败视为窗口内（fail-open + 调用方告警）。
+// withinJobWindow pure predicate (unit-testable): Start/End are "HH:MM" local wall-clock,
+// empty Days = every day; Start>End is treated as crossing midnight (22:00-02:00).
+// A parse failure is treated as inside the window (fail-open + caller alerts).
 func withinJobWindow(now time.Time, w *config.JobWindowConfig) (bool, string) {
 	if w == nil {
 		return true, ""
@@ -81,7 +81,7 @@ func withinJobWindow(now time.Time, w *config.JobWindowConfig) (bool, string) {
 	return true, ""
 }
 
-// parseHHMM "HH:MM" → 当日分钟数（0..1439）；格式错返回 ok=false。
+// parseHHMM "HH:MM" → minute of day (0..1439); returns ok=false on a bad format.
 func parseHHMM(s string) (int, bool) {
 	parts := strings.SplitN(strings.TrimSpace(s), ":", 2)
 	if len(parts) != 2 {
@@ -95,10 +95,10 @@ func parseHHMM(s string) (int, bool) {
 	return h*60 + m, true
 }
 
-// dayMatches now 的星期是否在 Days 里（接受 "mon".."sun" 或 1..7，1=周一）。
-// 统一比较 3 字母小写（now.Weekday().String() 是全名 "Wednesday"，取前 3）。
-// Go 的 time.Weekday：Sunday=0..Saturday=6；输入 n（1..7）→ n%7（1→Mon=1,
-// 7→Sun=0）。全部条目无效 → 不限制（fail-open）。
+// dayMatches whether now's weekday is in Days (accepts "mon".."sun" or 1..7, 1=Monday).
+// Compare uniformly on 3 lowercase letters (now.Weekday().String() is the full name "Wednesday", take the first 3).
+// Go's time.Weekday: Sunday=0..Saturday=6; input n (1..7) → n%7 (1→Mon=1,
+// 7→Sun=0). All entries invalid → no restriction (fail-open).
 func dayMatches(now time.Time, days []string) bool {
 	want := map[string]bool{}
 	for _, d := range days {
@@ -120,8 +120,8 @@ func dayMatches(now time.Time, days []string) bool {
 	return want[strings.ToLower(now.Weekday().String())[:3]]
 }
 
-// submitJobGuard 提交时可靠性守卫（§6.1 去重 + §6.3 窗口）：返回非 nil 即
-// 提交应被拒绝（含 HTTP 状态与文案，冲突附既有 job id）。
+// submitJobGuard submit-time reliability guard (§6.1 dedup + §6.3 window): a non-nil return means
+// the submit must be rejected (includes HTTP status and message; conflicts attach the existing job id).
 func (s *Server) submitJobGuard(p *jobCreatePayload) *submitFail {
 	if reason := jobWindowBlockReason(time.Now(), s.jobWindow()); reason != "" {
 		return &submitFail{http.StatusConflict, reason}
@@ -138,7 +138,7 @@ func (s *Server) submitJobGuard(p *jobCreatePayload) *submitFail {
 	return nil
 }
 
-// jobWindow 读取配置窗口（nil 安全）。
+// jobWindow reads the configured window (nil-safe).
 func (s *Server) jobWindow() *config.JobWindowConfig {
 	if s.cfg == nil || s.cfg.Jobs == nil {
 		return nil
@@ -146,10 +146,10 @@ func (s *Server) jobWindow() *config.JobWindowConfig {
 	return s.cfg.Jobs.Window
 }
 
-// handleJobRetry 人工重试（§6.2）：POST /api/jobs/{id}/retry。
-// 仅 failed/cancelled 可重试；重试＝新 job（新 id，retried_from 溯源），
-// 不原地改原 job；审计 operator/原 id/新 id。任意脚本重试亦仅人工显式，
-// 不自动（决策项 31）。
+// handleJobRetry manual retry (§6.2): POST /api/jobs/{id}/retry.
+// Only failed/cancelled are retryable; a retry = a new job (new id, retried_from provenance),
+// the original job is not modified in place; audits operator/original id/new id. Arbitrary-script retries are also manual-explicit only,
+// never automatic (decision item 31).
 func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request, id string) {
 	orig, err := s.db.GetJob(id)
 	if err != nil {
@@ -180,8 +180,8 @@ func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request, id strin
 		params = map[string]interface{}{}
 	}
 
-	// 重试用重算的去重键：旧 Job 可能无 dedup_key（feature 前建行），
-	// 复用空串会与「无键」行互相去重；重算保证键恒有效
+	// The retry uses a recomputed dedup key: an old Job may lack dedup_key (rows created before the feature),
+	// and reusing the empty string would cross-dedupe with "keyless" rows; recomputing keeps the key always valid
 	retry := &storage.Job{
 		ID:          protocol.GenerateID(),
 		Type:        orig.Type,

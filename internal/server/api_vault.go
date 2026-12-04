@@ -14,34 +14,34 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 远控凭据保险箱（阿里云 Workbench 密码箱模式，2026-10-02）：
-// 凭据 AES-GCM 加密落库（storage.RemoteCredential），明文仅在连接注入时
-// （handleTicketCreate 的 use_saved 路径）解密，从不回传浏览器。管理类操作
-// （保存/删除）需二次验证——重输登录密码或 TOTP 动态码，通过后签发短期
-// 多次使用的 vault token；使用已存凭据连接本身仅凭登录态（便利点所在）。
+// Remote-control credential vault (Alibaba Cloud Workbench password-vault mode, 2026-10-02):
+// credentials are AES-GCM encrypted and persisted (storage.RemoteCredential); plaintext is decrypted only at connection injection
+// (the use_saved path of handleTicketCreate) and never sent back to the browser. Management operations
+// (save/delete) require second-factor verification — re-entering the login password or a TOTP code; on success a short-lived,
+// multi-use vault token is issued; connecting with a saved credential itself only needs the login session (that is the convenience point).
 
-// vaultTokenTTL vault token 有效期：10 分钟内连续管理不用反复重验
+// vaultTokenTTL vault token validity: 10 minutes of continuous management without repeated re-verification
 const vaultTokenTTL = 10 * time.Minute
 
-// vaultTokenEntry 一枚已签发的 vault token
+// vaultTokenEntry a single issued vault token
 type vaultTokenEntry struct {
 	userID    string
 	expiresAt time.Time
 }
 
-// vaultTokens 包级 token 存储（同 terminalSessions/guacRelayReg 惯例：
-// 不依赖 Server 字段，测试可用零值 Server 走真实分发路径）。过期条目在
-// 签发/校验时懒清理，不起常驻协程。
+// vaultTokens package-level token storage (same convention as terminalSessions/guacRelayReg:
+// no dependence on Server fields, tests can use a zero-value Server and go through the real dispatch path). Expired entries are
+// lazily cleaned at issue/verify time; no resident goroutine is started.
 var (
 	vaultTokensMu sync.Mutex
 	vaultTokens   = map[string]*vaultTokenEntry{}
 )
 
-// vaultIssueToken 二次验证通过后签发 vault token
+// vaultIssueToken issues a vault token after second-factor verification passes
 func vaultIssueToken(userID string) string {
 	b := make([]byte, 16)
 	if _, err := randRead(b); err != nil {
-		// randRead 实际不会失败（注入点仅供测试），兜底用时间熵保命
+		// randRead will not actually fail (the injection point is for tests only); the fallback uses time entropy as a last resort
 		now := time.Now().UnixNano()
 		for i := range b {
 			b[i] = byte(now >> (uint(i%8) * 8))
@@ -61,7 +61,7 @@ func vaultIssueToken(userID string) string {
 	return token
 }
 
-// vaultCheckToken 校验 vault token 是否有效且属于该用户
+// vaultCheckToken checks whether a vault token is valid and belongs to this user
 func vaultCheckToken(token, userID string) bool {
 	if token == "" {
 		return false
@@ -75,20 +75,20 @@ func vaultCheckToken(token, userID string) bool {
 	return true
 }
 
-// registerVaultAPI 注册保险箱路由。GET 列表只要登录态（弹窗打开时要用它
-// 探测「已存凭据」，这正是仅凭登录态的连接便利）；PUT/DELETE 是管理操作，
-// 需 X-Vault-Token（二次验证产物）。
+// registerVaultAPI registers vault routes. GET list only needs the login session (the dialog uses it
+// to probe for "saved credentials" when opened — exactly the login-session-only connection convenience); PUT/DELETE are management operations,
+// requiring X-Vault-Token (the second-factor verification artifact).
 func (s *Server) registerVaultAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/remote/vault/verify", s.authService().Middleware(s.handleVaultVerify))
 	mux.HandleFunc("/api/remote/vault/credentials", s.authService().Middleware(s.handleVaultCredentials))
 	mux.HandleFunc("/api/remote/vault/credentials/", s.authService().Middleware(s.handleVaultCredentialDelete))
-	// 通用密码箱条目（vault-design.md V2/V6/V7：provider 读写删面，
-	// NAS 目标走 nas/<name> 条目）
+	// Generic vault entries (vault-design.md V2/V6/V7: provider read/write/delete surface,
+	// NAS targets use nas/<name> entries)
 	mux.HandleFunc("/api/remote/vault/entries", s.authService().Middleware(s.handleVaultEntries))
 	mux.HandleFunc("/api/remote/vault/entries/", s.authService().Middleware(s.handleVaultEntry))
 }
 
-// handleVaultVerify 二次验证：重输登录密码或 TOTP 动态码 → 签发 vault token
+// handleVaultVerify second-factor verification: re-enter login password or TOTP code -> issue vault token
 func (s *Server) handleVaultVerify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -114,7 +114,7 @@ func (s *Server) handleVaultVerify(w http.ResponseWriter, r *http.Request) {
 	var method string
 	switch {
 	case req.Password != "":
-		// 登录密码重验（bcrypt 比对，VerifyPassword 内部按用户名取哈希）
+		// Login password re-verification (bcrypt comparison; VerifyPassword fetches the hash by username internally)
 		_, err := s.db.VerifyPassword(userInfo.Username, req.Password)
 		verified = err == nil
 		method = "password"
@@ -147,7 +147,7 @@ func (s *Server) handleVaultVerify(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleVaultCredentials GET 列表（元数据）/ PUT 保存（需 vault token）
+// handleVaultCredentials GET list (metadata) / PUT save (requires vault token)
 func (s *Server) handleVaultCredentials(w http.ResponseWriter, r *http.Request) {
 	userInfo, ok := auth.GetUserFromContext(r)
 	if !ok || userInfo.UserID == "" {
@@ -229,7 +229,7 @@ func (s *Server) handleVaultCredentialUpsert(w http.ResponseWriter, r *http.Requ
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 }
 
-// handleVaultCredentialDelete DELETE /api/remote/vault/credentials/{id}（需 vault token）
+// handleVaultCredentialDelete DELETE /api/remote/vault/credentials/{id} (requires vault token)
 func (s *Server) handleVaultCredentialDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -269,7 +269,7 @@ func (s *Server) handleVaultCredentialDelete(w http.ResponseWriter, r *http.Requ
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 }
 
-// auditVaultAction 保险箱操作审计（details 只进资源标识，永不进凭据明文）
+// auditVaultAction vault operation audit (details carry only resource identifiers, never credential plaintext)
 func (s *Server) auditVaultAction(action, userID, username, status, ip, userAgent, resourceID string, details interface{}) {
 	if s.audit == nil {
 		return

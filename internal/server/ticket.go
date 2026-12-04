@@ -8,28 +8,28 @@ import (
 	"time"
 )
 
-// randRead 注入点：crypto/rand.Read 实际不会失败，票据生成的错误分支
-// 仅供测试覆盖（api_remote 的 GenerateTicket 失败路径随之可达）。
+// randRead injection point: crypto/rand.Read cannot actually fail; the ticket-generation error branch
+// exists only for test coverage (with it, the failure path of GenerateTicket in api_remote becomes reachable).
 var randRead = rand.Read
 
-// Ticket 一次性短期 WebSocket 连接凭证
+// Ticket one-time short-lived WebSocket connection credential
 type Ticket struct {
 	ID        string
 	UserID    string
 	Username  string
-	Params    map[string]string // 连接参数 (agent_id, host, port, etc.)
+	Params    map[string]string // connection parameters (agent_id, host, port, etc.)
 	ExpiresAt time.Time
 	Consumed  bool
 	mu        sync.RWMutex
 }
 
-// TicketManager 票据管理器
+// TicketManager ticket manager
 type TicketManager struct {
 	tickets map[string]*Ticket
 	mu      sync.RWMutex
 }
 
-// NewTicketManager 创建票据管理器
+// NewTicketManager creates a ticket manager
 func NewTicketManager() *TicketManager {
 	tm := &TicketManager{
 		tickets: make(map[string]*Ticket),
@@ -38,12 +38,12 @@ func NewTicketManager() *TicketManager {
 	return tm
 }
 
-// GenerateTicket 生成新票据（有效期5分钟）
+// GenerateTicket generates a new ticket (valid for 5 minutes)
 func (tm *TicketManager) GenerateTicket(userID, username string, params map[string]string) (*Ticket, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	// 生成随机票据ID（16字节）
+	// generate a random ticket ID (16 bytes)
 	b := make([]byte, 16)
 	if _, err := randRead(b); err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (tm *TicketManager) GenerateTicket(userID, username string, params map[stri
 	return ticket, nil
 }
 
-// ValidateTicket 验证并消费票据（单次使用）
+// ValidateTicket validates and consumes the ticket (single use)
 func (tm *TicketManager) ValidateTicket(ticketID string) (*Ticket, bool) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -79,24 +79,24 @@ func (tm *TicketManager) ValidateTicket(ticketID string) (*Ticket, bool) {
 	ticket.mu.Lock()
 	defer ticket.mu.Unlock()
 
-	// 检查是否已消费
+	// check whether it has already been consumed
 	if ticket.Consumed {
 		return nil, false
 	}
 
-	// 检查是否过期
+	// check whether it has expired
 	if time.Now().After(ticket.ExpiresAt) {
 		delete(tm.tickets, ticketID)
 		return nil, false
 	}
 
-	// 标记为已消费
+	// mark as consumed
 	ticket.Consumed = true
 
 	return ticket, true
 }
 
-// cleanupLoop 定期清理过期票据
+// cleanupLoop periodically cleans up expired tickets
 func (tm *TicketManager) cleanupLoop() {
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()

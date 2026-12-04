@@ -51,14 +51,14 @@ func NewRemoteSessionManager() *RemoteSessionManager {
 	}
 }
 
-// Create 登记会话并自分配 UUID（REST 登记入口用）。
+// Create registers a session and self-assigns a UUID (used by the REST registration entry point).
 func (m *RemoteSessionManager) Create(userID, username string, req RemoteSessionRequest) *RemoteSession {
 	return m.Register("", userID, username, req)
 }
 
-// Register 登记一个活会话。id 为空则生成 UUID（Create 语义）；terminal /
-// guacamole 链路传入自身会话 ID，使台账与数据面索引同源（审计 Session 字段
-// 与控制面 DELETE 命中同一 ID，D-2026-10-12-4）。
+// Register registers a live session. If id is empty a UUID is generated (Create semantics); the terminal /
+// guacamole paths pass in their own session ID so the ledger and the data-plane index share the same source (the audit Session field
+// and the control-plane DELETE hit the same ID, D-2026-10-12-4).
 func (m *RemoteSessionManager) Register(id, userID, username string, req RemoteSessionRequest) *RemoteSession {
 	if id == "" {
 		id = uuid.New().String()
@@ -84,9 +84,9 @@ func (m *RemoteSessionManager) Register(id, userID, username string, req RemoteS
 	return session
 }
 
-// List / Get 返回台账快照（浅拷贝）：WS 数据面 goroutine 会并发 UpdateStatus
-// 写同一会话字段，读侧若直透存储指针，序列化/断言读到写一半的状态（-race 实锤）。
-// ClosedAt 是指针替换非穿透写，浅拷贝即一致快照。
+// List / Get return a snapshot of the ledger (shallow copy): WS data-plane goroutines concurrently call UpdateStatus
+// to write the same session fields; if the read side handed out the stored pointer directly, serialization/type assertions would read a half-written state (confirmed by -race).
+// ClosedAt is a pointer replacement, not a deep write, so a shallow copy is a consistent snapshot.
 
 func (m *RemoteSessionManager) List() []*RemoteSession {
 	m.mu.RLock()

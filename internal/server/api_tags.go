@@ -8,15 +8,15 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 服务器标签 API（2026-10-02）：
-//   GET    /api/agent-tags            全部标签（含每标签服务器数）
-//   POST   /api/agent-tags            新建 {name, color}
-//   PUT    /api/agent-tags/{id}       重命名/改色 {name?, color?}
-//   DELETE /api/agent-tags/{id}       删除（只摘关联，不动服务器）
-//   GET    /api/agents/{id}/tags      某台服务器的标签
-//   PUT    /api/agents/{id}/tags      覆盖设置 {tagIds: []}
+// Server tags API (2026-10-02):
+//   GET    /api/agent-tags            all tags (with per-tag server count)
+//   POST   /api/agent-tags            create {name, color}
+//   PUT    /api/agent-tags/{id}       rename/recolor {name?, color?}
+//   DELETE /api/agent-tags/{id}       delete (only unlinks associations, leaves servers untouched)
+//   GET    /api/agents/{id}/tags      tags of a single server
+//   PUT    /api/agents/{id}/tags      overwrite assignment {tagIds: []}
 
-// handleAgentTagsAPI 分发 /api/agent-tags[/{id}]
+// handleAgentTagsAPI dispatches /api/agent-tags[/{id}]
 func (s *Server) handleAgentTagsAPI(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/agent-tags")
 	rest = strings.TrimSuffix(rest, "/")
@@ -48,7 +48,7 @@ func (s *Server) handleAgentTagsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAgentTagAssignAPI 分发 /api/agents/{id}/tags
+// handleAgentTagAssignAPI dispatches /api/agents/{id}/tags
 func (s *Server) handleAgentTagAssignAPI(w http.ResponseWriter, r *http.Request, agentID string) {
 	id := strings.TrimSuffix(agentID, "/tags")
 	switch r.Method {

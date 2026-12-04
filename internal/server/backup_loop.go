@@ -14,42 +14,42 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// ============ 备份调度循环 ============
+// ============ backup scheduling loop ============
 //
-// server 是唯一全局时钟：每分钟扫描到期的启用配置，下发 backup.run 给
-// agent，并跟踪任务终态回填 BackupRun（见 docs/guide/backup-design.md D3）。
+// The server is the only global clock: every minute it scans for due enabled configs, dispatches backup.run to the
+// agent, and tracks the task's final state to fill in BackupRun (see docs/guide/backup-design.md D3).
 
 const (
 	backupMaxRetention = 365
-	backupMaxIntervalH = 168 // every:Nh 上限一周
+	backupMaxIntervalH = 168 // every:Nh upper limit is one week
 )
 
 var (
-	// backupCheckInterval 调度扫描周期；包级变量仅为测试可注入，
-	// 默认值即生产取值
+	// backupCheckInterval scheduling scan period; package-level variable only for test injection,
+	// the default value is the production value
 	backupCheckInterval = time.Minute
-	// backupTrackTimeout 任务跟踪总时限（大目录打包可能很久）；
-	// 包级变量仅为测试可注入，默认值即生产取值
+	// backupTrackTimeout total time limit for task tracking (packing a large directory can take long);
+	// package-level variable only for test injection, the default value is the production value
 	backupTrackTimeout = 30 * time.Minute
-	// backupTrackInterval 任务终态轮询间隔；var 便于测试缩短等待
+	// backupTrackInterval final-state polling interval for tasks; var so tests can shorten the wait
 	backupTrackInterval = 5 * time.Second
-	// backupNameRe 备份名约束（与 agent 侧一致）
+	// backupNameRe backup name constraint (same as the agent side)
 	backupNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	// backupRemoteDestRe rclone 远端目标 remote:path（M2 D22，与 agent 侧同规则：
-	// remote 名语法上不以 - 开头防 flag 混淆，path 段禁空白与控制字符）
+	// backupRemoteDestRe rclone remote destination remote:path (M2 D22, same rule as the agent side:
+	// the remote name syntactically does not start with - to avoid flag confusion, the path segment forbids whitespace and control characters)
 	backupRemoteDestRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*:[^\x00-\x20\x7f]+$`)
-	// backupFileNameRe 删除文件时的文件名校验（与 agent 侧一致）
+	// backupFileNameRe file-name validation when deleting files (same as the agent side)
 	backupFileNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$`)
 )
 
-// ValidBackupName 校验备份名
+// ValidBackupName validates a backup name
 func ValidBackupName(name string) bool { return backupNameRe.MatchString(name) }
 
-// ValidBackupRemoteDest 校验 rclone 远端目标（M2 D22；空值由调用方按
-// 「不启用异地」处理）
+// ValidBackupRemoteDest validates an rclone remote destination (M2 D22; the empty value is handled
+// by the caller as "offsite not enabled")
 func ValidBackupRemoteDest(dest string) bool { return backupRemoteDestRe.MatchString(dest) }
 
-// ValidBackupSchedule 校验 schedule 形态：manual / daily@HH:mm / every:Nh
+// ValidBackupSchedule validates the schedule form: manual / daily@HH:mm / every:Nh
 func ValidBackupSchedule(s string) bool {
 	switch {
 	case s == "manual":
@@ -71,7 +71,7 @@ func ValidBackupSchedule(s string) bool {
 	}
 }
 
-// ValidBackupSources 校验源路径列表：非空且全为绝对路径
+// ValidBackupSources validates the source path list: non-empty and all absolute paths
 func ValidBackupSources(sources []string) bool {
 	if len(sources) == 0 {
 		return false
@@ -84,8 +84,8 @@ func ValidBackupSources(sources []string) bool {
 	return true
 }
 
-// ParseBackupSources 解析配置里的 sources JSON。损坏 JSON（S10）返回错误，
-// 调用方必须拒绝而非照发空清单假完成。
+// ParseBackupSources parses the sources JSON in a config. Corrupt JSON (S10) returns an error;
+// the caller must reject rather than dispatch with an empty list and pretend success.
 func ParseBackupSources(raw string) ([]string, error) {
 	var out []string
 	if raw == "" {
@@ -97,14 +97,14 @@ func ParseBackupSources(raw string) ([]string, error) {
 	return out, nil
 }
 
-// NextBackupRunAt 计算下次运行时间（server 本地时区）；manual 返回 0
+// NextBackupRunAt computes the next run time (server local time zone); manual returns 0
 func NextBackupRunAt(schedule string, now time.Time) int64 {
 	switch {
 	case schedule == "manual":
 		return 0
 	case strings.HasPrefix(schedule, "daily@"):
-		// 入参来自 DB 历史行，可能是不完整 "daily@HH" 形态；长度校验
-		// 防止 parts[1] 越界 panic（S2）。异常格式按 manual 处理返回 0。
+		// Input comes from historical DB rows and may be an incomplete "daily@HH" form; the length check
+		// prevents an out-of-range parts[1] panic (S2). Abnormal formats are treated as manual and return 0.
 		parts := strings.SplitN(strings.TrimPrefix(schedule, "daily@"), ":", 2)
 		if len(parts) != 2 {
 			return 0
@@ -125,7 +125,7 @@ func NextBackupRunAt(schedule string, now time.Time) int64 {
 	}
 }
 
-// startBackupLoop 启动备份调度循环
+// startBackupLoop starts the backup scheduling loop
 func (s *Server) startBackupLoop() {
 	s.goBg(func() {
 		ticker := time.NewTicker(backupCheckInterval)
@@ -143,8 +143,8 @@ func (s *Server) startBackupLoop() {
 	})
 }
 
-// recoverOrphanBackupRuns server 重启后把遗留的 running 记录标记为失败
-// （任务态已丢失，继续等待只会永远 running）
+// recoverOrphanBackupRuns marks leftover running records as failed after a server restart
+// (the task state is lost; waiting on would only leave them running forever)
 func (s *Server) recoverOrphanBackupRuns() {
 	runs, err := s.db.RunningBackupRuns()
 	if err != nil {
@@ -168,7 +168,7 @@ func (s *Server) recoverOrphanBackupRuns() {
 	}
 }
 
-// dispatchDueBackups 扫描到期配置并下发
+// dispatchDueBackups scans for due configs and dispatches them
 func (s *Server) dispatchDueBackups() {
 	due, err := s.db.DueBackupConfigs(time.Now().Unix())
 	if err != nil {
@@ -176,7 +176,7 @@ func (s *Server) dispatchDueBackups() {
 		return
 	}
 	for _, cfg := range due {
-		// 先推进下次运行时间，防执行失败后每分钟重试打爆 agent
+		// Advance the next run time first, to avoid hammering the agent with a retry every minute after an execution failure
 		cfg.NextRunAt = NextBackupRunAt(cfg.Schedule, time.Now())
 		if err := s.db.UpdateBackupConfig(cfg); err != nil {
 			log.Printf("advance next_run_at for config %d: %v", cfg.ID, err)
@@ -188,12 +188,12 @@ func (s *Server) dispatchDueBackups() {
 	}
 }
 
-// startBackupRun 下发一次备份运行（调度与手动共用）。返回运行记录 ID。
+// startBackupRun dispatches one backup run (shared by scheduled and manual). Returns the run record ID.
 func (s *Server) startBackupRun(cfg *storage.BackupConfig, trigger string) (uint, error) {
 	if cfg.LastStatus == "running" {
 		return 0, fmt.Errorf("backup %s already running", cfg.Name)
 	}
-	// server 侧同样校验（agent 侧有第二道防线）
+	// The server side validates as well (the agent side has a second line of defense)
 	if !ValidBackupName(cfg.Name) {
 		return 0, fmt.Errorf("invalid backup name: %q", cfg.Name)
 	}
@@ -216,15 +216,15 @@ func (s *Server) startBackupRun(cfg *storage.BackupConfig, trigger string) (uint
 		return 0, fmt.Errorf("create run record: %w", err)
 	}
 
-	// agent 离线等下发失败：记录失败终态，不置 running
+	// Agent offline or other dispatch failure: record a failed final state, do not set running
 	resp, err := s.CallAgent(cfg.AgentID, "backup.run", map[string]interface{}{
 		"configId":   float64(cfg.ID),
 		"name":       cfg.Name,
 		"sources":    sourcesToIface(sources),
 		"destDir":    destDir,
 		"retention":  float64(cfg.Retention),
-		"remoteDest": cfg.RemoteDest, // 空=不推送（M2 D18）
-		"preHook":    cfg.PreHook,    // 空=不执行（M3 D26）
+		"remoteDest": cfg.RemoteDest, // empty = do not push (M2 D18)
+		"preHook":    cfg.PreHook,    // empty = do not execute (M3 D26)
 	})
 	if err != nil {
 		run.Status = "failed"
@@ -248,8 +248,8 @@ func (s *Server) startBackupRun(cfg *storage.BackupConfig, trigger string) (uint
 
 	log.Printf("Backup dispatched: config=%d name=%s agent=%s task=%s trigger=%s",
 		cfg.ID, cfg.Name, cfg.AgentID, taskID, trigger)
-	// 参数在 go 语句前取值：track goroutine 不再读 *cfg，调用方随后对
-	// 同一配置对象的更新（如 LastStatus 回写）不构成数据竞争（CI -race 捕获）
+	// Take parameter values before the go statement: the track goroutine no longer reads *cfg, so the caller's subsequent updates
+	// to the same config object (e.g. the LastStatus write-back) do not constitute a data race (caught by CI -race)
 	configID, agentID := cfg.ID, cfg.AgentID
 	s.backupTrackWG.Add(1)
 	go func() {
@@ -259,21 +259,21 @@ func (s *Server) startBackupRun(cfg *storage.BackupConfig, trigger string) (uint
 	return run.ID, nil
 }
 
-// backupTaskResult agent 任务终态快照（M2 扩 Remote*：rclone 推送结果）
+// backupTaskResult agent task final-state snapshot (M2 adds Remote*: rclone push results)
 type backupTaskResult struct {
 	Status       string
 	File         string
 	Size         int64
 	Error        string
-	RemoteStatus string // ok / failed（RemoteDest 未启用为空）
+	RemoteStatus string // ok / failed (empty when RemoteDest is not enabled)
 	RemoteError  string
 }
 
-// trackBackupTask 轮询 agent 任务状态直到终态/超时/server 关闭，回填历史并通知
+// trackBackupTask polls the agent task status until final state/timeout/server shutdown, fills in the history and notifies
 func (s *Server) trackBackupTask(configID uint, agentID, taskID string, runID uint) {
 	deadline := time.Now().Add(backupTrackTimeout)
-	// 轮询间隔启动时读到局部量：后台 goroutine 不再反复读包级变量，
-	// 测试注入/恢复默认值与之并发安全（退出由 backupTrackWG 可观测）
+	// The poll interval is read into a local at startup: the background goroutine no longer repeatedly reads the package-level variable,
+	// so test injection/default restoration is concurrency-safe with it (exit is observable via backupTrackWG)
 	poll := backupTrackInterval
 	result := backupTaskResult{Status: "failed"}
 	finishedAt := time.Now().Unix()
@@ -313,7 +313,7 @@ func (s *Server) trackBackupTask(configID uint, agentID, taskID string, runID ui
 			if result.Status == "failed" {
 				s.notifyBackupFailed(cfg, result.Error)
 			}
-			// M2 D21：本地成功但异地推送失败 → 独立通知，不改任务终态
+			// M2 D21: local success but offsite push failure -> separate notification, task final state unchanged
 			if result.Status == "success" && result.RemoteStatus == "failed" {
 				s.notifyBackupRemoteFailed(cfg, result.RemoteError)
 			}
@@ -324,12 +324,12 @@ func (s *Server) trackBackupTask(configID uint, agentID, taskID string, runID ui
 	}
 }
 
-// pollBackupTask 查询一次任务状态，返回 (终态快照, 是否终态)。
-// agent 离线保持非终态等待重连；unknown task（agent 重启丢内存态）视为 failed。
+// pollBackupTask queries the task status once, returning (final-state snapshot, whether final).
+// An offline agent stays non-final awaiting reconnection; an unknown task (agent restart lost in-memory state) is treated as failed.
 func (s *Server) pollBackupTask(agentID, taskID string) (backupTaskResult, bool) {
 	resp, err := s.CallAgent(agentID, "backup.task.get", map[string]interface{}{"taskId": taskID})
 	if err == ErrAgentNotFound {
-		// agent 离线：任务态未知，保持 running 等待重连
+		// Agent offline: task state unknown, stay running awaiting reconnection
 		return backupTaskResult{}, false
 	}
 	if err != nil {
@@ -369,12 +369,12 @@ func (s *Server) pollBackupTask(agentID, taskID string) (backupTaskResult, bool)
 			Size:   mapInt64(data, "size"),
 			Error:  errMsg,
 		}, true
-	default: // running / 未知状态
+	default: // running / unknown status
 		return backupTaskResult{}, false
 	}
 }
 
-// notifyBackupFailed 备份失败通知（走事件白名单，未启用不发送）
+// notifyBackupFailed backup-failure notification (goes through the event allowlist, not sent when not enabled)
 func (s *Server) notifyBackupFailed(cfg *storage.BackupConfig, errMsg string) {
 	s.notifier.SendNonBlocking(&notification.Notification{
 		EventType:    notification.BackupFailed,
@@ -387,8 +387,8 @@ func (s *Server) notifyBackupFailed(cfg *storage.BackupConfig, errMsg string) {
 	})
 }
 
-// notifyBackupRemoteFailed 异地推送失败通知（M2 D21：本地备份已成功，
-// 仅远端链路断；走独立事件白名单）
+// notifyBackupRemoteFailed offsite-push-failure notification (M2 D21: the local backup already succeeded,
+// only the remote leg is broken; goes through a separate event allowlist)
 func (s *Server) notifyBackupRemoteFailed(cfg *storage.BackupConfig, errMsg string) {
 	if errMsg == "" {
 		errMsg = "rclone copy failed"

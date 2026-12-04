@@ -18,29 +18,29 @@ import (
 	"github.com/cuihairu/cockpit/internal/notification"
 )
 
-// osChmod 注入点：TempDir 内 chmod 恒成功，失败告警分支仅供测试覆盖。
+// osChmod injection point: chmod always succeeds inside TempDir; the failure-alert branch exists only for test coverage.
 var osChmod = os.Chmod
 
-// serverBackupNow 注入点：备份文件名时间戳的时钟，默认即生产取值。测试
-// 冻结该时钟使「同秒再备 → already exists」分支确定性触发（-race 慢机上
-// 每次 VACUUM INTO 约 1s，真实时钟会系统性跨秒，击穿概率性重试环）。
+// serverBackupNow injection point: the clock for backup filename timestamps, defaulting to the production value. Tests
+// freeze this clock so the "second backup in the same second -> already exists" branch triggers deterministically (on -race slow machines
+// each VACUUM INTO takes about 1s, so the real clock systematically crosses seconds and would break the probabilistic retry loop).
 var serverBackupNow = time.Now
 
-// authGenerateResetToken 注入点：重置令牌生成仅 crypto/rand 失败可达，
-// 错误分支仅供测试覆盖。
+// authGenerateResetToken injection point: reset-token generation can only fail via crypto/rand;
+// the error branch exists only for test coverage.
 var authGenerateResetToken = auth.GenerateResetToken
 
-// serviceGenerateToken 注入点：TOTP 验证后的会话签发仅 crypto/rand 失败
-// 可达，错误分支仅供测试覆盖。
+// serviceGenerateToken injection point: session issuance after TOTP verification can only fail via crypto/rand;
+// the error branch exists only for test coverage.
 var serviceGenerateToken = (*auth.Service).GenerateToken
 
-// Server 自身 SQLite 备份（见 docs/guide/server-backup-design.md）：
-// VACUUM INTO 在线产生紧凑副本到 <db目录>/server-backups/，目录即事实源
-// （不建 DB 表）。恢复 = 停服替换文件（D8）。
-// M2：本地备份成功后 rclone copy 推送异地（remote:path，凭据只在
-// server 主机 rclone.conf），推送失败不影响本地成果（D14/D16）。
+// Server's own SQLite backup (see docs/guide/server-backup-design.md):
+// VACUUM INTO online-produces a compact copy into <db dir>/server-backups/; the directory is the source of truth
+// (no DB table). Restore = stop the service and replace the file (D8).
+// M2: after a local backup succeeds, push it off-site via rclone copy (remote:path, credentials only in
+// the server host's rclone.conf); a push failure does not affect the local result (D14/D16).
 
-// Setting 键：备份间隔（小时）与保留天数（每轮读取免缓存）
+// Setting keys: backup interval (hours) and retention days (read every round, no cache)
 const (
 	ServerBackupIntervalSettingKey   = "server_backup.interval_hours"
 	ServerBackupRetentionSettingKey  = "server_backup.retention_days"
@@ -53,45 +53,45 @@ const (
 	serverBackupDefaultRetentionDays = 7
 	serverBackupMaxRetentionDays     = 365
 
-	// 异地目标上限与形态校验（M2 D13，与 agent 侧 backupRemoteDestRe 同源：
-	// remote 名不以 - 开头根除 flag 混淆）
+	// Off-site target length cap and shape validation (M2 D13, same source as the agent-side backupRemoteDestRe:
+	// remote names not starting with - eradicate flag confusion)
 	serverBackupRemoteDestMaxLen = 512
 	serverBackupRemoteDestRe     = `^[A-Za-z0-9][A-Za-z0-9._-]*:[^\x00-\x20\x7f]+$`
 
-	// 文件名严格模式：cockpit-YYYYMMDD-HHMMSS.db（D7，防穿越/任意删除）
+	// Strict filename pattern: cockpit-YYYYMMDD-HHMMSS.db (D7, prevents traversal/arbitrary deletion)
 	serverBackupNameRe = `^cockpit-\d{8}-\d{6}\.db$`
 )
 
-// serverBackupLoop 醒来节奏。包级变量仅为测试可注入，默认值即生产取值。
+// serverBackupLoop wake cadence. The package-level variable exists only for test injection; the default is the production value.
 var serverBackupTick = time.Hour
 
-// rclone 可执行文件与推送超时（server 备份与录制归档共用，recording M2
-// D15）。包级变量仅为测试可注入，默认值即生产取值。读写一律持
-// serverRcloneMu：录制归档是异步 goroutine，与测试清理的注入还原并发，
-// 裸读写即数据竞争（CI -race 捕获两例）。
+// rclone executable and push timeout (shared by server backup and recording archiving, recording M2
+// D15). The package-level variables exist only for test injection; the defaults are the production values. All reads and writes hold
+// serverRcloneMu: recording archiving runs in an async goroutine that races with the injection restore of test cleanup,
+// and bare reads/writes are a data race (two instances caught by CI -race).
 var (
 	serverRcloneMu            sync.RWMutex
 	serverRcloneBin           = "rclone"
 	serverBackupRemoteMaxWait = 5 * time.Minute
 )
 
-// serverRcloneConfig 快照当前 rclone 注入值（可执行文件, 推送超时）
+// serverRcloneConfig snapshots the current injected rclone values (executable, push timeout)
 func serverRcloneConfig() (string, time.Duration) {
 	serverRcloneMu.RLock()
 	defer serverRcloneMu.RUnlock()
 	return serverRcloneBin, serverBackupRemoteMaxWait
 }
 
-// rcloneCopyLocalFile rclone copy 推送单个本地文件到远端（server 备份 M2
-// D11 与录制归档 M2 D15 共用）。超时整杀 + WaitDelay 强断管道防孤儿孙进程
-// 拖住 Wait；失败错误含 stderr 摘要（exit status 无解释力）。
+// rcloneCopyLocalFile pushes a single local file to a remote via rclone copy (shared by server backup
+// M2 D11 and recording archiving M2 D15). Timeout kills the whole process + WaitDelay force-breaks the pipe so orphaned grandchild
+// processes cannot hold Wait; on failure the error includes an stderr summary (exit status alone carries no information).
 func rcloneCopyLocalFile(local, remoteDest string) error {
 	bin, maxWait := serverRcloneConfig()
 	ctx, cancel := context.WithTimeout(context.Background(), maxWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "copy", "--transfers", "2", local, remoteDest)
-	// ctx 取消只杀 rclone 本体；继承 stdout 的孙进程（若有）会占住管道，
-	// WaitDelay 到期强断，Wait 不被孤儿拖住（rclone 官方单二进制，无此链）
+	// ctx cancellation kills only the rclone process itself; a grandchild process inheriting stdout (if any) would hold the pipe,
+	// so WaitDelay force-breaks it when due and Wait is not held up by orphans (official rclone is a single binary, no such chain)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
 	if summary := strings.TrimSpace(string(out)); summary != "" {
@@ -113,8 +113,8 @@ func rcloneCopyLocalFile(local, remoteDest string) error {
 	return fmt.Errorf("rclone copy: %v", err)
 }
 
-// serverBackupRemoteDest 读异地目标 Setting；空=关闭。脏值（写入口之后
-// 被手改）视为未配置并记日志，不阻塞本地备份（D13 读宽松）。
+// serverBackupRemoteDest reads the off-site target Setting; empty = disabled. Dirty values (hand-edited
+// after the write entry point) are treated as unconfigured and logged, without blocking local backups (D13 reads loosely).
 func (s *Server) serverBackupRemoteDest() string {
 	v, err := s.db.GetSetting(ServerBackupRemoteDestSettingKey)
 	if err != nil || v == "" {
@@ -128,7 +128,7 @@ func (s *Server) serverBackupRemoteDest() string {
 	return v
 }
 
-// serverBackupIntervalHours 备份间隔；0=关闭；非法回默认
+// serverBackupIntervalHours backup interval; 0 = disabled; invalid values fall back to the default
 func (s *Server) serverBackupIntervalHours() int {
 	v, err := s.db.GetSetting(ServerBackupIntervalSettingKey)
 	if err != nil || v == "" {
@@ -141,7 +141,7 @@ func (s *Server) serverBackupIntervalHours() int {
 	return n
 }
 
-// serverBackupRetentionDays 保留天数；0=永久；非法回默认
+// serverBackupRetentionDays retention days; 0 = forever; invalid values fall back to the default
 func (s *Server) serverBackupRetentionDays() int {
 	v, err := s.db.GetSetting(ServerBackupRetentionSettingKey)
 	if err != nil || v == "" {
@@ -154,7 +154,7 @@ func (s *Server) serverBackupRetentionDays() int {
 	return n
 }
 
-// serverBackupDir 备份目录：数据库同目录下 server-backups/
+// serverBackupDir backup directory: server-backups/ next to the database file
 func (s *Server) serverBackupDir() string {
 	dbPath := "./data/cockpit.db"
 	if s.cfg != nil && s.cfg.Database != nil && s.cfg.Database.Path != "" {
@@ -163,20 +163,20 @@ func (s *Server) serverBackupDir() string {
 	return filepath.Join(filepath.Dir(dbPath), "server-backups")
 }
 
-// serverBackupFile 单个备份文件的视图（列表 API 返回结构）
+// serverBackupFile view of a single backup file (structure returned by the list API)
 type serverBackupFile struct {
 	Name    string    `json:"name"`
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
 }
 
-// isValidServerBackupName 校验备份文件名（严格模式，D7）
+// isValidServerBackupName validates a backup filename (strict pattern, D7)
 func isValidServerBackupName(name string) bool {
 	ok, err := regexp.MatchString(serverBackupNameRe, name)
 	return err == nil && ok
 }
 
-// listServerBackups 扫描目录得到备份列表（按文件名倒序 = 时间倒序）
+// listServerBackups scans the directory to build the backup list (filename descending = time descending)
 func (s *Server) listServerBackups() ([]serverBackupFile, error) {
 	entries, err := os.ReadDir(s.serverBackupDir())
 	if os.IsNotExist(err) {
@@ -188,9 +188,9 @@ func (s *Server) listServerBackups() ([]serverBackupFile, error) {
 	return serverBackupList(entries), nil
 }
 
-// serverBackupList 过滤并排序备份文件。e.Info() 是惰性 Lstat（ReadDir 对
-// 已知 d_type 不预 stat），备份目录被并发清理时该步可能报错——跳过该
-// 条目继续。错误分支经 DirEntry 桩确定性覆盖（真机竞态窗口过窄）。
+// serverBackupList filters and sorts backup files. e.Info() is a lazy Lstat (ReadDir does not pre-stat
+// entries with a known d_type), so this step can fail when the backup directory is being cleaned concurrently -- skip that
+// entry and continue. The error branch is deterministically covered via a DirEntry stub (the real-machine race window is too narrow).
 func serverBackupList(entries []os.DirEntry) []serverBackupFile {
 	var list []serverBackupFile
 	for _, e := range entries {
@@ -207,13 +207,13 @@ func serverBackupList(entries []os.DirEntry) []serverBackupFile {
 	return list
 }
 
-// latestServerBackupAt 最近一次备份的时间（无备份返回零值）
+// latestServerBackupAt time of the most recent backup (returns the zero value when there is no backup)
 func (s *Server) latestServerBackupAt() time.Time {
 	list, err := s.listServerBackups()
 	if err != nil || len(list) == 0 {
 		return time.Time{}
 	}
-	// 文件名即时间戳（UTC 本地无关，仅作间隔对比）
+	// the filename is the timestamp (UTC, locale-independent, used only for interval comparison)
 	name := strings.TrimSuffix(strings.TrimPrefix(list[0].Name, "cockpit-"), ".db")
 	t, err := time.ParseInLocation("20060102-150405", name, time.Local)
 	if err != nil {
@@ -222,7 +222,7 @@ func (s *Server) latestServerBackupAt() time.Time {
 	return t
 }
 
-// runServerBackup 执行一次 VACUUM INTO 备份，返回文件名
+// runServerBackup performs one VACUUM INTO backup and returns the filename
 func (s *Server) runServerBackup() (string, error) {
 	dir := s.serverBackupDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -234,7 +234,7 @@ func (s *Server) runServerBackup() (string, error) {
 		return "", fmt.Errorf("backup already exists this second: %s", name)
 	}
 	if err := s.db.VacuumInto(path); err != nil {
-		os.Remove(path) // 半成品不留
+		os.Remove(path) // no half-finished leftovers
 		return "", fmt.Errorf("vacuum into: %w", err)
 	}
 	if err := osChmod(path, 0600); err != nil {
@@ -245,8 +245,8 @@ func (s *Server) runServerBackup() (string, error) {
 	return name, nil
 }
 
-// pushServerBackupRemote 本地备份成功后的异地推送（M2 D14：失败不影响本地
-// 成果与调用方返回）。remote_dest 未配置时静默跳过。
+// pushServerBackupRemote off-site push after a local backup succeeds (M2 D14: failure does not affect the local
+// result or the caller's return). Silently skips when remote_dest is unconfigured.
 func (s *Server) pushServerBackupRemote(name string) {
 	remoteDest := s.serverBackupRemoteDest()
 	if remoteDest == "" {
@@ -262,8 +262,8 @@ func (s *Server) pushServerBackupRemote(name string) {
 	log.Printf("[remote] server backup pushed: %s", name)
 }
 
-// notifyServerBackupRemoteFailed 推送失败通知（M2 D16：本地已成功，仅远端
-// 链路断；走独立事件白名单，notifier 未启用时 SendNonBlocking 自身跳过）。
+// notifyServerBackupRemoteFailed push-failure notification (M2 D16: the local backup already succeeded, only the remote
+// link broke; goes through the standalone event allowlist, and SendNonBlocking skips by itself when the notifier is not enabled).
 func (s *Server) notifyServerBackupRemoteFailed(name, errMsg string) {
 	if s.notifier == nil {
 		return
@@ -279,15 +279,15 @@ func (s *Server) notifyServerBackupRemoteFailed(name, errMsg string) {
 	})
 }
 
-// rcloneAvailable 异地推送执行前提的实时探测（server 备份 M2 D18：后装
-// rclone 免重启）
+// rcloneAvailable live probe of the prerequisites for off-site pushes (server backup M2 D18: installing
+// rclone later needs no restart)
 func rcloneAvailable() bool {
 	bin, _ := serverRcloneConfig()
 	_, err := exec.LookPath(bin)
 	return err == nil
 }
 
-// cleanupServerBackups 按保留天数清理过期备份（0=永久）
+// cleanupServerBackups cleans up expired backups by retention days (0 = forever)
 func (s *Server) cleanupServerBackups() {
 	days := s.serverBackupRetentionDays()
 	if days <= 0 {
@@ -311,7 +311,7 @@ func (s *Server) cleanupServerBackups() {
 	}
 }
 
-// serverBackupLoop 定时备份循环（D3：每小时醒，间隔可动态改）
+// serverBackupLoop scheduled backup loop (D3: wakes hourly, interval can be changed dynamically)
 func (s *Server) serverBackupLoop() {
 	ticker := time.NewTicker(serverBackupTick)
 	defer ticker.Stop()
@@ -320,7 +320,7 @@ func (s *Server) serverBackupLoop() {
 		select {
 		case <-ticker.C:
 			if s.serverBackupIntervalHours() <= 0 {
-				continue // 关闭
+				continue // disabled
 			}
 			last := s.latestServerBackupAt()
 			if !last.IsZero() && time.Since(last) < time.Duration(s.serverBackupIntervalHours())*time.Hour {

@@ -11,39 +11,39 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 带外探活最新态（OpenWrt 自举节点片B，docs/design/oob-openwrt-bootstrap.md）：
-// agent 推送 liveness_report，server 侧只留内存最新态供查询。不落库——
-// 观测秒级新鲜，进程重启后由下一周期回填（与内存型 RemoteSessionManager
-// 同纪律）；容量按目标数天然有界，同 agent 同目标只保留最新一份。
+// Out-of-band liveness latest state (OpenWrt bootstrap node slice B, docs/design/oob-openwrt-bootstrap.md):
+// agents push liveness_report, and the server side keeps only the in-memory latest state for queries. Not persisted —
+// observations are seconds-fresh, and after a process restart the next cycle refills them (same discipline as the
+// in-memory RemoteSessionManager); capacity is naturally bounded by the target count, and only the latest copy per agent per target is kept.
 //
-// 边界：这里回答「网络层在位」，服务面在位归 /api/probe（probe_report），
-// 两个上报面不混流。
+// Boundary: this answers "network-layer reachability"; service-plane reachability belongs to /api/probe (probe_report),
+// and the two reporting planes are not mixed.
 
-// defaultLivenessMaxAge 新鲜度门槛：超过即标 stale（探测不到 ≠ 不存在，
-// 过期报告仍返回，由调用方按 stale 判断）。
+// defaultLivenessMaxAge freshness threshold: entries older than it are marked stale (unreachable ≠ nonexistent,
+// expired reports are still returned; callers decide based on stale).
 var defaultLivenessMaxAge = 5 * time.Minute
 
-// livenessSourcePayload 单源上行项（与 agent 侧组包一一对应）。
+// livenessSourcePayload single-source upstream item (one-to-one with the agent-side packaging).
 type livenessSourcePayload struct {
 	Verdict string `json:"verdict"`
 	Detail  string `json:"detail,omitempty"`
 }
 
-// livenessTargetPayload 单目标上行项。
+// livenessTargetPayload single-target upstream item.
 type livenessTargetPayload struct {
 	IP   string                `json:"ip"`
 	ARP  livenessSourcePayload `json:"arp"`
 	ICMP livenessSourcePayload `json:"icmp"`
 	TCP  livenessSourcePayload `json:"tcp"`
-	At   int64                 `json:"at"` // agent 侧判定时刻（unix 秒）
+	At   int64                 `json:"at"` // verdict time on the agent side (unix seconds)
 }
 
-// livenessReportPayload liveness_report 负载。
+// livenessReportPayload liveness_report payload.
 type livenessReportPayload struct {
 	Reports []livenessTargetPayload `json:"reports"`
 }
 
-// livenessEntry 查询返回项：最近一次判定 + 到达时刻与新鲜度标记。
+// livenessEntry query return item: latest verdict + arrival time and freshness flag.
 type livenessEntry struct {
 	Report     livenessTargetPayload `json:"report"`
 	SeenAt     int64                 `json:"seen_at"`
@@ -51,7 +51,7 @@ type livenessEntry struct {
 	Stale      bool                  `json:"stale"`
 }
 
-// livenessStore 内存最新态（agentID → ip → entry）。
+// livenessStore in-memory latest state (agentID → ip → entry).
 type livenessStore struct {
 	mu     sync.RWMutex
 	latest map[string]map[string]livenessEntry
@@ -67,7 +67,7 @@ func newLivenessStore() *livenessStore {
 	}
 }
 
-// Record 幂等 upsert 一个 agent 的本轮报告（重复上报只刷新时刻）。
+// Record idempotently upserts one agent's current round of reports (duplicate reports only refresh the time).
 func (s *livenessStore) Record(agentID string, reports []livenessTargetPayload) {
 	now := s.now()
 	s.mu.Lock()
@@ -85,7 +85,7 @@ func (s *livenessStore) Record(agentID string, reports []livenessTargetPayload) 
 	}
 }
 
-// Query 按 agent/ip 过滤返回最新态（未配置的过滤条件取全部）。
+// Query returns the latest state filtered by agent/ip (unconfigured filters match everything).
 func (s *livenessStore) Query(agentID, ip string) []livenessEntry {
 	now := s.now()
 	s.mu.RLock()
@@ -118,7 +118,7 @@ func (s *livenessStore) Query(agentID, ip string) []livenessEntry {
 	return out
 }
 
-// decodeLivenessReport 解码 liveness_report 负载（payload 缺失 = 空上报）。
+// decodeLivenessReport decodes the liveness_report payload (missing payload = empty report).
 func decodeLivenessReport(msg *protocol.Message) (livenessReportPayload, error) {
 	var p livenessReportPayload
 	if msg.Payload == nil {
@@ -131,7 +131,7 @@ func decodeLivenessReport(msg *protocol.Message) (livenessReportPayload, error) 
 	return p, json.Unmarshal(raw, &p)
 }
 
-// handleLivenessReport 处理带外探活上报：内存最新态 upsert。
+// handleLivenessReport handles out-of-band liveness reports: upserts the in-memory latest state.
 func (s *Server) handleLivenessReport(agent *Agent, msg *protocol.Message) {
 	if s.livenessStore == nil {
 		return
@@ -144,8 +144,8 @@ func (s *Server) handleLivenessReport(agent *Agent, msg *protocol.Message) {
 	s.livenessStore.Record(agent.ID, p.Reports)
 }
 
-// handleOobLiveness GET /api/oob/liveness?agent_id=&ip= 查内存最新态。
-// 不校验 agent 在线状态：断连后最近一轮判定仍有价值，新鲜度由 stale 给出。
+// handleOobLiveness GET /api/oob/liveness?agent_id=&ip= queries the in-memory latest state.
+// It does not verify agent online status: after a disconnect the latest round of verdicts is still valuable, and freshness is given by stale.
 func (s *Server) handleOobLiveness(w http.ResponseWriter, r *http.Request) {
 	if s.livenessStore == nil {
 		s.handleError(w, r, http.StatusServiceUnavailable, "liveness store unavailable")

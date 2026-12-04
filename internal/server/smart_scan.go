@@ -13,10 +13,10 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// SMART 磁盘健康定时巡检（设计见 docs/guide/disk-health-design.md D8/D9），
-// 模式与 drift_scan.go 同构：每分钟醒来对比间隔（Setting 键动态可改，
-// 0 = 关闭）→ 全部带 hardware-monitor 且 metadata.smart 的在线 agent
-// → smart.status → 异常盘入告警（真去重）。
+// SMART disk health scheduled scan (design in docs/guide/disk-health-design.md D8/D9),
+// same shape as drift_scan.go: wake every minute and compare the interval (dynamically changeable via the Setting key,
+// 0 = disabled) -> all online agents carrying hardware-monitor with metadata.smart
+// -> smart.status -> unhealthy disks go into alerts (true dedup).
 
 const SmartIntervalSettingKey = "smart.scan_interval_seconds"
 
@@ -27,14 +27,14 @@ const (
 )
 
 var (
-	smartScanTick      = time.Minute      // 醒来对比间隔的节奏
-	smartScanStartWait = 90 * time.Second // 启动后等 agent 上线再首扫
+	smartScanTick      = time.Minute      // cadence for waking up to compare the interval
+	smartScanStartWait = 90 * time.Second // wait for agents to come online after startup before the first scan
 )
 
 var errSmartIntervalRange = fmt.Errorf("scan_interval_seconds out of range [%d, %d]",
 	smartMinIntervalSeconds, smartMaxIntervalSeconds)
 
-// GetSmartScanInterval 读巡检间隔；未配置/非法用默认值（0 合法 = 关闭）
+// GetSmartScanInterval reads the scan interval; unconfigured/invalid values use the default (0 is legal = disabled)
 func (s *Server) GetSmartScanInterval() int {
 	v, err := s.db.GetSetting(SmartIntervalSettingKey)
 	if err != nil || v == "" {
@@ -47,7 +47,7 @@ func (s *Server) GetSmartScanInterval() int {
 	return n
 }
 
-// SetSmartScanInterval 校验并写入巡检间隔（0 = 关闭，合法）
+// SetSmartScanInterval validates and writes the scan interval (0 = disabled, legal)
 func (s *Server) SetSmartScanInterval(seconds int) error {
 	if seconds != 0 && (seconds < smartMinIntervalSeconds || seconds > smartMaxIntervalSeconds) {
 		return errSmartIntervalRange
@@ -55,7 +55,7 @@ func (s *Server) SetSmartScanInterval(seconds int) error {
 	return s.db.SetSetting(SmartIntervalSettingKey, strconv.Itoa(seconds))
 }
 
-// smartScanDevice 巡检消费的盘读数（smart.status devices[] 子集）
+// smartScanDevice disk readings consumed by the scan (subset of smart.status devices[])
 type smartScanDevice struct {
 	Name               string  `json:"name"`
 	Health             string  `json:"health"`
@@ -64,7 +64,7 @@ type smartScanDevice struct {
 	MediaErrors        *uint64 `json:"mediaErrors,omitempty"`
 }
 
-// agentHasSmart 该 agent 的 hardware-monitor capability 是否带 smart 标志（D1）
+// agentHasSmart whether this agent's hardware-monitor capability carries the smart flag (D1)
 func agentHasSmart(a *Agent) bool {
 	for _, c := range a.GetCapabilities() {
 		if c.Type == "hardware-monitor" {
@@ -75,10 +75,10 @@ func agentHasSmart(a *Agent) bool {
 	return false
 }
 
-// smartScanLoop 定时巡检循环（每分钟醒来对比间隔，间隔可动态改）
+// smartScanLoop scheduled scan loop (wakes every minute to compare the interval; the interval can be changed dynamically)
 func (s *Server) smartScanLoop() {
-	// 启动等待改局部量 + ctx 可中断 select（driftScanLoop 同款）：关停不
-	// 留启动宽限期的僵尸 goroutine，泄漏循环也不再跨测试边界读包级节奏变量
+	// Startup wait copied into locals + ctx-interruptible select (same as driftScanLoop): shutdown leaves no
+	// zombie goroutine from the startup grace period, and the leaked loop no longer reads the package-level cadence variables across test boundaries
 	startWait, tick := smartScanStartWait, smartScanTick
 	select {
 	case <-time.After(startWait):
@@ -94,7 +94,7 @@ func (s *Server) smartScanLoop() {
 		case <-ticker.C:
 			interval := s.GetSmartScanInterval()
 			if interval <= 0 {
-				continue // 关闭巡检
+				continue // scanning disabled
 			}
 			if !lastScan.IsZero() && time.Since(lastScan) < time.Duration(interval)*time.Second {
 				continue
@@ -107,7 +107,7 @@ func (s *Server) smartScanLoop() {
 	}
 }
 
-// scanSmartOnce 扫一轮：带 hardware-monitor ∩ metadata.smart 的在线 agent
+// scanSmartOnce runs one scan round: online agents carrying hardware-monitor ∩ metadata.smart
 func (s *Server) scanSmartOnce() {
 	agents := s.registry.ListByCapability("hardware-monitor")
 	if len(agents) == 0 {
@@ -147,7 +147,7 @@ func (s *Server) scanSmartOnce() {
 					issues = append(issues, fmt.Sprintf("%s：介质错误 %d", d.Name, *d.MediaErrors))
 				}
 			default:
-				// unknown（权限不足/盘不支持 SMART）只记日志不告警（D5/D9）
+				// unknown (insufficient permission/disk does not support SMART) only logs, no alert (D5/D9)
 				log.Printf("Smart scan agent %s: disk %s health unknown", agent.ID, d.Name)
 			}
 		}
@@ -166,7 +166,7 @@ func (s *Server) scanSmartOnce() {
 	}
 }
 
-// fetchSmartDevices 调 agent smart.status 并解出 devices
+// fetchSmartDevices calls the agent's smart.status and decodes devices
 func (s *Server) fetchSmartDevices(agentID string) ([]smartScanDevice, error) {
 	resp, err := s.CallAgent(agentID, "hardware-monitor.status", nil)
 	if err != nil {
@@ -179,7 +179,7 @@ func (s *Server) fetchSmartDevices(agentID string) ([]smartScanDevice, error) {
 	if rpcResp.Status == "error" {
 		return nil, errors.New(rpcResp.Error)
 	}
-	// DecodePayload 已对同一 payload 整体 Marshal 过，重新 Marshal 恒成功
+	// DecodePayload already marshaled this same payload as a whole, so re-marshaling always succeeds
 	raw, _ := json.Marshal(rpcResp.Data)
 	var payload struct {
 		Available bool              `json:"available"`

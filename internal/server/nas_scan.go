@@ -13,10 +13,10 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// NAS 存储定时巡检（设计见 docs/guide/nas-design.md D5），模式与 smart_scan.go
-// 同构：每分钟醒来对比间隔（Setting 键动态可改，0 = 关闭）→ 全部带 nas
-// capability 的在线 agent → nas.status → 池异常与容量超阈值入告警（真去重）。
-// 不落库：NAS 本机是唯一事实源，巡检只产出告警。
+// Scheduled NAS storage inspection (design in docs/guide/nas-design.md D5), same shape as smart_scan.go:
+// wake every minute and compare the interval (Setting key dynamically changeable, 0 = off) → all online agents with
+// the nas capability → nas.status → pool anomalies and over-threshold capacity become alerts (true dedup).
+// Not persisted: the NAS host itself is the single source of truth; the inspection only produces alerts.
 
 const (
 	NASIntervalSettingKey  = "nas.scan_interval_seconds"
@@ -30,8 +30,8 @@ const (
 )
 
 var (
-	nasScanTick      = time.Minute      // 醒来对比间隔的节奏
-	nasScanStartWait = 90 * time.Second // 启动后等 agent 上线再首扫
+	nasScanTick      = time.Minute      // cadence for waking up to compare the interval
+	nasScanStartWait = 90 * time.Second // wait for agents to come online after startup before the first scan
 )
 
 var (
@@ -41,7 +41,7 @@ var (
 		nasMinUsageWarnPercent, nasMaxUsageWarnPercent)
 )
 
-// GetNASScanInterval 读巡检间隔；未配置/非法用默认值（0 合法 = 关闭）
+// GetNASScanInterval reads the scan interval; unconfigured/invalid values fall back to the default (0 is valid = off)
 func (s *Server) GetNASScanInterval() int {
 	v, err := s.db.GetSetting(NASIntervalSettingKey)
 	if err != nil || v == "" {
@@ -54,7 +54,7 @@ func (s *Server) GetNASScanInterval() int {
 	return n
 }
 
-// SetNASScanInterval 校验并写入巡检间隔（0 = 关闭，合法）
+// SetNASScanInterval validates and writes the scan interval (0 = off, valid)
 func (s *Server) SetNASScanInterval(seconds int) error {
 	if seconds != 0 && (seconds < nasMinIntervalSeconds || seconds > nasMaxIntervalSeconds) {
 		return errNASIntervalRange
@@ -62,7 +62,7 @@ func (s *Server) SetNASScanInterval(seconds int) error {
 	return s.db.SetSetting(NASIntervalSettingKey, strconv.Itoa(seconds))
 }
 
-// GetNASUsageWarnPercent 读容量告警阈值；未配置/非法用默认值
+// GetNASUsageWarnPercent reads the capacity alert threshold; unconfigured/invalid values fall back to the default
 func (s *Server) GetNASUsageWarnPercent() int {
 	v, err := s.db.GetSetting(NASUsageWarnSettingKey)
 	if err != nil || v == "" {
@@ -75,7 +75,7 @@ func (s *Server) GetNASUsageWarnPercent() int {
 	return n
 }
 
-// SetNASUsageWarnPercent 校验并写入容量告警阈值
+// SetNASUsageWarnPercent validates and writes the capacity alert threshold
 func (s *Server) SetNASUsageWarnPercent(p int) error {
 	if p < nasMinUsageWarnPercent || p > nasMaxUsageWarnPercent {
 		return errNASUsageRange
@@ -83,10 +83,10 @@ func (s *Server) SetNASUsageWarnPercent(p int) error {
 	return s.db.SetSetting(NASUsageWarnSettingKey, strconv.Itoa(p))
 }
 
-// nasScanLoop 定时巡检循环（每分钟醒来对比间隔，间隔可动态改）
+// nasScanLoop scheduled inspection loop (wakes every minute to compare the interval; the interval can be changed dynamically)
 func (s *Server) nasScanLoop() {
-	// 启动等待改局部量 + ctx 可中断 select（driftScanLoop 同款）：关停不
-	// 留启动宽限期的僵尸 goroutine，泄漏循环也不再跨测试边界读包级节奏变量
+	// startup wait moved into locals + ctx-interruptible select (same as driftScanLoop): shutdown leaves
+	// no zombie goroutine stuck in the startup grace period, and the leak loop no longer reads package-level cadence vars across test boundaries
 	startWait, tick := nasScanStartWait, nasScanTick
 	select {
 	case <-time.After(startWait):
@@ -102,7 +102,7 @@ func (s *Server) nasScanLoop() {
 		case <-ticker.C:
 			interval := s.GetNASScanInterval()
 			if interval <= 0 {
-				continue // 关闭巡检
+				continue // inspection disabled
 			}
 			if !lastScan.IsZero() && time.Since(lastScan) < time.Duration(interval)*time.Second {
 				continue
@@ -115,7 +115,7 @@ func (s *Server) nasScanLoop() {
 	}
 }
 
-// nasScanSnapshot 巡检消费的快照（nas.status 返回子集）
+// nasScanSnapshot snapshot consumed by the inspection (subset of what nas.status returns)
 type nasScanSnapshot struct {
 	Pools []nasScanPool  `json:"pools"`
 	Usage []nasScanMount `json:"mounts"`
@@ -126,7 +126,7 @@ type nasScanPool struct {
 	Kind   string `json:"kind"`
 	State  string `json:"state"`
 	Detail string `json:"detail"`
-	Host   string `json:"host"` // 来源设备：网络 NAS（M2）非空，告警 title 以设备名显示
+	Host   string `json:"host"` // source device: non-empty for network NAS (M2); alert title shows the device name
 }
 
 type nasScanMount struct {
@@ -137,8 +137,8 @@ type nasScanMount struct {
 	Host      string  `json:"host"`
 }
 
-// scanNASOnce 扫一轮：带 nas capability 的在线 agent（含注册时收到 vault
-// NAS 目标引导的 agent，vault-design.md V6 纯 vault 部署）
+// scanNASOnce scans one round: online agents with the nas capability (including agents that received vault
+// NAS target bootstrap at registration, vault-design.md V6 pure-vault deployment)
 func (s *Server) scanNASOnce() {
 	agents := s.nasScanAgents()
 	if len(agents) == 0 {
@@ -168,7 +168,7 @@ func (s *Server) scanNASOnce() {
 		}
 		hasFlag := false
 		for _, pool := range snap.Pools {
-			// 网络 NAS（M2）告警以设备名标识来源（title 含设备名，去重天然隔离）
+			// Network NAS (M2) alerts identify the source by device name (title contains the device name, so dedup is naturally isolated)
 			poolHost := hostname
 			if pool.Host != "" {
 				poolHost = pool.Host
@@ -178,7 +178,7 @@ func (s *Server) scanNASOnce() {
 				generator.CheckNasPool(agent.ID, poolHost, pool.Name, pool.State, pool.Detail)
 				hasFlag = true
 			case "degraded", "resync":
-				// unknown 不告警（观测缺失≠故障）；degraded/resync 是真实异常
+				// unknown does not alert (missing observation ≠ failure); degraded/resync are real anomalies
 				generator.CheckNasPool(agent.ID, poolHost, pool.Name, pool.State, pool.Detail)
 				hasFlag = true
 			}
@@ -206,7 +206,7 @@ func (s *Server) scanNASOnce() {
 	}
 }
 
-// fetchNASSnapshot 调 agent nas.status 并解出巡检消费字段
+// fetchNASSnapshot calls the agent's nas.status and decodes the fields the inspection consumes
 func (s *Server) fetchNASSnapshot(agentID string) (*nasScanSnapshot, error) {
 	resp, err := s.CallAgent(agentID, "nas.status", nil)
 	if err != nil {
@@ -219,7 +219,7 @@ func (s *Server) fetchNASSnapshot(agentID string) (*nasScanSnapshot, error) {
 	if rpcResp.Status == "error" {
 		return nil, errors.New(rpcResp.Error)
 	}
-	// DecodePayload 已对同一 payload 整体 Marshal 过，重新 Marshal 恒成功
+	// DecodePayload already Marshaled the whole payload once, so re-Marshaling always succeeds
 	raw, _ := json.Marshal(rpcResp.Data)
 	var payload struct {
 		Available bool           `json:"available"`

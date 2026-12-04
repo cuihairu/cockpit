@@ -12,14 +12,14 @@ import (
 	"github.com/cuihairu/cockpit/internal/vault"
 )
 
-// 通用密码箱条目管理 API（vault-design.md V2/V6/V7）：vault.provider 所选
-// provider 的读写删面。管理操作（写/删）与远控凭据共用同一 vault token 门
-// （登录口令/TOTP 重验签发，10 分钟）；列表只回元数据，明文永不出库。
+// Generic vault entry management API (vault-design.md V2/V6/V7): the read/write/delete surface of the
+// provider selected by vault.provider. Management operations (write/delete) share the same vault token gate
+// as remote-control credentials (login password/TOTP re-verification reissue, 10 minutes); listing returns metadata only, plaintext never leaves the store.
 
-// vaultEntryPathRe 条目 path 约束：<域>/<名>，域与名用小写字母数字与分隔符
+// vaultEntryPathRe entry path constraint: <domain>/<name>, domain and name use lowercase letters, digits, and separators
 var vaultEntryPathRe = regexp.MustCompile(`^[a-z0-9][a-z0-9/_.-]*$`)
 
-// vaultEntryFromPath 校验并截取 URL 中的条目 path。
+// vaultEntryFromPath validates and extracts the entry path from the URL.
 func vaultEntryFromPath(raw string) (string, bool) {
 	p := strings.TrimPrefix(raw, "/api/remote/vault/entries/")
 	p = strings.Trim(p, "/")
@@ -29,7 +29,7 @@ func vaultEntryFromPath(raw string) (string, bool) {
 	return p, true
 }
 
-// handleVaultEntry PUT 写入 / DELETE 删除单条（需 vault token）
+// handleVaultEntry PUT writes / DELETE deletes a single entry (requires vault token)
 func (s *Server) handleVaultEntry(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut && r.Method != http.MethodDelete {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -83,7 +83,7 @@ func (s *Server) handleVaultEntry(w http.ResponseWriter, r *http.Request) {
 			Meta:     req.Meta,
 		})
 		if errors.Is(err, vault.ErrUnsupported) {
-			// 只读 provider（如 persona）：条目维护只能在 provider 侧进行
+			// Read-only provider (e.g. persona): entry maintenance can only be done on the provider side
 			s.auditVaultAction(audit.ActionUpdate, userInfo.UserID, userInfo.Username,
 				audit.StatusFailure, ip, ua, entryPath, map[string]string{"reason": "unsupported by provider"})
 			http.Error(w, "Write not supported by vault provider", http.StatusNotImplemented)
@@ -97,7 +97,7 @@ func (s *Server) handleVaultEntry(w http.ResponseWriter, r *http.Request) {
 		}
 		s.auditVaultAction(audit.ActionUpdate, userInfo.UserID, userInfo.Username,
 			audit.StatusSuccess, ip, ua, entryPath, map[string]string{"kind": req.Kind})
-		// NAS 目标变更即对在线 agent 补推（vault-design.md V6）
+		// NAS target change triggers a push-back to online agents (vault-design.md V6)
 		if strings.HasPrefix(entryPath, nasVaultPrefix) {
 			s.goBg(s.pushNasTargetsAll)
 		}
@@ -130,7 +130,7 @@ func (s *Server) handleVaultEntry(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleVaultEntries GET 列表（?prefix=，元数据形态）
+// handleVaultEntries GET list (?prefix=, metadata form)
 func (s *Server) handleVaultEntries(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

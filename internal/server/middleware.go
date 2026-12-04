@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// responseWriter 响应写入器
+// responseWriter response writer
 type responseWriter struct {
 	http.ResponseWriter
 	statusCode int
@@ -30,24 +30,24 @@ func (r *responseWriter) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// Flush 透传底层 Flusher。日志尾随（NDJSON 逐帧推送）经审计链时若包装器
-// 丢掉 http.Flusher，handleAgentLogsFollow 的 w.(http.Flusher) 断言必失败，
-// 流式面整体 500「streaming unsupported」——与 /ws 的 Hijacker 教训同类，
-// 但这里用接口透传而非跳过审计（follow 起停仍应入审计链）
+// Flush passes through the underlying Flusher. When log tailing (NDJSON frame-by-frame push) goes through the audit chain, if the wrapper
+// drops http.Flusher, handleAgentLogsFollow's w.(http.Flusher) assertion always fails,
+// and the whole streaming surface 500s with "streaming unsupported" — the same class of lesson as /ws's Hijacker,
+// but here the interface is passed through instead of skipping the audit (follow start/stop should still enter the audit chain)
 func (r *responseWriter) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-// apiBodyLimit 全 API 请求体上限（审核修复批 P1-3）：handler 内解码前统一
-// 截断，防未认证（登录）与已认证面的巨型请求体 OOM。合法最大请求体 =
-// 1MB 文件分块 base64 JSON（≈1.4MB），8MB 留足余量；更紧的单接口上限
-// （unitFile 256KB / healthConfig 16KB / overlay 4KB）由各 handler 自己的
-// MaxBytesReader 收口。WS 升级不读 body，包装无影响（Hijack 后 header 无效）。
+// apiBodyLimit request-body cap for the whole API (review fix batch P1-3): truncated uniformly
+// before decoding inside handlers, to prevent giant request bodies from OOMing the unauthenticated (login) and authenticated surfaces. The largest legitimate body =
+// 1MB file-chunk base64 JSON (≈1.4MB), so 8MB leaves ample headroom; tighter per-endpoint caps
+// (unitFile 256KB / healthConfig 16KB / overlay 4KB) are enforced by each handler's own
+// MaxBytesReader. WS upgrades do not read the body, so the wrapper has no effect (after Hijack the header is invalid).
 const apiBodyLimit = 8 << 20
 
-// bodyLimitMiddleware 给所有 API 请求的 body 套 MaxBytesReader（mux 前最后一站）
+// bodyLimitMiddleware wraps every API request body in MaxBytesReader (last stop before the mux)
 func (s *Server) bodyLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
@@ -57,7 +57,7 @@ func (s *Server) bodyLimitMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// CORSMiddleware 统一处理 API 跨域响应和预检请求。
+// CORSMiddleware handles API cross-origin responses and preflight requests uniformly.
 func (s *Server) CORSMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -84,12 +84,12 @@ func setCORSHeaders(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 }
 
-// AuditMiddleware 审计日志中间件
+// AuditMiddleware audit-log middleware
 func (s *Server) AuditMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// WebSocket 升级需要 http.Hijacker 接口；包装器会破坏该接口，
-		// 导致 gorilla/websocket 报 "response does not implement http.Hijacker"。
-		// 因此 WebSocket 路径直接透传，跳过审计（WS 会话由专门的远控审计覆盖）。
+		// WebSocket upgrades need the http.Hijacker interface; the wrapper would break that interface,
+		// making gorilla/websocket report "response does not implement http.Hijacker".
+		// So WebSocket paths pass through directly, skipping the audit (WS sessions are covered by the dedicated remote-control audit).
 		if r.URL.Path == "/ws" ||
 			r.URL.Path == "/api/remote/terminal" ||
 			r.URL.Path == "/api/remote/guacamole" {
@@ -97,12 +97,12 @@ func (s *Server) AuditMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// 保存原始响应写入器
+		// Save the original response writer
 		wrapped := &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 
-		// D14：可选认证——有效 Bearer 先把用户塞进 ctx。RBAC 判定层
-		// 403 短路时不经过内层 auth 挂点，这里保证审计能记到「谁」被拒；
-		// 内层 auth 幂等（重新解析覆盖，语义不变）
+		// D14: optional authentication — a valid Bearer puts the user into ctx first. When the RBAC
+		// decision layer 403-short-circuits it never reaches the inner auth hook, so this guarantees the audit records "who" was denied;
+		// the inner auth is idempotent (re-parsing overwrites, semantics unchanged)
 		if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
 			if claims, err := s.authService().ValidateToken(strings.TrimPrefix(header, "Bearer ")); err == nil {
 				ctx := auth.ContextWithUser(r.Context(), claims.UserID, claims.Username, claims.Role)
@@ -110,11 +110,11 @@ func (s *Server) AuditMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
-		// 处理请求（在处理过程中，auth 中间件会设置用户上下文）
+		// Handle the request (during processing, the auth middleware sets the user context)
 		next.ServeHTTP(wrapped, r)
 
-		// 处理完成后，尝试获取用户信息
-		// 此时 auth 中间件已经执行，context 应该包含用户信息
+		// After handling completes, try to get the user info
+		// The auth middleware has already run by now, so the context should contain the user info
 		username := "anonymous"
 		userID := ""
 		if userInfo, ok := auth.GetUserFromContext(r); ok {
@@ -122,7 +122,7 @@ func (s *Server) AuditMiddleware(next http.Handler) http.Handler {
 			userID = userInfo.UserID
 		}
 
-		// 记录审计日志（只记录需要审计的路径）
+		// Record the audit log (only paths that need auditing)
 		if s.shouldAudit(r.Method, r.URL.Path, wrapped.statusCode) {
 			action := s.getActionFromMethod(r.Method)
 			resource := s.getResourceFromPath(r.URL.Path)
@@ -149,30 +149,30 @@ func (s *Server) AuditMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// shouldAudit 判断是否需要审计。statusCode 是刚写出的响应码：D14——
-// API 的 403（越权拒绝，含 RBAC 判定层出的）恒记录，GET 也记，用于
-// 发现权限配置不足与探测行为
+// shouldAudit decides whether auditing is needed. statusCode is the response code just written: D14 —
+// API 403s (permission denials, including those produced by the RBAC decision layer) are always recorded, GETs too, to
+// surface insufficient permission configuration and probing behavior
 func (s *Server) shouldAudit(method, path string, statusCode int) bool {
-	// 不记录健康检查、静态资源等
+	// Do not record health checks, static assets, etc.
 	if path == "/health" || path == "/api/status" {
 		return false
 	}
 
-	// API 403 恒记录（越权拒绝）
+	// API 403 is always recorded (permission denial)
 	if statusCode == http.StatusForbidden && strings.HasPrefix(path, "/api/") {
 		return true
 	}
 
-	// 不记录 GET 请求（查询操作）
+	// Do not record GET requests (query operations)
 	if method == "GET" && !strings.HasPrefix(path, "/api/admin") {
 		return false
 	}
 
-	// 记录所有 API 请求
+	// Record all API requests
 	return strings.HasPrefix(path, "/api/")
 }
 
-// getActionFromMethod 从 HTTP 方法获取操作类型
+// getActionFromMethod maps an HTTP method to an action type
 func (s *Server) getActionFromMethod(method string) string {
 	switch method {
 	case "GET":
@@ -188,43 +188,43 @@ func (s *Server) getActionFromMethod(method string) string {
 	}
 }
 
-// getResourceFromPath 从路径获取资源类型
+// getResourceFromPath extracts the resource type from the path
 func (s *Server) getResourceFromPath(path string) string {
 	if !strings.HasPrefix(path, "/api/") {
 		return "unknown"
 	}
 
-	// 移除 /api/ 前缀（strings.Split 结果至少含一个元素，无需判空）
+	// Strip the /api/ prefix (a strings.Split result has at least one element, no empty check needed)
 	return strings.Split(strings.TrimPrefix(path, "/api/"), "/")[0]
 }
 
-// getResourceIDFromPath 从路径获取资源ID
+// getResourceIDFromPath extracts the resource ID from the path
 func (s *Server) getResourceIDFromPath(path string) string {
 	parts := strings.Split(path, "/")
 	return parts[len(parts)-1]
 }
 
-// getClientIP 获取客户端IP
+// getClientIP gets the client IP
 func (s *Server) getClientIP(r *http.Request) string {
-	// 检查 X-Forwarded-For 头
+	// Check the X-Forwarded-For header
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// 取第一个IP
+		// Take the first IP
 		if idx := strings.Index(xff, ","); idx != -1 {
 			return strings.TrimSpace(xff[:idx])
 		}
 		return xff
 	}
 
-	// 检查 X-Real-IP 头
+	// Check the X-Real-IP header
 	if xri := r.Header.Get("X-Real-IP"); xri != "" {
 		return xri
 	}
 
-	// 使用 RemoteAddr
+	// Use RemoteAddr
 	return r.RemoteAddr
 }
 
-// getStatusFromStatusCode 从状态码获取状态
+// getStatusFromStatusCode maps a status code to a status
 func (s *Server) getStatusFromStatusCode(statusCode int) string {
 	if statusCode >= 200 && statusCode < 300 {
 		return audit.StatusSuccess

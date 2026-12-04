@@ -7,7 +7,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Registry 管理 Agent 连接池
+// Registry manages the Agent connection pool
 type Registry struct {
 	agents   map[string]*Agent
 	mu       sync.RWMutex
@@ -18,7 +18,7 @@ type Registry struct {
 	responseMu      sync.RWMutex
 }
 
-// NewRegistry 创建新的 Registry
+// NewRegistry creates a new Registry
 func NewRegistry() *Registry {
 	r := &Registry{
 		agents:          make(map[string]*Agent),
@@ -28,7 +28,7 @@ func NewRegistry() *Registry {
 	return r
 }
 
-// Register 注册新 Agent
+// Register registers a new Agent
 func (r *Registry) Register(agent *Agent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -41,7 +41,7 @@ func (r *Registry) Register(agent *Agent) error {
 	return nil
 }
 
-// Unregister 注销 Agent
+// Unregister unregisters an Agent
 func (r *Registry) Unregister(agentID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -52,7 +52,7 @@ func (r *Registry) Unregister(agentID string) {
 	}
 }
 
-// Get 获取 Agent
+// Get retrieves an Agent
 func (r *Registry) Get(agentID string) (*Agent, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -60,7 +60,7 @@ func (r *Registry) Get(agentID string) (*Agent, bool) {
 	return agent, exists
 }
 
-// List 列出所有 Agent
+// List lists all Agents
 func (r *Registry) List() []*Agent {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -72,7 +72,7 @@ func (r *Registry) List() []*Agent {
 	return agents
 }
 
-// ListByLocation 按位置列出 Agent
+// ListByLocation lists Agents by location
 func (r *Registry) ListByLocation(region, zone string) []*Agent {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -88,7 +88,7 @@ func (r *Registry) ListByLocation(region, zone string) []*Agent {
 	return agents
 }
 
-// ListByCapability 按能力列出 Agent
+// ListByCapability lists Agents by capability
 func (r *Registry) ListByCapability(capType string) []*Agent {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -102,7 +102,7 @@ func (r *Registry) ListByCapability(capType string) []*Agent {
 	return agents
 }
 
-// UpdateHeartbeat 更新心跳
+// UpdateHeartbeat updates the heartbeat
 func (r *Registry) UpdateHeartbeat(agentID string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -115,7 +115,7 @@ func (r *Registry) UpdateHeartbeat(agentID string) bool {
 	return true
 }
 
-// CleanupOffline 清理离线 Agent
+// CleanupOffline cleans up offline Agents
 func (r *Registry) CleanupOffline() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -131,21 +131,21 @@ func (r *Registry) CleanupOffline() []string {
 	return removed
 }
 
-// RegisterPendingResponse 注册等待响应的请求
+// RegisterPendingResponse registers a request waiting for a response
 func (r *Registry) RegisterPendingResponse(msgID string, ch chan *protocol.Message) {
 	r.responseMu.Lock()
 	defer r.responseMu.Unlock()
 	r.pendingResponse[msgID] = ch
 }
 
-// UnregisterPendingResponse 注销等待响应的请求
+// UnregisterPendingResponse unregisters a request waiting for a response
 func (r *Registry) UnregisterPendingResponse(msgID string) {
 	r.responseMu.Lock()
 	defer r.responseMu.Unlock()
 	delete(r.pendingResponse, msgID)
 }
 
-// GetPendingResponse 获取等待响应的通道
+// GetPendingResponse gets the channel waiting for a response
 func (r *Registry) GetPendingResponse(msgID string) (chan *protocol.Message, bool) {
 	r.responseMu.RLock()
 	defer r.responseMu.RUnlock()
@@ -153,13 +153,13 @@ func (r *Registry) GetPendingResponse(msgID string) (chan *protocol.Message, boo
 	return ch, exists
 }
 
-// 错误定义
+// Error definitions
 var (
 	ErrAgentAlreadyExists = &Error{Code: "agent_exists", Message: "agent already exists"}
 	ErrAgentNotFound      = &Error{Code: "agent_not_found", Message: "agent not found"}
 )
 
-// Error 自定义错误类型
+// Error custom error type
 type Error struct {
 	Code    string
 	Message string

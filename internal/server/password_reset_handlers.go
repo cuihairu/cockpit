@@ -16,7 +16,7 @@ func writeForgotPasswordResponse(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(auth.ForgotPasswordResponse{Message: forgotPasswordPublicMessage})
 }
 
-// handleForgotPassword 处理忘记密码请求
+// handleForgotPassword handles a forgot-password request
 func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -34,41 +34,41 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 查找用户
+	// Look up the user
 	user, err := s.db.GetUserByUsername(req.Username)
 	if err != nil {
-		// 用户不存在与查询错误统一返回，不泄露账号是否存在。
+		// User-not-found and query errors return identically, so account existence is not leaked.
 		writeForgotPasswordResponse(w)
 		return
 	}
 
-	// 检查用户是否有邮箱
+	// Check whether the user has an email
 	if user.Email == "" {
 		writeForgotPasswordResponse(w)
 		return
 	}
 
-	// 生成重置令牌和验证码
+	// Generate the reset token and verification code
 	token, code, err := authGenerateResetToken(user.ID, user.Email)
 	if err != nil {
-		// 令牌生成失败同样不创建可枚举的外部响应分支。
+		// Token generation failure likewise must not create an externally enumerable response branch.
 		writeForgotPasswordResponse(w)
 		return
 	}
 
-	// 发送邮件（异步，不阻塞响应）
+	// Send the email (async, does not block the response)
 	go func() {
 		if err := auth.SendPasswordResetEmail(user.Email, user.Username, code, token); err != nil {
-			// 记录错误但不暴露给用户
+			// Log the error but do not expose it to the user
 			printf("Failed to send reset email: %v", err)
 		}
 	}()
 
-	// 响应不返回邮箱（即使脱敏后仍可用于账号枚举）。
+	// The response does not return the email (even masked, it could still be used for account enumeration).
 	writeForgotPasswordResponse(w)
 }
 
-// handleResetPassword 处理密码重置请求
+// handleResetPassword handles a password reset request
 func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -91,14 +91,14 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 验证令牌
+	// Validate the token
 	data, err := auth.ValidateResetToken(req.Token)
 	if err != nil {
 		http.Error(w, `{"error":"Invalid or expired reset token"}`, http.StatusUnauthorized)
 		return
 	}
 
-	// 如果提供了验证码，也需要验证
+	// If a verification code was provided, it must also be validated
 	if req.Code != "" {
 		_, err = auth.ValidateResetCode(req.Token, req.Code)
 		if err != nil {
@@ -107,20 +107,20 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 哈希新密码
+	// Hash the new password
 	hashedPassword, err := storage.HashPassword(req.NewPassword)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to process password"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 更新密码
+	// Update the password
 	if err := s.db.UpdatePassword(data.UserID, hashedPassword); err != nil {
 		http.Error(w, `{"error":"Failed to update password"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 消费令牌（一次性使用）
+	// Consume the token (single use)
 	auth.ConsumeResetToken(req.Token)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -129,7 +129,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleVerifyResetCode 验证重置验证码
+// handleVerifyResetCode validates a reset verification code
 func (s *Server) handleVerifyResetCode(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -145,7 +145,7 @@ func (s *Server) handleVerifyResetCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 验证令牌和验证码
+	// Validate the token and verification code
 	_, err := auth.ValidateResetCode(req.Token, req.Code)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -163,7 +163,7 @@ func (s *Server) handleVerifyResetCode(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// printf 记录日志（S9：此前为空操作吞掉邮件发送错误，改为真实日志）
+// printf logs a message (S9: it used to be a no-op that swallowed email-send errors, now it logs for real)
 func printf(format string, args ...interface{}) {
 	log.Printf(format, args...)
 }

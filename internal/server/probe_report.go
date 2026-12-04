@@ -9,7 +9,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// probeTargetReport probe_report 负载项（与 probeagent 上行结构一一对应）。
+// probeTargetReport probe_report payload item (one-to-one with the probeagent upstream struct).
 type probeTargetReport struct {
 	Name        string `json:"name"`
 	State       string `json:"state"`
@@ -18,7 +18,7 @@ type probeTargetReport struct {
 	LastError   string `json:"last_error"`
 }
 
-// probeWindowReport probe_report 窗口负载项（ended_at 0 = 仍在故障中）。
+// probeWindowReport probe_report window payload item (ended_at 0 = failure still ongoing).
 type probeWindowReport struct {
 	Target    string `json:"target"`
 	StartedAt int64  `json:"started_at"`
@@ -26,14 +26,14 @@ type probeWindowReport struct {
 	LastError string `json:"last_error"`
 }
 
-// probeReportPayload probe_report 负载（简档 §4.2）。
+// probeReportPayload probe_report payload (profile §4.2).
 type probeReportPayload struct {
 	Targets []probeTargetReport `json:"targets"`
 	Windows []probeWindowReport `json:"windows"`
 }
 
-// handleProbeReport 处理探针 agent 的 probe_report：目标快照 upsert +
-// 故障窗口 upsert（均幂等，重复上报安全；agent 重发全量不产生重复行）。
+// handleProbeReport handles the probe agent's probe_report: target snapshot upsert +
+// failure window upsert (both idempotent, duplicate reports are safe; agent full resends produce no duplicate rows).
 func (s *Server) handleProbeReport(agent *Agent, msg *protocol.Message) {
 	if s.db == nil {
 		return
@@ -55,7 +55,7 @@ func (s *Server) handleProbeReport(agent *Agent, msg *protocol.Message) {
 		})
 	}
 	if err := s.db.UpsertProbeTargets(agent.ID, targets); err != nil {
-		// 单表失败不堵另一表：窗口与快照互不依赖
+		// One table failing must not block the other: windows and snapshots do not depend on each other
 		log.Printf("probe targets upsert failed for agent %s: %v", agent.ID, err)
 	}
 
@@ -78,7 +78,7 @@ func (s *Server) handleProbeReport(agent *Agent, msg *protocol.Message) {
 	}
 }
 
-// decodeProbeReport 解码 probe_report 负载（payload 缺失 = 空上报，合法）。
+// decodeProbeReport decodes the probe_report payload (missing payload = empty report, which is valid).
 func decodeProbeReport(msg *protocol.Message) (probeReportPayload, error) {
 	var p probeReportPayload
 	if msg.Payload == nil {
@@ -86,16 +86,16 @@ func decodeProbeReport(msg *protocol.Message) (probeReportPayload, error) {
 	}
 	raw, err := json.Marshal(msg.Payload)
 	if err != nil {
-		// payload 来自 JSON 解码（值恒为 string/number/bool/nil/map/slice），
-		// marshal 不可失败——防御登记见 tool/known_uncoverable.txt
+		// the payload comes from JSON decoding (values are always string/number/bool/nil/map/slice),
+		// so marshal cannot fail — defensive registration in tool/known_uncoverable.txt
 		return p, err
 	}
 	err = json.Unmarshal(raw, &p)
 	return p, err
 }
 
-// probeUnixToTime 上行 Unix 秒 → time.Time（0 = 零时刻，对应 agent 侧
-// 「无」；直接 time.Unix(0,0) 会得到 1970-01-01）。
+// probeUnixToTime upstream Unix seconds → time.Time (0 = zero time, matching the agent side's
+// "none"; calling time.Unix(0,0) directly would yield 1970-01-01).
 func probeUnixToTime(sec int64) time.Time {
 	if sec <= 0 {
 		return time.Time{}

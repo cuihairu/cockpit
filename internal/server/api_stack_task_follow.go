@@ -9,28 +9,28 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 部署任务日志流式推送（stack-deploy-design.md P2 ②，架构同 logs-design.md F4）：
+// Streaming push of deployment task logs (stack-deploy-design.md P2 ②, same architecture as logs-design.md F4):
 //
-//	POST /api/stacks/agents/{id}/tasks/{taskId}/follow   NDJSON 流式响应
+//	POST /api/stacks/agents/{id}/tasks/{taskId}/follow   NDJSON streaming response
 //
-// 数据面 agent 经 proxy_data（proxyId="stacktask:<followId>"）推行增量日志，
-// 这里写入 HTTP 流；任务终态经 proxy_close 转为 eof 帧（reason=终态）。
-// 客户端断开由 r.Context().Done() 感知，补发 stack.task.follow.stop。
-// 浏览类不记审计（同日志尾随纪律 F8）。
+// The data-plane agent pushes log increments via proxy_data (proxyId="stacktask:<followId>"),
+// written here into the HTTP stream; the task's terminal state is turned into an eof frame via proxy_close (reason=terminal state).
+// Client disconnects are sensed via r.Context().Done(), which then sends stack.task.follow.stop.
+// Browsing-type requests are not audited (same as the log-tailing discipline F8).
 
 const (
-	// stackTaskFollowMaxGlobal / stackTaskFollowMaxPerAgent server 侧配额
+	// stackTaskFollowMaxGlobal / stackTaskFollowMaxPerAgent server-side quotas
 	stackTaskFollowMaxGlobal   = 8
 	stackTaskFollowMaxPerAgent = 4
-	stackTaskFollowChanBuffer  = 256 // 帧缓冲：满则丢帧（不堵 agent WS 读循环）
+	stackTaskFollowChanBuffer  = 256 // frame buffer: drop frames when full (never blocks the agent WS read loop)
 	stackTaskFollowProxyPrefix = "stacktask:"
 )
 
-// stackTaskFollower 一个进行中的任务日志流（与 logsFollower 同款注册表模式）
+// stackTaskFollower one in-progress task log stream (same registry pattern as logsFollower)
 type stackTaskFollower struct {
 	agentID string
-	ch      chan string // agent 推来的日志增量
-	done    chan string // 终止 reason（终态或 stopped，buffered 1）
+	ch      chan string // log increments pushed by the agent
+	done    chan string // termination reason (terminal state or stopped, buffered 1)
 	once    sync.Once
 }
 
@@ -40,8 +40,8 @@ var (
 	stackTaskFollowsPerAgent = map[string]int{}
 )
 
-// registerStackTaskFollower 上限检查 + 注册（必须在 CallAgent follow 之前，
-// 否则 start 返回后 agent 的回填快照早于注册到达会丢帧）
+// registerStackTaskFollower limit check + registration (must happen before the CallAgent follow,
+// otherwise after start returns the agent's backfill snapshot can arrive before registration and frames are lost)
 func registerStackTaskFollower(followID, agentID string) (*stackTaskFollower, bool) {
 	stackTaskFollowersMu.Lock()
 	defer stackTaskFollowersMu.Unlock()
@@ -59,7 +59,7 @@ func registerStackTaskFollower(followID, agentID string) (*stackTaskFollower, bo
 	return f, true
 }
 
-// removeStackTaskFollower 注销并返回 follower（不存在返回 nil，幂等）
+// removeStackTaskFollower unregisters and returns the follower (nil if absent, idempotent)
 func removeStackTaskFollower(followID string) *stackTaskFollower {
 	stackTaskFollowersMu.Lock()
 	defer stackTaskFollowersMu.Unlock()
@@ -74,23 +74,23 @@ func removeStackTaskFollower(followID string) *stackTaskFollower {
 	return f
 }
 
-// HandleStackTaskFollowData server.go proxy_data 分派入口（proxyId="stacktask:<id>"）
+// HandleStackTaskFollowData server.go proxy_data dispatch entry (proxyId="stacktask:<id>")
 func (s *Server) HandleStackTaskFollowData(proxyID string, data []byte) {
 	followID := strings.TrimPrefix(proxyID, stackTaskFollowProxyPrefix)
 	stackTaskFollowersMu.Lock()
 	f := stackTaskFollowers[followID]
 	stackTaskFollowersMu.Unlock()
 	if f == nil {
-		return // 流已断开/不存在：静默丢弃，agent 侧上限会自行收尾
+		return // stream already broken/absent: drop silently, the agent-side cap will wrap up on its own
 	}
 	select {
 	case f.ch <- string(data):
 	default:
-		// 背压丢弃：堵住会拖死 agent 消息读循环，256 帧缓冲内个人场景够用
+		// drop on backpressure: blocking would stall the agent message read loop; 256 frames of buffer suffice for single-user scenarios
 	}
 }
 
-// HandleStackTaskFollowClose server.go proxy_close 分派入口：终止原因转 eof 帧
+// HandleStackTaskFollowClose server.go proxy_close dispatch entry: termination reason becomes an eof frame
 func (s *Server) HandleStackTaskFollowClose(proxyID, reason string) {
 	followID := strings.TrimPrefix(proxyID, stackTaskFollowProxyPrefix)
 	f := removeStackTaskFollower(followID)
@@ -114,8 +114,8 @@ func (s *Server) handleStackTaskFollow(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 
-	// stop 即发即忘：收尾路径（客户端断开/写失败/不支持流式）不该等 agent
-	// 应答——agent 无应答时 CallAgent 30s 超时会拖住 handler 返回
+	// stop is fire-and-forget: wrap-up paths (client disconnect/write failure/streaming unsupported) must not wait for the
+	// agent's reply — without a reply the CallAgent 30s timeout would hold up the handler's return
 	stopAgent := func() {
 		go func() {
 			_, _ = s.CallAgent(agentID, "stack.task.follow.stop", map[string]interface{}{"followId": followID})
@@ -140,7 +140,7 @@ func (s *Server) handleStackTaskFollow(w http.ResponseWriter, r *http.Request, a
 	if err != nil {
 		removeStackTaskFollower(followID)
 		if _, isFollowErr := err.(*agentFollowError); isFollowErr {
-			// agent 侧拒绝：任务不存在映射 404，其余透传
+			// agent-side rejection: task-not-found maps to 404, everything else passes through
 			if strings.Contains(err.Error(), "not found") {
 				s.handleError(w, r, http.StatusNotFound, err.Error())
 			} else {
@@ -166,7 +166,7 @@ func (s *Server) handleStackTaskFollow(w http.ResponseWriter, r *http.Request, a
 	flusher.Flush()
 
 	defer func() {
-		// 客户端断开或 eof 收尾：确保 agent 侧会话停掉并清表
+		// client disconnect or eof wrap-up: make sure the agent-side session is stopped and the table cleared
 		if removeStackTaskFollower(followID) != nil {
 			stopAgent()
 		}
@@ -187,8 +187,8 @@ func (s *Server) handleStackTaskFollow(w http.ResponseWriter, r *http.Request, a
 				return
 			}
 		case reason := <-f.done:
-			// 先排干已缓冲的数据帧再收尾：回填快照与终态 close 可能同时
-			// 就绪（select 随机选中 done），不排干会丢尾部日志
+			// drain buffered data frames before wrapping up: the backfill snapshot and the terminal-state close may
+			// become ready simultaneously (select picks done at random); without draining, tail logs are lost
 			for {
 				select {
 				case chunk := <-f.ch:
@@ -201,7 +201,7 @@ func (s *Server) handleStackTaskFollow(w http.ResponseWriter, r *http.Request, a
 				}
 			}
 		case <-r.Context().Done():
-			return // defer 补发 follow.stop
+			return // defer sends the follow.stop
 		}
 	}
 }

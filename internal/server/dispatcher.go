@@ -8,7 +8,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleMessage Agent -> Server 消息分发
+// handleMessage Agent -> Server message dispatch
 func (s *Server) handleMessage(agent *Agent, msg *protocol.Message) {
 	switch msg.Type {
 	case protocol.MessageTypeHeartbeat:
@@ -32,24 +32,24 @@ func (s *Server) handleMessage(agent *Agent, msg *protocol.Message) {
 	}
 }
 
-// handleHeartbeat 处理心跳
+// handleHeartbeat handles heartbeat
 func (s *Server) handleHeartbeat(agent *Agent, msg *protocol.Message) {
 	agent.Heartbeat()
 
-	// DB last_seen 回写：过期判定依据（D-2026-10-08-3 根因①——此前只在
-	// 注册/断连落库，服务端重启后假在线行无从判定）。nil-db 守卫同下。
+	// DB last_seen write-back: the basis for expiry judgement (D-2026-10-08-3 root cause 1: previously it was only
+	// persisted on register/disconnect, so after a server restart there was no way to judge stale "online" rows). nil-db guard as below.
 	if s.db != nil {
 		if err := s.db.TouchAgentLastSeen(agent.ID, time.Now()); err != nil {
 			log.Printf("Agent %s last_seen update failed: %v", agent.ID, err)
 		}
 	}
 
-	// 类型化解码心跳负载；忽略错误（agent 可能发空 payload）
+	// Typed decoding of the heartbeat payload; ignore errors (the agent may send an empty payload)
 	if hb, err := protocol.DecodeHeartbeat(msg); err == nil {
 		if hb.SystemInfo != nil {
 			s.handleSystemInfo(agent.ID, hb.SystemInfo)
 		}
-		// 启动时刻 + 服务面：内存侧刷新 + 落库（心跳是唯一 30s 级刷新通道）
+		// Start time + service surface: in-memory refresh + persistence (heartbeat is the only 30s-level refresh channel)
 		if hb.StartedAt > 0 || hb.Services != nil {
 			var startedAt time.Time
 			if hb.StartedAt > 0 {
@@ -68,19 +68,19 @@ func (s *Server) handleHeartbeat(agent *Agent, msg *protocol.Message) {
 		}
 	}
 
-	// 发送 ACK
+	// Send ACK
 	resp := protocol.NewMessage(protocol.MessageTypeHeartbeat, map[string]interface{}{
 		"status":     "ack",
 		"serverTime": time.Now().Unix(),
 	})
-	resp.ID = msg.ID // 关联请求ID
+	resp.ID = msg.ID // correlate request ID
 
 	if err := agent.SendMessage(resp); err != nil {
 		log.Printf("Agent %s heartbeat ack: %v", agent.ID, err)
 	}
 }
 
-// handleRPCResponse 处理 RPC 响应
+// handleRPCResponse handles RPC responses
 func (s *Server) handleRPCResponse(msg *protocol.Message) {
 	if ch, exists := s.registry.GetPendingResponse(msg.ID); exists {
 		select {

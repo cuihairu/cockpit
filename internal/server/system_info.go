@@ -8,14 +8,14 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleSystemInfo 解析心跳中的 systemInfo 并落库（历史指标 + 快照）
+// handleSystemInfo parses the systemInfo from the heartbeat and persists it (historical metrics + snapshot)
 func (s *Server) handleSystemInfo(agentID string, info *protocol.SystemInfoPayload) {
 	if info == nil {
 		return
 	}
 	now := time.Now()
 
-	// 类型化字段直接落库，消除手动断言
+	// typed fields go straight to storage, eliminating manual assertions
 	metric := &storage.SystemMetric{
 		AgentID:          agentID,
 		Timestamp:        now,
@@ -46,7 +46,7 @@ func (s *Server) handleSystemInfo(agentID string, info *protocol.SystemInfoPaylo
 		log.Printf("Failed to save system metric for agent %s: %v", agentID, err)
 	}
 
-	// 更新快照（去重，与 metric 同源）
+	// update the snapshot (deduplicated, same source as the metric)
 	snapshot := &storage.SystemInfoSnapshot{
 		AgentID:          metric.AgentID,
 		CPUUsage:         metric.CPUUsage,

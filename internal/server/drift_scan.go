@@ -13,11 +13,11 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 漂移定时巡检（见 docs/guide/drift-design.md M2/D13-D17）：
-// server 侧定时对在线且带 drift capability 的 agent 执行 drift.check，
-// 发现 drifted/missing 即产生汇总告警（真去重 + 非阻塞通知）。结果不落库。
+// Drift scheduled scan (see docs/guide/drift-design.md M2/D13-D17):
+// the server side periodically runs drift.check against online agents that carry the drift capability,
+// and produces a summary alert on drifted/missing findings (real deduplication + non-blocking notification). Results are not persisted.
 
-// DriftIntervalSettingKey 巡检间隔 Setting 键；0 = 关闭，默认 30 分钟
+// DriftIntervalSettingKey scan interval Setting key; 0 = disabled, default 30 minutes
 const DriftIntervalSettingKey = "drift.scan_interval_seconds"
 
 const (
@@ -26,16 +26,16 @@ const (
 	driftDefaultInterval    = 1800
 )
 
-// 巡检循环节奏。包级变量仅为测试可注入，默认值即生产取值。
+// Scan loop cadence. Package-level variables only for test injection; the default values are the production values.
 var (
-	driftScanTick      = time.Minute      // 醒来对比间隔的节奏
-	driftScanStartWait = 90 * time.Second // 启动后等 agent 上线再首扫
+	driftScanTick      = time.Minute      // the wake-up cadence for comparing against the interval
+	driftScanStartWait = 90 * time.Second // after startup, wait for agents to come online before the first scan
 )
 
 var errDriftIntervalRange = fmt.Errorf("scan_interval_seconds out of range [%d, %d]",
 	driftMinIntervalSeconds, driftMaxIntervalSeconds)
 
-// GetDriftScanInterval 读巡检间隔；未配置/非法用默认值（0 合法 = 关闭）
+// GetDriftScanInterval reads the scan interval; unset/invalid uses the default (0 is valid = disabled)
 func (s *Server) GetDriftScanInterval() int {
 	v, err := s.db.GetSetting(DriftIntervalSettingKey)
 	if err != nil || v == "" {
@@ -48,7 +48,7 @@ func (s *Server) GetDriftScanInterval() int {
 	return n
 }
 
-// SetDriftScanInterval 校验并写入巡检间隔
+// SetDriftScanInterval validates and writes the scan interval
 func (s *Server) SetDriftScanInterval(seconds int) error {
 	if seconds < driftMinIntervalSeconds || seconds > driftMaxIntervalSeconds {
 		return errDriftIntervalRange
@@ -56,20 +56,20 @@ func (s *Server) SetDriftScanInterval(seconds int) error {
 	return s.db.SetSetting(DriftIntervalSettingKey, strconv.Itoa(seconds))
 }
 
-// driftScanItem drift.check 结果单条（巡检消费的最小字段）
+// driftScanItem a single drift.check result item (the minimal fields the scan consumes)
 type driftScanItem struct {
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
 }
 
-// driftScanLoop 定时巡检循环（每分钟醒来对比间隔，间隔可动态改）
+// driftScanLoop the scheduled scan loop (wakes every minute to compare against the interval; the interval is dynamically changeable)
 func (s *Server) driftScanLoop() {
-	// 节奏先进局部量：本 goroutine 不再读包级变量——启动长等待（默认 90s）
-	// 醒来时可能已跨进其它测试对注入变量的恢复窗口，裸读即数据竞争
-	// （CI -race 实证：泄漏的巡检循环醒来读 driftScanTick，撞上另一测试
-	// t.Cleanup 的恢复写入）；alertCheckLoop 同纪律。初始等待改 ctx 可中断
-	// select，server 关闭不再留 90s 僵尸 goroutine
+	// The cadence is captured into locals first: this goroutine no longer reads the package-level variables — during the long startup
+	// wait (default 90s), by the time it wakes another test may already be inside its restore window for the injected variables, and a raw read is a data race
+	// (proven by CI -race: a leaked scan loop woke up, read driftScanTick, and collided with another test's
+	// t.Cleanup restore write); alertCheckLoop follows the same discipline. The initial wait is also a ctx-interruptible
+	// select, so server shutdown no longer leaves a 90s zombie goroutine
 	startWait, tick := driftScanStartWait, driftScanTick
 	select {
 	case <-time.After(startWait):
@@ -85,7 +85,7 @@ func (s *Server) driftScanLoop() {
 		case <-ticker.C:
 			interval := s.GetDriftScanInterval()
 			if interval <= 0 {
-				continue // 关闭巡检
+				continue // scanning disabled
 			}
 			if !lastScan.IsZero() && time.Since(lastScan) < time.Duration(interval)*time.Second {
 				continue
@@ -98,7 +98,7 @@ func (s *Server) driftScanLoop() {
 	}
 }
 
-// scanDriftOnce 扫一轮：全部带 drift capability 的在线 agent
+// scanDriftOnce scans one round: all online agents carrying the drift capability
 func (s *Server) scanDriftOnce() {
 	agents := s.registry.ListByCapability("drift")
 	if len(agents) == 0 {
@@ -123,7 +123,7 @@ func (s *Server) scanDriftOnce() {
 			case "drifted", "missing":
 				drifted = append(drifted, it.Kind+"/"+it.Name+"（"+it.Status+"）")
 			case "error":
-				// 读取失败可能是权限问题，只记日志不告警（D15）
+				// A read failure may be a permission problem; only log, no alert (D15)
 				log.Printf("Drift scan agent %s: item %s/%s unreadable", agent.ID, it.Kind, it.Name)
 			}
 		}
@@ -142,7 +142,7 @@ func (s *Server) scanDriftOnce() {
 	}
 }
 
-// fetchDriftItems 调 agent drift.check 并解出 items（错误响应归一为 error）
+// fetchDriftItems calls the agent's drift.check and decodes the items (error responses are normalized to error)
 func (s *Server) fetchDriftItems(agentID string) ([]driftScanItem, error) {
 	resp, err := s.CallAgent(agentID, "drift.check", nil)
 	if err != nil {
@@ -155,7 +155,7 @@ func (s *Server) fetchDriftItems(agentID string) ([]driftScanItem, error) {
 	if rpcResp.Status == "error" {
 		return nil, errors.New(rpcResp.Error)
 	}
-	// DecodePayload 已对同一 payload 整体 Marshal 过，重新 Marshal 恒成功
+	// DecodePayload has already Marshaled the same payload as a whole, so re-marshaling always succeeds
 	raw, _ := json.Marshal(rpcResp.Data)
 	var payload struct {
 		Items []driftScanItem `json:"items"`

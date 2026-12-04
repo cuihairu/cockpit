@@ -1,10 +1,10 @@
 package server
 
-// api_roles.go 角色 CRUD API（rbac-design.md 笔 4）：/api/roles 整体
-// 仅 roles:admin（RBAC 权限表登记，含 GET）。角色增删改本身是非 GET
-// 请求，审计由 AuditMiddleware 统一记录（D14）；自定义角色的写约束
-// （拒内置、权限点白名单、拒被引用删除）在 storage 层（见 role.go），
-// 这里只做错误映射与 D13 自我保护。
+// api_roles.go role CRUD API (rbac-design.md note 4): /api/roles as a whole
+// requires roles:admin only (registered in the RBAC permission table, GET included). Role create/delete/update themselves are non-GET
+// requests; auditing is recorded uniformly by AuditMiddleware (D14); write constraints for custom roles
+// (reject builtin, permission-point whitelist, reject deletion while referenced) live in the storage layer (see role.go);
+// this file only does error mapping and the D13 self-protection.
 
 import (
 	"encoding/json"
@@ -15,7 +15,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleRoles GET 角色列表 / POST 创建自定义角色
+// handleRoles GET role list / POST create custom role
 func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -27,7 +27,7 @@ func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleRolesList 角色列表（含内置角色）
+// handleRolesList role list (including builtin roles)
 func (s *Server) handleRolesList(w http.ResponseWriter, r *http.Request) {
 	roles, err := s.db.ListRoles()
 	if err != nil {
@@ -37,7 +37,7 @@ func (s *Server) handleRolesList(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, roles)
 }
 
-// handleRoleCreate 创建自定义角色
+// handleRoleCreate creates a custom role
 func (s *Server) handleRoleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name        string   `json:"name"`
@@ -48,8 +48,8 @@ func (s *Server) handleRoleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 撞已有角色（内置或自定义）→ 409；内置名的冒名由 CreateRole 拒
-	// （语义不同：内置不可创建同名）。库故障放行——CreateRole 自然报错
+	// collision with an existing role (builtin or custom) → 409; impersonating a builtin name is rejected by CreateRole
+	// (different semantics: a builtin cannot be created under the same name). DB failure passes through — CreateRole reports it naturally
 	if _, err := s.db.GetRole(req.Name); err == nil {
 		s.handleError(w, r, http.StatusConflict, "Role already exists")
 		return
@@ -71,9 +71,9 @@ func (s *Server) handleRoleCreate(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusCreated, role)
 }
 
-// handleRoleActions /api/roles/{name} 的 PUT/DELETE
+// handleRoleActions PUT/DELETE for /api/roles/{name}
 func (s *Server) handleRoleActions(w http.ResponseWriter, r *http.Request, path string) {
-	parts := strings.Split(path, "/") // strings.Split 结果至少含一个元素
+	parts := strings.Split(path, "/") // strings.Split result has at least one element
 	name := parts[0]
 
 	switch r.Method {
@@ -86,7 +86,7 @@ func (s *Server) handleRoleActions(w http.ResponseWriter, r *http.Request, path 
 	}
 }
 
-// handleRoleUpdate 更新自定义角色权限（内置拒绝——D12 定义以代码为准）
+// handleRoleUpdate updates custom role permissions (builtin rejected — per D12 the code is the definition)
 func (s *Server) handleRoleUpdate(w http.ResponseWriter, r *http.Request, name string) {
 	existing, err := s.db.GetRole(name)
 	if err != nil {
@@ -106,10 +106,10 @@ func (s *Server) handleRoleUpdate(w http.ResponseWriter, r *http.Request, name s
 		return
 	}
 
-	// D13：不可降级最后一个有效 admin。削掉 users:admin 后若再无
-	// 挂有效角色的 admin 用户（roles:admin 操作者不必持 users:admin，
-	// 此路径真实可达），拒绝——否则系统再无人能管理用户；count 出错
-	// 时同样拒绝（fail-safe）
+	// D13: cannot demote the last effective admin. After stripping users:admin, if there is no longer
+	// any admin user holding an effective role (a roles:admin operator need not hold users:admin;
+	// this path is genuinely reachable), reject — otherwise no one in the system could manage users anymore; a count
+	// error is likewise rejected (fail-safe)
 	if roleCovers(existing.Permissions, "users:admin") && !roleCovers(req.Permissions, "users:admin") {
 		if n, _ := s.countEffectiveAdmins("", name); n == 0 {
 			s.handleError(w, r, http.StatusBadRequest, "Cannot demote the last admin")
@@ -132,8 +132,8 @@ func (s *Server) handleRoleUpdate(w http.ResponseWriter, r *http.Request, name s
 	s.writeJSON(w, http.StatusOK, updated)
 }
 
-// handleRoleDelete 删除自定义角色（内置拒绝；仍被引用拒绝——删了会让
-// 这些用户 fail-closed 全拒，等价锁号）
+// handleRoleDelete deletes a custom role (builtin rejected; still-referenced rejected — deleting it would
+// leave those users fail-closed with all denials, equivalent to locking the account)
 func (s *Server) handleRoleDelete(w http.ResponseWriter, r *http.Request, name string) {
 	if err := s.db.DeleteRole(name); err != nil {
 		switch {

@@ -7,22 +7,22 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// server 重启孤儿清扫（审批门前置）：Job 派发（dispatchJobAsync）与 workflow
-// 推进（advanceWorkflow）都是进程内 goroutine，重启即丢——遗留的 pending/
-// running Job 行与 running WorkflowRun 行不再有推进者，继续等待只会永远悬挂。
-// 启动期（HTTP 未开始接流）一次性收敛为 failed 终态，与 backup 的
-// recoverOrphanBackupRuns 同款口径：逐行条件 UPDATE，绝不改写已落终态的行。
+// Server-restart orphan sweep (runs before the approval gate): Job dispatch
+// (dispatchJobAsync) and workflow advancement (advanceWorkflow) are both in-process goroutines, lost on restart — leftover pending/
+// running Job rows and running WorkflowRun rows no longer have an advancer; waiting on forever would hang forever.
+// During startup (before HTTP starts accepting traffic) they are converged once into the failed terminal state, same approach as backup's
+// recoverOrphanBackupRuns: per-row conditional UPDATE, never rewriting rows already in a terminal state.
 
-// orphanErrMsg 孤儿记录落账错误摘要（进 Job.error；run 无错误列只落状态）。
+// orphanErrMsg error summary recorded when orphaned rows are settled (goes into Job.error; runs have no error column so only the status is recorded).
 const orphanErrMsg = "server restarted during execution"
 
-// recoverOrphanRuns 把重启遗留的非终态 Job（pending/running）与 running
-// WorkflowRun 收敛为 failed。Job 面与 run 面相互独立：一面查询失败只记日志
-// 继续，另一面照常清扫（一面不可用不该拖住另一面的孤儿收敛）。
+// recoverOrphanRuns converges non-terminal Jobs (pending/running) left over from the restart and running
+// WorkflowRuns into failed. The Job side and the run side are independent: if one side's query fails, only log and
+// continue; the other side sweeps as usual (one side being unavailable must not stall the other side's orphan convergence).
 func (s *Server) recoverOrphanRuns() {
 	swept := 0
-	// 先 running 后 pending：pending 行含「建行后派发 goroutine 未及翻转」
-	// 的窗口态，重启后一律无推进者
+	// running before pending: pending rows hold the window state where the dispatch goroutine
+	// has not yet flipped after row creation; after a restart none of them has an advancer
 	for _, status := range []string{storage.JobStatusRunning, storage.JobStatusPending} {
 		jobs, err := s.db.ListJobsFiltered(status, "", "", "", 10000)
 		if err != nil {

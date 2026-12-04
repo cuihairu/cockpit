@@ -17,16 +17,16 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// Agent 升级与回滚 API（P0 Agent 第四片，见 docs/design/agent-upgrade-rollback.md）。
-// 边界（设计 §2）：**不做批量升级**——升级 API 只接受单 agent 显式指定；
-// agent 二进制 OS 级换装需真机验收（诚实延后，本片只落控制面）。
+// Agent upgrade and rollback API (P0 Agent fourth slice, see docs/design/agent-upgrade-rollback.md).
+// Boundary (design §2): **no bulk upgrades** — the upgrade API only accepts an explicitly specified single agent;
+// OS-level replacement of the agent binary requires real-machine acceptance (honestly deferred, this slice only lands the control plane).
 
-// handleUpgradeAPI 分发 /upgrade 面：
+// handleUpgradeAPI dispatches the /upgrade surface:
 //
-//	GET  /upgrade             升级意图列表（?agentId= 过滤）
-//	GET  /upgrade/{id}        单条意图（终态与原因，供排障）
-//	GET  /upgrade/artifacts   产物登记列表
-//	POST /upgrade/artifacts   上传产物（multipart：file + version/arch/os/min_version）
+//	GET  /upgrade             upgrade intent list (?agentId= filter)
+//	GET  /upgrade/{id}        single intent (final state and reason, for troubleshooting)
+//	GET  /upgrade/artifacts   artifact registry list
+//	POST /upgrade/artifacts   upload artifact (multipart: file + version/arch/os/min_version)
 func (s *Server) handleUpgradeAPI(w http.ResponseWriter, r *http.Request, path string) {
 	rest := strings.TrimPrefix(path, "/upgrade")
 	rest = strings.TrimPrefix(rest, "/")
@@ -57,7 +57,7 @@ func (s *Server) handleUpgradeAPI(w http.ResponseWriter, r *http.Request, path s
 	}
 }
 
-// handleUpgradeList 升级意图列表（agentId 空 = 全部）。
+// handleUpgradeList upgrade intent list (empty agentId = all).
 func (s *Server) handleUpgradeList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -74,7 +74,7 @@ func (s *Server) handleUpgradeList(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, intents)
 }
 
-// handleUpgradeGet 单条升级意图。
+// handleUpgradeGet single upgrade intent.
 func (s *Server) handleUpgradeGet(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -92,8 +92,8 @@ func (s *Server) handleUpgradeGet(w http.ResponseWriter, r *http.Request, id str
 	s.writeJSON(w, http.StatusOK, u)
 }
 
-// handleArtifactUpload 上传升级产物（multipart）。sha256 由服务器对内容计算，
-// 不接受客户端声明的哈希（校验产物内容一致性，见设计 §3.1）。
+// handleArtifactUpload uploads an upgrade artifact (multipart). sha256 is computed by the server over the content,
+// client-declared hashes are not accepted (verifies artifact content consistency, see design §3.1).
 func (s *Server) handleArtifactUpload(w http.ResponseWriter, r *http.Request) {
 	username := requestUsername(r)
 	max := s.upgradeMaxArtifactBytes()
@@ -130,7 +130,7 @@ func (s *Server) handleArtifactUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 同 version+arch+os 覆盖更新（幂等）：已有登记沿用原 id，否则发新 id
+	// Same version+arch+os is an overwrite update (idempotent): an existing registration keeps its original id, otherwise a new id is issued
 	id := protocol.GenerateID()
 	now := time.Now()
 	art := &storage.AgentArtifact{
@@ -157,8 +157,8 @@ func (s *Server) handleArtifactUpload(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusCreated, art)
 }
 
-// handleAgentUpgrade 单 agent 显式升级意图（POST /agents/{id}/upgrade，
-// 见设计 §3.2）。非 bulk：只接受单 agent，无「全部」开关。
+// handleAgentUpgrade single-agent explicit upgrade intent (POST /agents/{id}/upgrade,
+// see design §3.2). Non-bulk: only accepts a single agent, no "all" switch.
 func (s *Server) handleAgentUpgrade(w http.ResponseWriter, r *http.Request, agentID string) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -193,20 +193,20 @@ func (s *Server) handleAgentUpgrade(w http.ResponseWriter, r *http.Request, agen
 		s.handleError(w, r, http.StatusConflict, "agent is not online")
 		return
 	}
-	// 只允许升级（拒绝降级与同级重升），版本比较用 semver-lite——
-	// 先于产物解析：降级请求不因「恰好没登记该降级产物」而变 503
+	// Only upgrades allowed (downgrades and same-version re-upgrades are rejected); version comparison uses semver-lite —
+	// before artifact resolution: a downgrade request does not turn into 503 merely because "the downgrade artifact happens to be unregistered"
 	if protocol.CompareVersion(body.Version, agent.Version) <= 0 {
 		s.handleError(w, r, http.StatusConflict, fmt.Sprintf(
 			"upgrade requires a higher version (agent %q, target %q)", agent.Version, body.Version))
 		return
 	}
-	// 目标产物必须已登记（设计 §3.1）；arch/os 缺省 = 任意已登记平台
+	// The target artifact must be registered (design §3.1); missing arch/os = any registered platform
 	art, err := s.resolveArtifact(body.Version, body.Arch, body.OS)
 	if err != nil {
 		s.handleError(w, r, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	// 产物声明的最低升级起点（§3.1 min_version 门控；空 = 不限）
+	// Minimum upgrade starting point declared by the artifact (§3.1 min_version gating; empty = no limit)
 	if !protocol.VersionSatisfies(agent.Version, art.MinVersion) {
 		s.handleError(w, r, http.StatusConflict, fmt.Sprintf(
 			"agent %q below artifact min_version %q", agent.Version, art.MinVersion))
@@ -239,7 +239,7 @@ func (s *Server) handleAgentUpgrade(w http.ResponseWriter, r *http.Request, agen
 	s.writeJSON(w, http.StatusCreated, intent)
 }
 
-// resolveArtifact 解析目标产物：显式 arch/os 精确匹配，缺省匹配任意平台。
+// resolveArtifact resolves the target artifact: explicit arch/os matches exactly, default matches any platform.
 func (s *Server) resolveArtifact(version, arch, osName string) (*storage.AgentArtifact, error) {
 	if arch != "" || osName != "" {
 		art, err := s.db.GetArtifact(version, arch, osName)
@@ -263,12 +263,12 @@ func (s *Server) resolveArtifact(version, arch, osName string) (*storage.AgentAr
 	return nil, fmt.Errorf("no artifact registered for version %s", version)
 }
 
-// agentOnline agent 是否在线（DB 行 status 为准）。
+// agentOnline whether the agent is online (the DB row's status is authoritative).
 func (s *Server) agentOnline(agent *storage.Agent) bool {
 	return agent != nil && agent.Status == "online"
 }
 
-// requestUsername 取登录用户（无上下文时 "unknown"）。
+// requestUsername gets the logged-in user ("unknown" when there is no context).
 func requestUsername(r *http.Request) string {
 	if u, ok := auth.GetUserFromContext(r); ok && u.Username != "" {
 		return u.Username

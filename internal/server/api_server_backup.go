@@ -15,21 +15,21 @@ import (
 	"github.com/cuihairu/cockpit/internal/auth"
 )
 
-// Server 自身数据库备份 API（见 docs/guide/server-backup-design.md）：
+// Server's own database backup API (see docs/guide/server-backup-design.md):
 //
-//	GET    /api/server-backups            列表（目录扫描，不审计）
-//	GET    /api/server-backups/config     配置读取（M2 含 remote_dest/rclone_available）
-//	PUT    /api/server-backups/config     配置写入（间隔/保留/异地目标）
-//	POST   /api/server-backups/run        立即备份（记审计；remote_dest 非空时顺带推送）
-//	POST   /api/server-backups/{name}/sync-remote   手动补推（M2 D17，记审计）
-//	GET    /api/server-backups/{name}/download   下载（记审计）
-//	DELETE /api/server-backups/{name}            删除（记审计）
+//	GET    /api/server-backups            list (directory scan, not audited)
+//	GET    /api/server-backups/config     read config (M2 includes remote_dest/rclone_available)
+//	PUT    /api/server-backups/config     write config (interval/retention/off-site target)
+//	POST   /api/server-backups/run        run backup now (audited; also pushes when remote_dest is non-empty)
+//	POST   /api/server-backups/{name}/sync-remote   manual re-push (M2 D17, audited)
+//	GET    /api/server-backups/{name}/download   download (audited)
+//	DELETE /api/server-backups/{name}            delete (audited)
 
-// handleServerBackups 分发 /api/server-backups 及子路径
+// handleServerBackups dispatches /api/server-backups and its sub-paths
 func (s *Server) handleServerBackups(w http.ResponseWriter, r *http.Request) {
-	// 经 serveAPI 进入时 r.URL.Path 带 /api 前缀，须先剥再比对（否则全部
-	// 落 404 兜底，Web 备份页不可用；与 handleRecordings/handleDNS 同类
-	// 缺陷，真机验收发现 2026-09-30）
+	// When entered via serveAPI, r.URL.Path carries the /api prefix and must be stripped before
+	// comparing (otherwise everything falls to the 404 fallback and the Web backup page
+	// is unusable; same class of defect as handleRecordings/handleDNS, found in real-machine acceptance 2026-09-30)
 	sub := strings.Trim(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api"), "/server-backups"), "/")
 	switch {
 	case sub == "":
@@ -69,7 +69,7 @@ func (s *Server) handleServerBackups(w http.ResponseWriter, r *http.Request) {
 		}
 		s.handleServerBackupDownload(w, r, name)
 	default:
-		// 剩余合法形态只有 {name}（DELETE 删除）
+		// the only remaining valid shape is {name} (DELETE removes it)
 		if !isValidServerBackupName(sub) {
 			s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
 			return
@@ -82,7 +82,7 @@ func (s *Server) handleServerBackups(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleServerBackupsList 备份列表（文件名倒序 = 最新在前）
+// handleServerBackupsList backup list (filename descending = newest first)
 func (s *Server) handleServerBackupsList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.listServerBackups()
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *Server) handleServerBackupsList(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"data": list})
 }
 
-// handleServerBackupsConfig 配置读取/写入
+// handleServerBackupsConfig config read/write
 func (s *Server) handleServerBackupsConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -131,7 +131,7 @@ func (s *Server) handleServerBackupsConfig(w http.ResponseWriter, r *http.Reques
 			s.handleError(w, r, http.StatusBadRequest, err.Error())
 			return
 		}
-		// M2 D13：写时严格校验（读时宽松不阻塞本地备份，写入口必须拦住脏值）
+		// M2 D13: strict validation on write (lenient on read so local backups are not blocked; the write entry point must stop dirty values)
 		if req.RemoteDest != nil {
 			dest := strings.TrimSpace(*req.RemoteDest)
 			if dest != "" && (len(dest) > serverBackupRemoteDestMaxLen ||
@@ -155,7 +155,7 @@ func (s *Server) handleServerBackupsConfig(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// handleServerBackupsRun 立即备份
+// handleServerBackupsRun runs a backup immediately
 func (s *Server) handleServerBackupsRun(w http.ResponseWriter, r *http.Request) {
 	name, err := s.runServerBackup()
 	if err != nil {
@@ -166,8 +166,8 @@ func (s *Server) handleServerBackupsRun(w http.ResponseWriter, r *http.Request) 
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"name": name})
 }
 
-// handleServerBackupSyncRemote 手动补推指定本地备份到当前 remote_dest
-// （M2 D17：对称 agent sync-remote；收到失败通知后的补救路径，rclone 幂等）
+// handleServerBackupSyncRemote manually re-pushes a given local backup to the current remote_dest
+// (M2 D17: mirrors agent sync-remote; the remediation path after receiving a failure notification, rclone is idempotent)
 func (s *Server) handleServerBackupSyncRemote(w http.ResponseWriter, r *http.Request, name string) {
 	if s.serverBackupRemoteDest() == "" {
 		s.handleError(w, r, http.StatusBadRequest, "remote_dest not configured")
@@ -182,7 +182,7 @@ func (s *Server) handleServerBackupSyncRemote(w http.ResponseWriter, r *http.Req
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"status": "ok"})
 }
 
-// handleServerBackupDownload 流式下载备份文件
+// handleServerBackupDownload streams the backup file for download
 func (s *Server) handleServerBackupDownload(w http.ResponseWriter, r *http.Request, name string) {
 	path := filepath.Join(s.serverBackupDir(), name)
 	f, err := os.Open(path)
@@ -198,7 +198,7 @@ func (s *Server) handleServerBackupDownload(w http.ResponseWriter, r *http.Reque
 	io.Copy(w, f)
 }
 
-// handleServerBackupDelete 删除备份文件
+// handleServerBackupDelete deletes the backup file
 func (s *Server) handleServerBackupDelete(w http.ResponseWriter, r *http.Request, name string) {
 	path := filepath.Join(s.serverBackupDir(), name)
 	if err := os.Remove(path); err != nil {
@@ -213,7 +213,7 @@ func (s *Server) handleServerBackupDelete(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// auditServerBackup 记 server 备份审计（手动备份/配置变更/下载/删除）
+// auditServerBackup records the server backup audit (manual backup/config change/download/delete)
 func (s *Server) auditServerBackup(r *http.Request, action, name string, details interface{}) {
 	username := ""
 	if userInfo, ok := auth.GetUserFromContext(r); ok {

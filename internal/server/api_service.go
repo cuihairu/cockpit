@@ -13,24 +13,24 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// systemd 服务管理 API（设计见 docs/guide/service-design.md）。
-// 挂在 /api/agents/{id}/services/... 下（serveAPI 的 /agents/ 分支转发到这里）。
+// systemd service management API (design in docs/guide/service-design.md).
+// Mounted under /api/agents/{id}/services/... (serveAPI's /agents/ branch forwards here).
 //
-//	GET  /api/agents/{id}/services/status          概览（浏览，不审计）
-//	GET  /api/agents/{id}/services                 服务列表（浏览，不审计）
-//	POST /api/agents/{id}/services/daemon-reload   刷新 manager 配置（审计 service_action，D12）
-//	GET  /api/agents/{id}/services/{unit}/file     unit 文件有效视图（浏览，不审计，D13）
-//	PUT  /api/agents/{id}/services/{unit}/file     保存 unit 文件（审计 service_action，D13）
-//	POST /api/agents/{id}/services/{unit}/{action} 执行动作（审计 service_action）
+//	GET  /api/agents/{id}/services/status          overview (browsing, not audited)
+//	GET  /api/agents/{id}/services                 service list (browsing, not audited)
+//	POST /api/agents/{id}/services/daemon-reload   refresh manager config (audits service_action, D12)
+//	GET  /api/agents/{id}/services/{unit}/file     unit file effective view (browsing, not audited, D13)
+//	PUT  /api/agents/{id}/services/{unit}/file     save unit file (audits service_action, D13)
+//	POST /api/agents/{id}/services/{unit}/{action} execute action (audits service_action)
 //
-// server 纯转发不落库（cron D9 同款纪律）：systemd 为唯一事实源。unit 名与
-// 动作双端同规则校验（白名单 + .service 后缀），非法请求 server 直接 400，
-// 不消耗 agent 往返；agent 侧错误原样透传。
+// The server purely forwards without persisting (same discipline as cron D9): systemd is the single source of truth. Unit
+// names and actions are validated with the same rules on both ends (whitelist + .service suffix); invalid requests get a direct 400
+// from the server without spending an agent round-trip; agent-side errors are passed through as-is.
 
-// server 侧 unit 名校验为双后端白名单并集（D9.4）：systemd unit 名或
-// Windows 服务名二者其一即放行转发——server 不解析 agent capability 做
-// 精确匹配，后端专属严格校验在 agent 侧各自兜底；并集仍是纯白名单
-// （无 / \ 空字节 ..），无注入面
+// Server-side unit name validation is the union of both backends' whitelists (D9.4): a systemd
+// unit name or a Windows service name — either one passes and is forwarded; the server does not parse agent capability for
+// exact matching, backend-specific strict validation is each agent's own last line of defense; the union is still a pure whitelist
+// (no / \ NUL byte ..), no injection surface
 var (
 	serviceUnitNamePattern    = regexp.MustCompile(`^[A-Za-z0-9@._+-]+\.service$`)
 	windowsServiceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.\- ]{1,256}$`)
@@ -46,7 +46,7 @@ func validateServiceUnitName(unit string) error {
 	return fmt.Errorf("invalid unit name %q (expect *.service or windows service name)", unit)
 }
 
-// validateServiceAction server 侧 unit 名与动作校验（agent 侧按 backend 同规则校验）
+// validateServiceAction server-side unit name and action validation (the agent side validates with the same rules per backend)
 func validateServiceAction(unit, action string) error {
 	if err := validateServiceUnitName(unit); err != nil {
 		return err
@@ -58,8 +58,8 @@ func validateServiceAction(unit, action string) error {
 	return fmt.Errorf("unsupported action %q", action)
 }
 
-// handleAgentServiceAPI 分发 /api/agents/{id}/services/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/services" 或 "{agentID}/services/nginx.service/restart"）
+// handleAgentServiceAPI dispatches /api/agents/{id}/services/{sub}
+// rest is the part after "/agents/" (shaped like "{agentID}/services" or "{agentID}/services/nginx.service/restart")
 func (s *Server) handleAgentServiceAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/services"
 	idx := strings.Index(rest, suffix)
@@ -69,9 +69,9 @@ func (s *Server) handleAgentServiceAPI(w http.ResponseWriter, r *http.Request, r
 	}
 	agentID := rest[:idx]
 	sub := rest[idx+len(suffix):]
-	// sub 形如 ""、"/status"、"/nginx.service/restart"
+	// sub looks like "", "/status", or "/nginx.service/restart"
 	sub = strings.TrimPrefix(sub, "/")
-	// idx > 0 保证 agentID 非空，无需重复判空
+	// idx > 0 guarantees agentID is non-empty, no need to re-check
 	if _, ok := s.registry.Get(agentID); !ok {
 		s.handleError(w, r, http.StatusServiceUnavailable, "agent offline")
 		return
@@ -83,14 +83,14 @@ func (s *Server) handleAgentServiceAPI(w http.ResponseWriter, r *http.Request, r
 	case sub == "" && r.Method == http.MethodGet:
 		s.forwardServiceRPC(w, r, agentID, "service.list", nil, "", "")
 	case sub == "daemon-reload" && r.Method == http.MethodPost:
-		// systemd manager 配置刷新（D12）：全局操作不针对 unit，sub 只有一段，
-		// 在两段 unit/action 解析之前特判（unit 动作路由恒两段，无歧义）
+		// systemd manager config refresh (D12): a global operation targeting no unit; sub has a single segment,
+		// special-cased before the two-segment unit/action parsing (unit action routing is always two segments, no ambiguity)
 		s.forwardServiceRPC(w, r, agentID, "service.daemon-reload", nil, "daemon-reload", "daemon-reload")
 	case strings.HasSuffix(sub, "/file") && r.Method == http.MethodGet:
-		// unit 文件有效视图（D13，浏览不审计）；GET 与 unit 动作的 POST 不重叠
+		// unit file effective view (D13, browsing not audited); GET does not overlap with the POST of unit actions
 		s.handleUnitFile(w, r, agentID, sub, false)
 	case strings.HasSuffix(sub, "/file") && r.Method == http.MethodPut:
-		// unit 文件保存（D13，审计 details.action=unitfile-save）
+		// unit file save (D13, audits details.action=unitfile-save)
 		s.handleUnitFile(w, r, agentID, sub, true)
 	case sub != "" && r.Method == http.MethodPost:
 		parts := strings.Split(sub, "/")
@@ -110,13 +110,13 @@ func (s *Server) handleAgentServiceAPI(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
-// unitFileBodyLimit 保存内容上限（与 agent 侧 unitFileContentLimit 同值，双端防御）
+// unitFileBodyLimit cap on saved content (same value as agent-side unitFileContentLimit, defense on both ends)
 const unitFileBodyLimit = 256 << 10
 
-// handleUnitFile 分发 GET/PUT /{unit}/file（D13）
+// handleUnitFile dispatches GET/PUT /{unit}/file (D13)
 func (s *Server) handleUnitFile(w http.ResponseWriter, r *http.Request, agentID, sub string, saving bool) {
 	unit := strings.TrimSuffix(sub, "/file")
-	// 仅允许恰好两段（{unit}/file），多余段即 404
+	// only exactly two segments ({unit}/file) are allowed; extra segments mean 404
 	if unit == "" || strings.Contains(unit, "/") {
 		s.handleError(w, r, http.StatusNotFound, "API endpoint not found")
 		return
@@ -143,12 +143,12 @@ func (s *Server) handleUnitFile(w http.ResponseWriter, r *http.Request, agentID,
 		s.handleError(w, r, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	// MaxBytesReader(limit+1) 已保证 Content 不超限（超限在读 body 时报错）
+	// MaxBytesReader(limit+1) already guarantees Content stays within the cap (overrun errors while reading the body)
 	s.forwardServiceRPC(w, r, agentID, "service.unitsave",
 		map[string]interface{}{"name": unit, "content": payload.Content}, unit, "unitfile-save")
 }
 
-// forwardServiceRPC 转发 RPC 并透传结果；action 非空时记审计
+// forwardServiceRPC forwards the RPC and passes the result through; records an audit when action is non-empty
 func (s *Server) forwardServiceRPC(w http.ResponseWriter, r *http.Request, agentID, method string,
 	params map[string]interface{}, unit, action string) {
 
@@ -163,7 +163,7 @@ func (s *Server) forwardServiceRPC(w http.ResponseWriter, r *http.Request, agent
 		return
 	}
 	if rpcResp.Status == "error" {
-		// agent 错误原样透传（如 systemctl 的 stderr 摘要）
+		// agent errors are passed through as-is (e.g. a systemctl stderr summary)
 		msg := rpcResp.Error
 		if msg == "" {
 			msg = "agent rejected the operation"

@@ -8,16 +8,16 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// SMART 磁盘健康 API（设计见 docs/guide/disk-health-design.md D7）。
+// SMART disk health API (design in docs/guide/disk-health-design.md D7).
 //
-//	GET /api/agents/{id}/smart/status   单机磁盘健康快照（纯转发不落库）
-//	GET /api/smart/config               巡检配置（全局，非 per-agent）
-//	PUT /api/smart/config               写巡检间隔（0 = 关闭）
+//	GET /api/agents/{id}/smart/status   single-agent disk health snapshot (pure forwarding, not persisted)
+//	GET /api/smart/config               scan configuration (global, not per-agent)
+//	PUT /api/smart/config               write scan interval (0 = disabled)
 //
-// 浏览类端点不记审计；agent 侧错误原样透传，输出由 provider 白名单构造。
+// Browsing-type endpoints are not audited; agent-side errors are passed through as-is, output is constructed from the provider whitelist.
 
-// handleSmartConfig 全局巡检配置：GET 返回当前间隔与范围；PUT 校验后写入
-// Setting（与 handleDriftConfig 同构，见 drift-design.md M2/D17）
+// handleSmartConfig global scan configuration: GET returns the current interval and bounds; PUT validates then
+// writes the Setting (same shape as handleDriftConfig, see drift-design.md M2/D17)
 func (s *Server) handleSmartConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -47,8 +47,8 @@ func (s *Server) handleSmartConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAgentSmartAPI 分发 /api/agents/{id}/smart/{sub}
-// rest 是 "/agents/" 之后的部分（形如 "{agentID}/smart/status"）
+// handleAgentSmartAPI dispatches /api/agents/{id}/smart/{sub}
+// rest is the part after "/agents/" (shaped like "{agentID}/smart/status")
 func (s *Server) handleAgentSmartAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	const suffix = "/smart/"
 	idx := strings.Index(rest, suffix)

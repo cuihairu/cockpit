@@ -17,11 +17,11 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// DDNS 定时巡检（设计见 docs/guide/ddns-design.md D6/D7/D8）：
-// 模式与 drift/smart 同构（每分钟醒来对比间隔，Setting 动态可改，
-// 0 = 关闭）。每轮逐条 enabled 配置：绑定的 agent 探测公网 IP →
-// 与 Cloudflare 记录比对，缺失则建、变化则改 → 回写状态，失败告警
-// （真去重）。成功更新不告警（静默自愈）。
+// DDNS scheduled scan (design see docs/guide/ddns-design.md D6/D7/D8):
+// The pattern is isomorphic to drift/smart (wake every minute and compare against the interval; the Setting is dynamically changeable,
+// 0 = disabled). Each round goes through every enabled config: the bound agent probes the public IP ->
+// compare with the Cloudflare record, create if missing, update if changed -> write the state back; failures alert
+// (with real deduplication). Successful updates do not alert (silent self-healing).
 
 const DDNSIntervalSettingKey = "ddns.scan_interval_seconds"
 
@@ -32,14 +32,14 @@ const (
 )
 
 var (
-	ddnsScanTick      = time.Minute      // 醒来对比间隔的节奏
-	ddnsScanStartWait = 30 * time.Second // 启动后等 agent 上线再首扫
+	ddnsScanTick      = time.Minute      // the wake-up cadence for comparing against the interval
+	ddnsScanStartWait = 30 * time.Second // after startup, wait for agents to come online before the first scan
 )
 
 var errDDNSIntervalRange = fmt.Errorf("scan_interval_seconds out of range [%d, %d]",
 	ddnsMinIntervalSeconds, ddnsMaxIntervalSeconds)
 
-// GetDDNSScanInterval 读巡检间隔；未配置/非法用默认值（0 合法 = 关闭）
+// GetDDNSScanInterval reads the scan interval; unset/invalid uses the default (0 is valid = disabled)
 func (s *Server) GetDDNSScanInterval() int {
 	v, err := s.db.GetSetting(DDNSIntervalSettingKey)
 	if err != nil || v == "" {
@@ -52,7 +52,7 @@ func (s *Server) GetDDNSScanInterval() int {
 	return n
 }
 
-// SetDDNSScanInterval 校验并写入巡检间隔（0 = 关闭，合法）
+// SetDDNSScanInterval validates and writes the scan interval (0 = disabled, valid)
 func (s *Server) SetDDNSScanInterval(seconds int) error {
 	if seconds != 0 && (seconds < ddnsMinIntervalSeconds || seconds > ddnsMaxIntervalSeconds) {
 		return errDDNSIntervalRange
@@ -60,10 +60,10 @@ func (s *Server) SetDDNSScanInterval(seconds int) error {
 	return s.db.SetSetting(DDNSIntervalSettingKey, strconv.Itoa(seconds))
 }
 
-// ddnsScanLoop 定时巡检循环（每分钟醒来对比间隔，间隔可动态改）
+// ddnsScanLoop the scheduled scan loop (wakes every minute to compare against the interval; the interval is dynamically changeable)
 func (s *Server) ddnsScanLoop() {
-	// 启动等待改局部量 + ctx 可中断 select（driftScanLoop 同款）：关停不
-	// 留启动宽限期的僵尸 goroutine，泄漏循环也不再跨测试边界读包级节奏变量
+	// Startup wait captured into locals + ctx-interruptible select (same as driftScanLoop): shutdown does not
+	// leave zombie goroutines in the startup grace period, and a leaked loop no longer reads package-level cadence variables across test boundaries
 	startWait, tick := ddnsScanStartWait, ddnsScanTick
 	select {
 	case <-time.After(startWait):
@@ -79,7 +79,7 @@ func (s *Server) ddnsScanLoop() {
 		case <-ticker.C:
 			interval := s.GetDDNSScanInterval()
 			if interval <= 0 {
-				continue // 关闭巡检
+				continue // scanning disabled
 			}
 			if !lastScan.IsZero() && time.Since(lastScan) < time.Duration(interval)*time.Second {
 				continue
@@ -92,8 +92,8 @@ func (s *Server) ddnsScanLoop() {
 	}
 }
 
-// scanDDNSOnce 扫一轮：全部 enabled 配置；同 zone+type 的记录查询
-// 共享一次 ListRecords 分页拉取（D7 配额保护）
+// scanDDNSOnce scans one round: all enabled configs; record queries with the same zone+type
+// share one paginated ListRecords pull (D7 quota protection)
 func (s *Server) scanDDNSOnce() {
 	cfgs, err := s.db.ListDDNSConfigs()
 	if err != nil || len(cfgs) == 0 {
@@ -121,9 +121,9 @@ func (s *Server) scanDDNSOnce() {
 	}
 }
 
-// runDDNSCheck 单条检查全流程：执行比对并回写状态、失败入告警。
-// provider 与记录缓存由调用方注入（巡检共享缓存，REST check 单独拉取）。
-// 返回 (同步后的 IP, 是否发生了 DNS 写入)。
+// runDDNSCheck full flow for a single check: performs the comparison, writes the state back, and feeds failures into alerting.
+// The provider and record cache are injected by the caller (the scan shares the cache; the REST check pulls on its own).
+// Returns (the synced IP, whether a DNS write happened).
 func (s *Server) runDDNSCheck(cfg *storage.DDNSConfig, provider dns.Provider,
 	recordCache map[string][]dns.Record, generator *alert.Generator) (string, bool) {
 
@@ -143,8 +143,8 @@ func (s *Server) runDDNSCheck(cfg *storage.DDNSConfig, provider dns.Provider,
 	return ip, changed
 }
 
-// checkDDNSConfig 比对核心：agent 报 IP → Cloudflare 记录缺失则建、
-// 变化则改（D6）。返回 (当前公网 IP, 是否写入了 DNS, 错误)。
+// checkDDNSConfig comparison core: agent reports the IP -> create the Cloudflare record if missing,
+// update it if changed (D6). Returns (the current public IP, whether DNS was written, error).
 func (s *Server) checkDDNSConfig(cfg *storage.DDNSConfig, provider dns.Provider,
 	recordCache map[string][]dns.Record) (string, bool, error) {
 
@@ -169,7 +169,7 @@ func (s *Server) checkDDNSConfig(cfg *storage.DDNSConfig, provider dns.Provider,
 	}
 
 	if rec == nil {
-		// 记录缺失 → 创建（TTL auto，不开代理：DDNS 需要真实解析）
+		// Record missing -> create (TTL auto, no proxy: DDNS needs real resolution)
 		input := dns.RecordInput{Type: cfg.Type, Name: cfg.RecordName, Content: ip}
 		if _, err := provider.CreateRecord(context.Background(), cfg.ZoneID, input); err != nil {
 			return ip, false, fmt.Errorf("创建 DNS 记录失败: %w", err)
@@ -177,9 +177,9 @@ func (s *Server) checkDDNSConfig(cfg *storage.DDNSConfig, provider dns.Provider,
 		return ip, true, nil
 	}
 	if rec.Content == ip {
-		return ip, false, nil // 无变化，安静轮（D7：不写 API）
+		return ip, false, nil // no change, a quiet round (D7: no API write)
 	}
-	// 更新保留原记录的 TTL/Proxied（不破坏用户手动设置）
+	// The update keeps the original record's TTL/Proxied (do not break user manual settings)
 	input := dns.RecordInput{Type: cfg.Type, Name: cfg.RecordName, Content: ip, TTL: rec.TTL, Proxied: rec.Proxied}
 	if _, err := provider.UpdateRecord(context.Background(), cfg.ZoneID, rec.ID, input); err != nil {
 		return ip, false, fmt.Errorf("更新 DNS 记录失败: %w", err)
@@ -187,7 +187,7 @@ func (s *Server) checkDDNSConfig(cfg *storage.DDNSConfig, provider dns.Provider,
 	return ip, true, nil
 }
 
-// fetchAgentIP 调 agent ddns.ip 并取出 cfg.Type 对应地址族的 IP
+// fetchAgentIP calls the agent's ddns.ip and extracts the IP of the address family matching cfg.Type
 func (s *Server) fetchAgentIP(agentID, recordType string) (string, error) {
 	resp, err := s.CallAgent(agentID, "ddns.ip", nil)
 	if err != nil {
@@ -200,8 +200,8 @@ func (s *Server) fetchAgentIP(agentID, recordType string) (string, error) {
 	if rpcResp.Status == "error" {
 		return "", errors.New(rpcResp.Error)
 	}
-	// DecodePayload 已对同一 payload 整体 Marshal 过，合法 JSON 解出的
-	// 值重新 Marshal 恒成功
+	// DecodePayload has already Marshaled the same payload as a whole, so re-marshaling values
+	// decoded from valid JSON always succeeds
 	raw, _ := json.Marshal(rpcResp.Data)
 	var payload struct {
 		IPv4 string `json:"ipv4"`
@@ -216,8 +216,8 @@ func (s *Server) fetchAgentIP(agentID, recordType string) (string, error) {
 	return payload.IPv4, nil
 }
 
-// findDDNSRecord 在 zone 下找 name/type 匹配的记录（分页拉全，同
-// zone+type 共享缓存，D7）。返回 nil 表示记录缺失。
+// findDDNSRecord finds the name/type matching record under a zone (paginated full pull; same
+// zone+type shares the cache, D7). Returning nil means the record is missing.
 func (s *Server) findDDNSRecord(provider dns.Provider, cfg *storage.DDNSConfig,
 	recordCache map[string][]dns.Record) (*dns.Record, error) {
 

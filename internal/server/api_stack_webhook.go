@@ -10,19 +10,19 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// stacks webhook 触发部署（stack-deploy-design.md P2 ②）：
+// stacks webhook triggers deployment (stack-deploy-design.md P2 ②):
 //
-//	POST /api/stacks/webhook   头 X-Cockpit-Token == 配置 stacks.webhook_token
+//	POST /api/stacks/webhook   header X-Cockpit-Token == configured stacks.webhook_token
 //
-// git 仓库推送后由 forge 回调，无法走登录态——独立精确路由（先于
-// /api/stacks/ 认证前缀注册，ServeMux 最长匹配胜出）。令牌空 = 端点关闭
-// （默认关，显式配置开启，同 notification 红线口径）。webhook 只触发
-// 「拉取已接入 origin + 部署改动 stack」，不接受 remote 参数（不重定向 origin）。
-// body 可选 {"agentId":"...","branch":"..."}：指定单 agent，缺省扇出全部在线
-// agent（未接入仓库的 agent RPC 报 remote required → 失败仅落日志）。
-// 执行异步：响应即返回受理结果，部署结果看部署历史与审计（username=webhook）。
+// Called back by the forge after a git repo push, cannot go through the logged-in session — an independent exact route
+// (registered before the /api/stacks/ auth prefix; ServeMux longest match wins). Empty token = endpoint closed
+// (off by default, explicitly configured to enable, same red-line convention as notification). The webhook only triggers
+// "pull from the already-connected origin + deploy changed stacks" and does not accept a remote parameter (never redirects origin).
+// body is optional {"agentId":"...","branch":"..."}: targets a single agent; by default it fans out to all online
+// agents (an agent not connected to the repo gets an RPC remote required error → failure only lands in logs).
+// Execution is async: the response returns the acceptance result; deployment results are seen in deployment history and audit (username=webhook).
 
-// handleStackWebhook webhook 入口（不走认证中间件，token 即凭据）
+// handleStackWebhook webhook entry point (no auth middleware, the token is the credential)
 func (s *Server) handleStackWebhook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -43,7 +43,7 @@ func (s *Server) handleStackWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// body 可选：空 body = 全量扇出 + 当前分支
+	// body is optional: empty body = full fan-out + current branch
 	params := map[string]interface{}{}
 	if r.Body != nil {
 		var body map[string]interface{}
@@ -51,8 +51,8 @@ func (s *Server) handleStackWebhook(w http.ResponseWriter, r *http.Request) {
 			params = body
 		}
 	}
-	// remote 一律不接受：origin 以 agent 侧 .git/config 为准，
-	// webhook 不重定向拉取来源（防注入内容改写部署源）
+	// remote is never accepted: origin is determined by the agent-side .git/config;
+	// the webhook does not redirect the pull source (guards against injected content rewriting the deploy source)
 	delete(params, "remote")
 
 	rpcParams := map[string]interface{}{}
@@ -83,7 +83,7 @@ func (s *Server) handleStackWebhook(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"triggered": triggered})
 }
 
-// runStackWebhookDeploy 单 agent 的异步拉取+部署：结果落审计与部署历史
+// runStackWebhookDeploy async pull+deploy for a single agent: results land in audit and deployment history
 func (s *Server) runStackWebhookDeploy(agentID string, params map[string]interface{}) {
 	resp, err := s.CallAgent(agentID, "stack.git.deploy", params)
 	if err != nil {
@@ -107,13 +107,13 @@ func (s *Server) runStackWebhookDeploy(agentID string, params map[string]interfa
 	}
 }
 
-// stackDeployedEntry result.deployed 里的一条 (stack, taskId)
+// stackDeployedEntry one entry (stack, taskId) in result.deployed
 type stackDeployedEntry struct {
 	name   string
 	taskID string
 }
 
-// stackDeployedEntries 取 result.deployed 的 (stack, taskId) 对
+// stackDeployedEntries extracts the (stack, taskId) pairs from result.deployed
 func stackDeployedEntries(data map[string]interface{}) []stackDeployedEntry {
 	out := []stackDeployedEntry{}
 	raw, ok := data["deployed"].([]interface{})

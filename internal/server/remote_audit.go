@@ -10,15 +10,15 @@ import (
 	"github.com/cuihairu/cockpit/internal/config"
 )
 
-// validateRemoteTarget 校验目标 host 是否被允许用于远控连接。
+// validateRemoteTarget checks whether the target host is allowed for remote-control connections.
 //
-// 规则（按顺序短路）：
-//  1. 配置显式启用 AllowArbitraryTarget -> 全部放行
-//  2. host 命中 AllowedTargets 列表中的显式 host/IP 或 CIDR（端口不限） -> 放行
-//  3. 否则拒绝
+// Rules (short-circuit in order):
+//  1. Config explicitly enables AllowArbitraryTarget -> allow all
+//  2. host matches an explicit host/IP or CIDR in the AllowedTargets list (port unrestricted) -> allow
+//  3. Otherwise deny
 //
-// 返回值：
-//   - allow=true 时通过；allow=false 时拒绝，errMsg 给出可向客户端展示的原因
+// Return values:
+//   - allow=true means it passes; allow=false means it is denied, with errMsg giving a client-displayable reason
 func (s *Server) validateRemoteTarget(host string) (allow bool, errMsg string) {
 	if host == "" {
 		return false, "missing target host"
@@ -67,7 +67,7 @@ func targetMatchesAllowEntry(host, entry string) bool {
 	return network.Contains(ip)
 }
 
-// remoteControlConfig 安全读取远控配置（容忍 nil）
+// remoteControlConfig reads the remote-control config safely (tolerates nil)
 func (s *Server) remoteControlConfig() *remoteControlConfigView {
 	if s.cfg == nil || s.cfg.RemoteControl == nil {
 		return nil
@@ -79,7 +79,7 @@ func (s *Server) remoteControlConfig() *remoteControlConfigView {
 	}
 }
 
-// remoteControlConfigView 内部只读视图，避免直接暴露 *config.RemoteControlConfig
+// remoteControlConfigView internal read-only view, avoiding direct exposure of *config.RemoteControlConfig
 type remoteControlConfigView struct {
 	AllowArbitraryTarget bool
 	AllowedTargets       []string
@@ -98,7 +98,7 @@ type remoteEgressMatch struct {
 	Port    int
 }
 
-// collectAllowedTargets 汇总配置白名单
+// collectAllowedTargets aggregates the configured allowlist
 func (s *Server) collectAllowedTargets() []string {
 	cfg := s.remoteControlConfig()
 	if cfg == nil {
@@ -117,9 +117,9 @@ func (s *Server) matchRemoteEgress(agentID, host string, port int) (*remoteEgres
 		return &remoteEgressMatch{Mode: "global-allow-list"}, ""
 	}
 
-	// 多策略命中规则（D-2026-10-12-2）：同一 agent 的多条 egress 策略按
-	// 「任一策略同时放行目标与端口即放行」合并判定，与配置顺序无关；
-	// 不跨策略拼凑（A 策略的目标 × B 策略的端口不构成放行）。
+	// Multi-policy hit rule (D-2026-10-12-2): multiple egress policies for the same agent are merged with
+	// the judgment "any policy that allows both the target and the port allows the connection", independent of config order;
+	// no cross-policy stitching (policy A's target x policy B's port does not constitute an allow).
 	targetAllowed := false
 	agentListed := false
 	for _, policy := range cfg.EgressPolicies {
@@ -207,7 +207,7 @@ func (m *remoteEgressMatch) summary() string {
 	return ""
 }
 
-// auditRemoteStart 记录远控会话开始审计日志
+// auditRemoteStart writes the audit log for the start of a remote-control session
 func (s *Server) auditRemoteStart(action, userID, username, ip, userAgent string, details *audit.RemoteSessionDetails) {
 	if s.audit == nil || details == nil {
 		return
@@ -226,7 +226,7 @@ func (s *Server) auditRemoteFailure(userID, username, ip, userAgent string, deta
 	}
 }
 
-// auditRemoteEnd 记录远控会话结束审计日志
+// auditRemoteEnd writes the audit log for the end of a remote-control session
 func (s *Server) auditRemoteEnd(userID, username, ip, userAgent string, details *audit.RemoteSessionDetails) {
 	if s.audit == nil || details == nil {
 		return
@@ -236,7 +236,7 @@ func (s *Server) auditRemoteEnd(userID, username, ip, userAgent string, details 
 	}
 }
 
-// rejectTargetDenied 统一构造"目标未授权"的 HTTP 响应
+// rejectTargetDenied builds the "target not authorized" HTTP response uniformly
 func rejectTargetDenied(w http.ResponseWriter, reason string) {
 	http.Error(w, reason, http.StatusForbidden)
 }

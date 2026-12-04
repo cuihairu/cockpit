@@ -14,19 +14,19 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 服务健康探针归集循环（service-health-design.md D8/D9）：每 30s 扫一遍
-// 带探针配置的在线 agent → service.health.status（drain=true，事件取走
-// 即清）→ 状态入缓存（离线灰态）→ 事件分流：自愈三态落审计
-// （username=cockpit-agent——无人值守动作的署名约定），down/recovered/
-// backoff/blocked 入告警与通知。配置推送不在这里：保存时与注册上线时
-// 各自触发（D3），归集只读不写配置。
+// Service health probe collection loop (service-health-design.md D8/D9): every 30s scan the online agents
+// that carry probe configs with service.health.status (drain=true, events are cleared
+// as soon as they are taken) -> states go into the cache (offline shows gray) -> events are routed: the three self-heal kinds land in audit
+// (username=cockpit-agent -- the attribution convention for unattended actions), while down/recovered/
+// backoff/blocked go into alerts and notifications. Config push does not happen here: it is triggered
+// separately on save and on registration/online (D3); collection only reads config, never writes it.
 
 var (
-	serviceHealthScanTick      = 30 * time.Second // 归集节奏（固定不配置，D8）
-	serviceHealthScanStartWait = 45 * time.Second // 启动后等 agent 上线再首轮
+	serviceHealthScanTick      = 30 * time.Second // collection cadence (fixed, not configurable, D8)
+	serviceHealthScanStartWait = 45 * time.Second // wait for agents to come online after startup before the first round
 )
 
-// serviceHealthEventView agent 事件（镜像 agent 侧 healthEvent）
+// serviceHealthEventView agent event (mirrors the agent-side healthEvent)
 type serviceHealthEventView struct {
 	Time    int64  `json:"time"`
 	ProbeID string `json:"probeId"`
@@ -35,12 +35,12 @@ type serviceHealthEventView struct {
 	Detail  string `json:"detail"`
 }
 
-// serviceHealthScanLoop 归集循环（smart_scan 同构：每 tick 醒来即扫，
-// 节奏固定无需动态间隔）
+// serviceHealthScanLoop collection loop (same shape as smart_scan: wake every tick and scan,
+// cadence is fixed so no dynamic interval is needed)
 func (s *Server) serviceHealthScanLoop() {
-	// 启动等待改局部量 + ctx 可中断 select（driftScanLoop 同款）：关停不
-	// 留启动宽限期的僵尸 goroutine，泄漏循环也不再跨测试边界读包级节奏
-	// 变量构成数据竞争（CI -race 实证 2026-10-07）
+	// Startup wait copied into locals + ctx-interruptible select (same as driftScanLoop): shutdown leaves no
+	// zombie goroutine from the startup grace period, and the leaked loop no longer reads the package-level cadence
+	// variables across test boundaries, which formed a data race (proven by CI -race 2026-10-07)
 	startWait, tick := serviceHealthScanStartWait, serviceHealthScanTick
 	select {
 	case <-time.After(startWait):
@@ -59,7 +59,7 @@ func (s *Server) serviceHealthScanLoop() {
 	}
 }
 
-// listServiceHealthAgents 带探针配置的 agent 清单（Setting 键前缀扫描）
+// listServiceHealthAgents inventory of agents with probe configs (Setting key prefix scan)
 func (s *Server) listServiceHealthAgents() []string {
 	keys, err := s.db.ListSettingKeys(ServiceHealthConfigPrefix)
 	if err != nil {
@@ -74,8 +74,8 @@ func (s *Server) listServiceHealthAgents() []string {
 	return ids
 }
 
-// scanServiceHealthOnce 扫一轮：仅在线 agent（离线的探针照跑、事件缓冲，
-// 重连后下一轮补收，D2/D8）
+// scanServiceHealthOnce runs one scan round: online agents only (offline probes keep running and buffer events;
+// the next round after reconnect collects them, D2/D8)
 func (s *Server) scanServiceHealthOnce() {
 	agentIDs := s.listServiceHealthAgents()
 	if len(agentIDs) == 0 {
@@ -108,8 +108,8 @@ func (s *Server) scanServiceHealthOnce() {
 	}
 }
 
-// drainServiceHealth 拉取运行态并取走事件（drain=true 语义仅归集循环使用；
-// 仪表盘读路径 fetchHealthStates 恒 drain=false，防止浏览吞事件）
+// drainServiceHealth fetches runtime states and takes the events (drain=true semantics used only by the collection loop;
+// the dashboard read path fetchHealthStates always uses drain=false, so browsing cannot swallow events)
 func (s *Server) drainServiceHealth(agentID string) (map[string]healthStateEntry, []serviceHealthEventView, error) {
 	resp, err := s.CallAgent(agentID, "service.health.status", map[string]interface{}{"drain": true})
 	if err != nil {
@@ -133,9 +133,9 @@ func (s *Server) drainServiceHealth(agentID string) (map[string]healthStateEntry
 	return payload.States, payload.Events, nil
 }
 
-// processServiceHealthEvents 事件分流（D9）：自愈三态每条落审计；
-// down/blocked/backoff 入告警（title 含 probeId → 同探针未读真去重）；
-// 六类全发通知（事件白名单在 notification.Service 内过滤）。
+// processServiceHealthEvents routes events (D9): every one of the three self-heal kinds lands in audit;
+// down/blocked/backoff go into alerts (title contains probeId -> true dedup against unread alerts of the same probe);
+// all six kinds are sent as notifications (the event allowlist is filtered inside notification.Service).
 func (s *Server) processServiceHealthEvents(generator *alert.Generator, agentID, hostname string, events []serviceHealthEventView) {
 	if len(events) == 0 {
 		return
@@ -209,8 +209,8 @@ func (s *Server) processServiceHealthEvents(generator *alert.Generator, agentID,
 	}
 }
 
-// notifyServiceHealth 通知扇出（非阻塞；事件开关在 notification.Service
-// 内过滤，白名单显式启用见 events.go）
+// notifyServiceHealth notification fan-out (non-blocking; the per-event switch is filtered inside
+// notification.Service; explicit allowlist enablement is in events.go)
 func (s *Server) notifyServiceHealth(eventType, level, title, message, resourceID string) {
 	s.notifier.SendNonBlocking(&notification.Notification{
 		EventType:    eventType,

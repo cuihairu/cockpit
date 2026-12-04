@@ -15,41 +15,41 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// Compose Stack API：REST 门面转发 Agent RPC（设计见 docs/guide/stack-deploy-design.md）。
+// Compose Stack API: REST facade forwarding Agent RPC (design in docs/guide/stack-deploy-design.md).
 //
-//	GET    /api/stacks                                     聚合所有 agent 的 stack 列表（含离线缓存）
-//	GET    /api/stacks/agents/{agentId}                    单 agent 的 stack 列表
-//	GET    /api/stacks/agents/{agentId}/{name}             stack 状态明细
-//	GET    /api/stacks/agents/{agentId}/{name}/compose     读取 compose/.env
-//	PUT    /api/stacks/agents/{agentId}/{name}/compose     保存 compose/.env（agent 侧先校验）
-//	POST   /api/stacks/agents/{agentId}/{name}/up|down     部署/停止（返回 taskId，异步）
+//	GET    /api/stacks                                     aggregate stack list across all agents (including offline cache)
+//	GET    /api/stacks/agents/{agentId}                    single agent's stack list
+//	GET    /api/stacks/agents/{agentId}/{name}             stack status detail
+//	GET    /api/stacks/agents/{agentId}/{name}/compose     read compose/.env
+//	PUT    /api/stacks/agents/{agentId}/{name}/compose     save compose/.env (validated agent-side first)
+//	POST   /api/stacks/agents/{agentId}/{name}/up|down     deploy/stop (returns taskId, async)
 //	GET    /api/stacks/agents/{agentId}/{name}/logs        compose logs
-//	GET    /api/stacks/agents/{agentId}/tasks/{taskId}     任务状态轮询
-//	DELETE /api/stacks/agents/{agentId}/{name}             删除 stack（异步：先 down 再删目录）
+//	GET    /api/stacks/agents/{agentId}/tasks/{taskId}     task status polling
+//	DELETE /api/stacks/agents/{agentId}/{name}             delete stack (async: down first, then remove the directory)
 const stacksAPIPrefix = "/api/stacks/"
 
-// stackTasksSegment 保留路由段：stack 名正则不匹配它，但解析时仍需先于 {name} 判断
+// stackTasksSegment reserved route segment: the stack name regex does not match it, but parsing must still check it before {name}
 const (
 	stackTasksSegment      = "tasks"
-	stackTaskFollowSegment = "follow" // POST /tasks/{taskId}/follow（P2 ② 流式日志）
+	stackTaskFollowSegment = "follow" // POST /tasks/{taskId}/follow (P2 ② streaming logs)
 )
 
-// stackGitSegment git 保留路由段（P2 ① Git-to-deploy）："git" 本身满足
-// stack 名正则，同样必须先于 {name} 判断。
+// stackGitSegment git reserved route segment (P2 ① Git-to-deploy): "git" itself satisfies
+// the stack name regex, likewise it must be checked before {name}.
 //
-//	GET  /api/stacks/agents/{agentId}/git          stacks 仓接入状态 + drift
-//	POST /api/stacks/agents/{agentId}/git/pull     拉取远端（首次=接入，body 可带 remote/branch）
+//	GET  /api/stacks/agents/{agentId}/git          stacks repo connection status + drift
+//	POST /api/stacks/agents/{agentId}/git/pull     pull remote (first time = onboarding, body may carry remote/branch)
 const stackGitSegment = "git"
 
-// stackAggregateTimeout 聚合视图的整体等待预算（单 agent 的 CallAgent 内部超时 30s）
+// stackAggregateTimeout overall wait budget for the aggregate view (per-agent CallAgent internal timeout 30s)
 const stackAggregateTimeout = 10 * time.Second
 
 func (s *Server) registerStacksAPI(mux *http.ServeMux) {
 	mux.HandleFunc(stacksAPIPrefix, func(w http.ResponseWriter, r *http.Request) {
 		s.authService().Middleware(s.handleStacks)(w, r)
 	})
-	// webhook：forge 回调无登录态，精确路由独立注册（ServeMux 最长匹配
-	// 胜出，先于 /api/stacks/ 认证前缀），token 即凭据（P2 ②）
+	// webhook: the forge callback has no login session, the exact route is registered separately (ServeMux
+	// longest match wins, ahead of the /api/stacks/ auth prefix), the token is the credential (P2 ②)
 	mux.HandleFunc("POST /api/stacks/webhook", s.handleStackWebhook)
 }
 
@@ -88,7 +88,7 @@ func (s *Server) handleStacks(w http.ResponseWriter, r *http.Request) {
 	if segments[2] == stackTasksSegment && (len(segments) == 4 ||
 		(len(segments) == 5 && segments[4] == stackTaskFollowSegment)) {
 		if len(segments) == 5 {
-			// 部署日志流式推送（P2 ②）：NDJSON，替代任务运行期轮询
+			// streaming push of deploy logs (P2 ②): NDJSON, replacing polling while the task runs
 			if r.Method != http.MethodPost {
 				s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
 				return
@@ -114,7 +114,7 @@ func (s *Server) handleStacks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// /api/stacks/agents/{agentId}/git[/pull]（stacks 根目录级，与单个 stack 无关）
+	// /api/stacks/agents/{agentId}/git[/pull] (stacks root-directory level, unrelated to a single stack)
 	if segments[2] == stackGitSegment {
 		switch {
 		case len(segments) == 3 && r.Method == http.MethodGet:
@@ -165,7 +165,7 @@ func (s *Server) handleStacks(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			params["name"] = name
-			// 记 stack_update；agent 返回 created=true 时由 auditStackAction 升级为 stack_create
+			// records stack_update; when the agent returns created=true, auditStackAction upgrades it to stack_create
 			s.handleStackRPC(w, r, agentID, "stack.file.save", params, audit.ActionStackUpdate)
 		} else {
 			s.handleError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -214,7 +214,7 @@ func (s *Server) handleStacks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// requireStackAgent 校验 agent 存在且具备 docker 能力
+// requireStackAgent checks that the agent exists and has the docker capability
 func (s *Server) requireStackAgent(agentID string) bool {
 	agent, ok := s.registry.Get(agentID)
 	if !ok {
@@ -223,8 +223,8 @@ func (s *Server) requireStackAgent(agentID string) bool {
 	return agent.HasCapability("docker-api") || agent.HasCapability("docker")
 }
 
-// handleStackRPC 转发 RPC 并按 stack 语义映射错误码；
-// auditAction 非空时记录审计（.env 内容与部署输出不入审计）。
+// handleStackRPC forwards the RPC and maps error codes by stack semantics;
+// records an audit when auditAction is non-empty (.env content and deploy output do not go into the audit).
 func (s *Server) handleStackRPC(w http.ResponseWriter, r *http.Request, agentID, method string, params map[string]interface{}, auditAction string) {
 	if !s.requireStackAgent(agentID) {
 		s.handleError(w, r, http.StatusNotFound, "Agent not found or docker capability not available")
@@ -239,7 +239,7 @@ func (s *Server) handleStackRPC(w http.ResponseWriter, r *http.Request, agentID,
 		} else if strings.Contains(err.Error(), "busy") {
 			status = http.StatusConflict
 		} else if strings.Contains(err.Error(), "conflict") {
-			// git pull 遇本地改动/分叉拒绝合并（--ff-only），前端按 409 引导先处理 drift
+			// git pull refused to merge over local changes/divergence (--ff-only); the frontend treats the 409 as a cue to resolve drift first
 			status = http.StatusConflict
 		} else if strings.Contains(err.Error(), "not found") {
 			status = http.StatusNotFound
@@ -270,7 +270,7 @@ func (s *Server) handleStackRPC(w http.ResponseWriter, r *http.Request, agentID,
 
 	if auditAction != "" {
 		s.auditStackAction(r, auditAction, agentID, stackString(params, "name"), rpcResp.Data)
-		// 启动类动作拿到 taskId 后记录部署历史并由后台跟踪终态
+		// after a launch-type action gets a taskId, record deployment history and track the terminal state in the background
 		if data, ok := rpcResp.Data.(map[string]interface{}); ok {
 			if taskID := stackString(data, "taskId"); taskID != "" {
 				s.startStackDeployment(agentID, stackString(params, "name"), auditAction, taskID)
@@ -280,26 +280,26 @@ func (s *Server) handleStackRPC(w http.ResponseWriter, r *http.Request, agentID,
 	s.writeJSON(w, http.StatusOK, rpcResp.Data)
 }
 
-// stackTrackingActions 会产生异步任务的启动类动作（需要记部署历史）
+// stackTrackingActions launch-type actions that spawn async tasks (deployment history must be recorded)
 var stackTrackingActions = map[string]string{
 	audit.ActionStackUp:      "up",
 	audit.ActionStackDown:    "down",
 	audit.ActionStackRestart: "restart",
 	audit.ActionStackPull:    "pull",
 	audit.ActionStackRemove:  "remove",
-	// webhook 触发的 up 任务（P2 ②）：历史记录 action 同 up，来源看审计
+	// up tasks triggered by the webhook (P2 ②): history record action is the same as up, the source is visible in audit
 	audit.ActionStackWebhookDeploy: "up",
 }
 
-// stackTaskTrackInterval 后台跟踪任务终态的轮询间隔；
-// stackTaskTrackTimeout 跟踪超时：超过后标记 failed（防止 goroutine 无限轮询）。
-// 包级变量仅为测试可注入，默认值即生产取值。
+// stackTaskTrackInterval polling interval for background tracking of a task's terminal state;
+// stackTaskTrackTimeout tracking timeout: past it the task is marked failed (prevents a goroutine polling forever).
+// Package-level vars only so tests can inject; the defaults are the production values.
 var (
 	stackTaskTrackInterval = 2 * time.Second
 	stackTaskTrackTimeout  = 15 * time.Minute
 )
 
-// startStackDeployment 写入 running 历史记录并启动后台终态跟踪
+// startStackDeployment writes the running history record and starts background terminal-state tracking
 func (s *Server) startStackDeployment(agentID, stackName, auditAction, taskID string) {
 	action, ok := stackTrackingActions[auditAction]
 	if !ok || stackName == "" {
@@ -320,8 +320,8 @@ func (s *Server) startStackDeployment(agentID, stackName, auditAction, taskID st
 	s.goBg(func() { s.trackStackTask(agentID, taskID, rec.ID) })
 }
 
-// trackStackTask 轮询 agent 任务状态直到终态/超时/server 关闭，回填历史。
-// agent 离线（ErrAgentNotFound）不终止：重连后能继续拿到真实终态。
+// trackStackTask polls the agent task status until terminal state/timeout/server shutdown, then backfills the history.
+// Agent offline (ErrAgentNotFound) does not terminate: after reconnecting it can still get the real terminal state.
 func (s *Server) trackStackTask(agentID, taskID string, recID uint) {
 	deadline := time.Now().Add(stackTaskTrackTimeout)
 	for {
@@ -347,12 +347,12 @@ func (s *Server) trackStackTask(agentID, taskID string, recID uint) {
 	}
 }
 
-// pollStackTask 查询一次任务状态，返回 (status, finishedAt, 是否终态)。
-// unknown task（agent 重启丢失任务态）视为 failed 终态。
+// pollStackTask queries the task status once, returning (status, finishedAt, whether terminal).
+// unknown task (agent restart lost the task state) is treated as a failed terminal state.
 func (s *Server) pollStackTask(agentID, taskID string) (string, int64, bool) {
 	resp, err := s.CallAgent(agentID, "stack.task.get", map[string]interface{}{"taskId": taskID})
 	if err == ErrAgentNotFound {
-		// agent 离线：任务态未知，保持 running 等待重连
+		// agent offline: task state unknown, stay running and wait for reconnection
 		return "", 0, false
 	}
 	if err != nil {
@@ -386,7 +386,7 @@ func stackInt64(m map[string]interface{}, key string) int64 {
 	return int64(v)
 }
 
-// handleStackHistory 部署历史（server 侧记录，agent 不在线时也可查）
+// handleStackHistory deployment history (recorded server-side, queryable even when the agent is offline)
 func (s *Server) handleStackHistory(w http.ResponseWriter, r *http.Request, agentID, name string) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	list, err := s.db.ListStackDeployments(agentID, name, limit)
@@ -394,25 +394,25 @@ func (s *Server) handleStackHistory(w http.ResponseWriter, r *http.Request, agen
 		s.handleError(w, r, http.StatusInternalServerError, "query stack history: "+err.Error())
 		return
 	}
-	// gorm Find 空表恒返回非 nil 空 slice，无需兜底
+	// gorm Find on an empty table always returns a non-nil empty slice, no fallback needed
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"deployments": list})
 }
 
-// auditStackAction 记录 stack 审计事件
+// auditStackAction records a stack audit event
 func (s *Server) auditStackAction(r *http.Request, action, agentID, name string, data interface{}) {
 	username := "unknown"
 	if userInfo, ok := auth.GetUserFromContext(r); ok {
 		username = userInfo.Username
 	}
 	details := map[string]interface{}{"agentId": agentID}
-	// 保存结果带 created 标记时区分 create/update 事件
+	// distinguish create/update events when the save result carries the created flag
 	if m, ok := data.(map[string]interface{}); ok {
 		if v, ok := m["created"].(bool); ok && v && action == audit.ActionStackUpdate {
 			action = audit.ActionStackCreate
 		}
 	}
 	details["result"] = data
-	// git pull 等仓库级动作没有 stack 名，资源记 agentID 本身
+	// repo-level actions like git pull have no stack name; the resource records the agentID itself
 	resource := agentID
 	if name != "" {
 		resource = agentID + "/" + name
@@ -425,14 +425,14 @@ func stackString(params map[string]interface{}, key string) string {
 	return v
 }
 
-// handleStackTask 任务轮询（只读，不记审计）
+// handleStackTask task polling (read-only, not audited)
 func (s *Server) handleStackTask(w http.ResponseWriter, r *http.Request, agentID, taskID string) {
 	s.handleStackRPC(w, r, agentID, "stack.task.get", map[string]interface{}{"taskId": taskID}, "")
 }
 
-// ============ 聚合视图 ============
+// ============ aggregate view ============
 
-// stackView 聚合视图条目（agent 列表原样透传 + server 端元数据）
+// stackView aggregate view entry (agent list passed through as-is + server-side metadata)
 type stackView struct {
 	AgentID        string                   `json:"agentId"`
 	AgentName      string                   `json:"agentName"`
@@ -446,7 +446,7 @@ type stackView struct {
 	Services       []map[string]interface{} `json:"services,omitempty"`
 }
 
-// handleAgentStacks 单 agent 的 stack 列表（同时刷新该 agent 的缓存）
+// handleAgentStacks single agent's stack list (also refreshes that agent's cache)
 func (s *Server) handleAgentStacks(w http.ResponseWriter, r *http.Request, agentID string) {
 	if !s.requireStackAgent(agentID) {
 		s.handleError(w, r, http.StatusNotFound, "Agent not found or docker capability not available")
@@ -470,9 +470,9 @@ func (s *Server) handleAgentStacks(w http.ResponseWriter, r *http.Request, agent
 		s.handleError(w, r, http.StatusBadGateway, "Invalid agent response")
 		return
 	}
-	// agent 明确报错（如 stacks 目录不可读）时透传原因，不替换成笼统文案；
-	// list 失败仍拉自检信息——目录类故障的 dirError 随 info 附在错误体里下发
-	// （error 字段保持原样，客户端只读 error 不受影响）
+	// when the agent reports an explicit error (e.g. stacks directory unreadable), pass the reason through instead of a generic message;
+	// when list fails the self-check info is still fetched — the dirError of directory-type failures rides along with info in the error body
+	// (the error field stays as-is; clients that only read error are unaffected)
 	if rpcResp.Status != "success" {
 		s.writeJSON(w, http.StatusBadGateway, map[string]interface{}{
 			"error": rpcResp.Error,
@@ -500,7 +500,7 @@ func (s *Server) handleAgentStacks(w http.ResponseWriter, r *http.Request, agent
 	})
 }
 
-// fetchStackInfo 拉取 agent 侧自检信息（目录可写性/compose 版本），失败返回 nil
+// fetchStackInfo fetches the agent-side self-check info (directory writability/compose version); returns nil on failure
 func (s *Server) fetchStackInfo(agentID string) map[string]interface{} {
 	resp, err := s.CallAgent(agentID, "stack.info", map[string]interface{}{})
 	if err != nil {
@@ -516,8 +516,8 @@ func (s *Server) fetchStackInfo(agentID string) map[string]interface{} {
 	return nil
 }
 
-// handleStacksAll 聚合所有具备 docker 能力 agent 的 stack 列表；
-// 拉取失败的 agent 退回数据库缓存（online=false 灰态展示）。
+// handleStacksAll aggregates the stack lists of all agents with the docker capability;
+// agents whose fetch fails fall back to the database cache (shown gray with online=false).
 func (s *Server) handleStacksAll(w http.ResponseWriter, r *http.Request) {
 	agents := make([]*Agent, 0)
 	for _, ag := range s.registry.List() {
@@ -544,8 +544,8 @@ func (s *Server) handleStacksAll(w http.ResponseWriter, r *http.Request) {
 			}
 			rpcResp, err := protocol.DecodeRPCResponse(resp)
 			if err != nil || rpcResp.Status != "success" {
-				// list 失败仍拉自检信息：目录类故障（dirError）要能到列表页目录告警，
-				// agent 离线时 fetchStackInfo 自然返回 nil（无自检可拉）
+				// when list fails the self-check info is still fetched: directory-type failures (dirError) must reach the list page's directory alert,
+				// and with the agent offline fetchStackInfo naturally returns nil (no self-check to fetch)
 				results <- fetchResult{agent: ag, info: s.fetchStackInfo(ag.ID)}
 				return
 			}
@@ -582,7 +582,7 @@ loop:
 				agentInfo[res.agent.ID] = res.info
 			}
 			if res.items != nil {
-				// 列表成功才对账（items 为 nil = agent 探测失败，其台账行不动）
+				// reconcile only when the list succeeded (items nil = agent probe failed, its ledger rows stay untouched)
 				keep := make(map[string]bool)
 				for _, item := range res.items {
 					keep[mapString(item, "name")] = true
@@ -601,7 +601,7 @@ loop:
 		s.pruneStackServices(agentID, keep)
 	}
 
-	// 离线/失败的 agent 用缓存补齐灰态
+	// offline/failed agents are filled in from cache as gray state
 	cached, err := s.db.ListStacks()
 	if err == nil {
 		for _, st := range cached {
@@ -628,7 +628,7 @@ loop:
 	})
 }
 
-// stackViewFromItem 把 agent 的 stack.list 条目转为聚合视图
+// stackViewFromItem converts an agent's stack.list entry into an aggregate view
 func (s *Server) stackViewFromItem(agent *Agent, item map[string]interface{}, online bool) stackView {
 	view := stackView{
 		AgentID:        agent.ID,
@@ -652,7 +652,7 @@ func (s *Server) stackViewFromItem(agent *Agent, item map[string]interface{}, on
 	return view
 }
 
-// cacheStack 把 agent 上报的 stack 条目写入缓存表，并同步其端口台账行
+// cacheStack writes the agent-reported stack entry into the cache table and syncs its port ledger rows
 func (s *Server) cacheStack(agentID string, item map[string]interface{}) {
 	err := s.db.UpsertStack(&storage.Stack{
 		AgentID:        agentID,
@@ -669,17 +669,17 @@ func (s *Server) cacheStack(agentID string, item map[string]interface{}) {
 	s.syncStackServices(agentID, mapString(item, "name"), item)
 }
 
-// ============ inventory 联动（P2 ③，stack-deploy-design.md） ============
+// ============ inventory linkage (P2 ③, stack-deploy-design.md) ============
 
-// stackCMDBSourceLabel stack 来源台账行的 labels.source 值（对账判定依据，
-// 同 dns- 先例）；inventory 声明或手工登记的行不带此标签，永不被对账触碰
+// stackCMDBSourceLabel the labels.source value of stack-sourced ledger rows (the reconciliation criterion,
+// same as the dns- precedent); rows declared by inventory or registered manually do not carry this label and are never touched by reconciliation
 const stackCMDBSourceLabel = "stack"
 
-// syncStackServices 把 stack 已发布端口同步成 CMDB Service 台账行：agent
-// 上报的容器端口是事实源，probe 据台账行定时探测（Type=tcp → CheckTCP，
-// probe 侧零改动）。只收 tcp（probe 仅实现 TCP/HTTP 探测）；host 取 agent
-// IP，缺失不建行——没有探测目标。确定性 ID（同 dns- 先例）让端口消失时
-// 无需反查即可定位删除。联动尽力而为：失败只记日志，不影响 stack 缓存。
+// syncStackServices syncs a stack's published ports into CMDB Service ledger rows: the container
+// ports the agent reports are the source of truth, and probes run on schedule against the ledger rows (Type=tcp → CheckTCP,
+// zero changes on the probe side). Only tcp is accepted (probe implements TCP/HTTP probing only); the host is the agent
+// IP, and a missing IP means no row is created — there is no probing target. Deterministic IDs (same as the dns- precedent) let a vanished
+// port be located and deleted without a reverse lookup. The linkage is best-effort: failures only log and do not affect the stack cache.
 func (s *Server) syncStackServices(agentID, stackName string, item map[string]interface{}) {
 	host := s.stackAgentIP(agentID)
 	if host == "" {
@@ -703,7 +703,7 @@ func (s *Server) syncStackServices(agentID, stackName string, item map[string]in
 				}
 				hostPort := mapInt(pm, "hostPort")
 				if mapString(pm, "proto") != "tcp" || hostPort <= 0 {
-					continue // 未发布/非 tcp 端口 probe 触达不到，不建行
+					continue // unpublished/non-tcp ports are unreachable by probes, no row created
 				}
 				agentIDCopy := agentID
 				id := fmt.Sprintf("stackport-%s-%s-%d-tcp", agentID, stackName, hostPort)
@@ -725,8 +725,8 @@ func (s *Server) syncStackServices(agentID, stackName string, item map[string]in
 			}
 		}
 	}
-	// 端口对账：该 stack 名下 source=stack 行里不在本轮集合的删掉
-	// （端口下线/容器重建换端口后，孤儿行不再被 probe 空转探测）
+	// port reconciliation: among this stack's source=stack rows, delete any not in this round's set
+	// (after a port goes offline / container rebuild changes ports, orphan rows are no longer probed in vain)
 	existing, err := s.db.ListServices()
 	if err != nil {
 		log.Printf("stack service sync %s/%s: %v", agentID, stackName, err)
@@ -740,14 +740,14 @@ func (s *Server) syncStackServices(agentID, stackName string, item map[string]in
 		if expected[svc.ID] {
 			continue
 		}
-		// 删除失败不记不修：对账随每次列表同步自愈重试
+		// delete failures are neither logged nor repaired: reconciliation self-heals and retries on every list sync
 		_ = s.db.DeleteService(svc.ID)
 	}
 }
 
-// pruneStackServices 清掉该 agent 名下已消失 stack 的台账行（全量列表对账：
-// agent 在线且列表成功但某 stack 不再上报 → 行随之下线）。只在全量列表
-// 成功后调用；agent 探测失败/离线不对账（不可达 ≠ 已删除）。
+// pruneStackServices clears ledger rows for stacks of this agent that have disappeared (full-list reconciliation:
+// agent online and list succeeded but a stack is no longer reported → its row goes offline with it). Only called after
+// a full-list success; agent probe failure/offline skips reconciliation (unreachable ≠ deleted).
 func (s *Server) pruneStackServices(agentID string, keep map[string]bool) {
 	existing, err := s.db.ListServices()
 	if err != nil {
@@ -759,12 +759,12 @@ func (s *Server) pruneStackServices(agentID string, keep map[string]bool) {
 		if l["source"] != stackCMDBSourceLabel || l["agent_id"] != agentID || keep[l["stack"]] {
 			continue
 		}
-		// 删除失败不记不修：对账随每次列表同步自愈重试
+		// delete failures are neither logged nor repaired: reconciliation self-heals and retries on every list sync
 		_ = s.db.DeleteService(svc.ID)
 	}
 }
 
-// stackAgentIP 台账行探测目标 host：registry 优先，离线退回 DB 档案
+// stackAgentIP probing target host for ledger rows: registry first, falls back to the DB record when offline
 func (s *Server) stackAgentIP(agentID string) string {
 	if agent, ok := s.registry.Get(agentID); ok {
 		return agent.IP
@@ -775,7 +775,7 @@ func (s *Server) stackAgentIP(agentID string) string {
 	return ""
 }
 
-// stackAgentName 缓存条目里补 agent 主机名（agent 不在线时 registry 可能查不到）
+// stackAgentName fills the agent hostname into cache entries (registry may miss it when the agent is offline)
 func (s *Server) stackAgentName(agentID string) string {
 	if agent, ok := s.registry.Get(agentID); ok {
 		return agent.Hostname
@@ -786,8 +786,8 @@ func (s *Server) stackAgentName(agentID string) string {
 	return agentID
 }
 
-// splitStacksPath 按 "/" 切分 /api/stacks/ 后的路径。
-// 兼容无尾斜杠的 /api/stacks（ServeMux 会 301 重定向，直连时也可解析）。
+// splitStacksPath splits the path after /api/stacks/ by "/".
+// Also handles the trailing-slash-less /api/stacks (ServeMux redirects it with 301, but direct calls can still parse).
 func splitStacksPath(path string) []string {
 	rest := strings.TrimPrefix(path, stacksAPIPrefix)
 	if rest == path {

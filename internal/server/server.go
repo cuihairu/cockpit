@@ -31,14 +31,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// CallAgent 超时参数。包级变量仅为测试可注入（cov_* 测试缩短等待），
-// 默认值即生产取值，行为不变。
+// CallAgent timeout parameters. The package-level variables exist only for test injection (cov_* tests shorten the waits);
+// the defaults are the production values, behavior unchanged.
 var (
 	callAgentSendTimeout = 5 * time.Second
 	callAgentTimeout     = 30 * time.Second
 )
 
-// Server WebSocket 服务器
+// Server WebSocket server
 type Server struct {
 	addr           string
 	registry       *Registry
@@ -61,52 +61,52 @@ type Server struct {
 	cloudProviders *cloud.Registry
 	cfg            *config.Config
 	upgrader       websocket.Upgrader
-	// cloudSyncTTL 读路径发现同步的 TTL 缓存（审核发现 :261：GET instances
-	// 每读都同步调厂商，读路径被网络写放大）。测试可注入更小 TTL。
+	// cloudSyncTTL TTL cache for discovery sync on the read path (review finding :261: GET instances
+	// called the vendor synchronously on every read, amplifying the read path into network writes). Tests can inject a smaller TTL.
 	cloudSyncTTL *cloudSyncTTLCache
-	// cloudProviderFn 测试注入点：替代真实适配器构造（生产为 cloudProvider）。
+	// cloudProviderFn test injection point: replaces the real adapter construction (production uses cloudProvider).
 	cloudProviderFn func(account *storage.CloudAccount) (cloud.Provider, error)
 
 	mu     sync.RWMutex
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// bgWG 跟踪后台清扫循环与在途后台任务（goBg 启动），Shutdown 在
-	// cancel 之后先等它们全部退出再关 DB：循环只在自己 select 的
-	// ctx.Done 分支退出，mid-sweep 时被 cancel 会继续跑完本轮，不等待
-	// 就会打到已关闭的库（"database is closed"），测试侧还会与
-	// t.TempDir 的 RemoveAll 竞态（清扫写的 journal/子目录在删除过程中
-	// 出现 → "directory not empty"）。
-	// bgMu 保护 bgWG.Add 与 bgClosed：关闭已开始后新任务不再计数
-	// （避免 Add 与 Wait 并发 panic），任务照跑但不阻塞收尾。
+	// bgWG tracks the background sweep loops and in-flight background tasks (started via goBg); Shutdown,
+	// after cancel, first waits for all of them to exit before closing the DB: a loop only exits in the
+	// ctx.Done branch of its own select; when canceled mid-sweep it keeps running to the end of that round, and without waiting
+	// it would hit the already-closed DB ("database is closed"), and tests would also race with
+	// t.TempDir's RemoveAll (journal/subdirectories written by the sweep appearing mid-deletion
+	// -> "directory not empty").
+	// bgMu protects bgWG.Add and bgClosed: after closing has started, new tasks are no longer counted
+	// (avoiding Add racing with Wait and panicking); tasks still run but do not block teardown.
 	bgWG     sync.WaitGroup
 	bgMu     sync.Mutex
 	bgClosed bool
 
-	// backupTrackWG 跟踪在途的备份任务跟踪 goroutine（测试注入
-	// backupTrackInterval 前等待其退出，保证恢复默认值不构成数据竞争）
+	// backupTrackWG tracks in-flight backup-task tracking goroutines (tests wait for them to exit
+	// before injecting backupTrackInterval, ensuring restoring the default value is not a data race)
 	backupTrackWG sync.WaitGroup
 
-	// vaultProvider 密码箱 provider（vault-design.md V7；NAS/外部端点
-	// 凭据接入点逐步改走此实例）
+	// vaultProvider credential-vault provider (vault-design.md V7; NAS/external endpoint
+	// credential entry points will gradually be migrated to this instance)
 	vaultProvider vault.Provider
 
-	// livenessStore 带外探活内存最新态（oob-openwrt-bootstrap.md 片B：
-	// agent 推送 liveness_report，查询走 GET /api/oob/liveness）
+	// livenessStore latest in-memory state of out-of-band liveness (oob-openwrt-bootstrap.md piece B:
+	// agents push liveness_report; queries go through GET /api/oob/liveness)
 	livenessStore *livenessStore
 	oobProviders  *oob.Registry
 }
 
-// logFatalf 注入点：NewServer 启动防御（坏库路径/弱密码/生产密钥校验）以
-// log.Fatal 终止进程，测试以 panic 哨兵截获后 recover 断言。
+// logFatalf injection point: NewServer startup defenses (bad DB path/weak password/production key check) terminate the
+// process with log.Fatal; tests intercept with a panic sentinel and assert via recover.
 var logFatalf = log.Fatalf
 
-// storageValidateKey 注入点：生产密钥校验依赖环境，测试可控其失败。
+// storageValidateKey injection point: the production key check depends on the environment; tests control its failure.
 var storageValidateKey = storage.ValidateKey
 
-// goBg 在 bgWG 里起一个后台任务。关闭流程（Shutdown）等它全部退出后才
-// 关 DB，所以凡写库/写文件的在途任务都从这里启动。关闭已开始后照常
-// 执行但不再计数（bgClosed），既不 panic 也不拖住收尾。
+// goBg starts a background task inside bgWG. The shutdown flow (Shutdown) waits for all of them to exit before
+// closing the DB, so every in-flight task that writes the DB/files starts from here. After shutdown has started tasks
+// still run but are no longer counted (bgClosed), neither panicking nor holding up teardown.
 func (s *Server) goBg(fn func()) {
 	s.bgMu.Lock()
 	track := !s.bgClosed
@@ -122,29 +122,29 @@ func (s *Server) goBg(fn func()) {
 	}()
 }
 
-// NewServer 创建新服务器
+// NewServer creates a new server
 func NewServer(cfg *config.Config) *Server {
 	cfg = config.Normalize(cfg)
 	applyAgentExpireEnv(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	// 打开数据库（config.Normalize 已保证 Path 非空）
+	// open the database (config.Normalize already guarantees Path is non-empty)
 	db, err := storage.Open(storage.Config{Path: cfg.Database.Path})
 	if err != nil {
 		logFatalf("Failed to open database: %v", err)
 	}
 
-	// 审计器（密码箱 provider 钩子与 Server 共用同一实例）
+	// auditor (the vault provider hook and Server share the same instance)
 	auditLogger := audit.NewLogger(db)
 
-	// 密码箱 provider（vault-design.md V4/V7）：默认 local，未知 provider 启动即失败
+	// credential-vault provider (vault-design.md V4/V7): defaults to local; an unknown provider fails at startup
 	vaultProvider, err := initVault(cfg.Vault, db, auditLogger)
 	if err != nil {
 		logFatalf("Failed to init vault: %v", err)
 	}
 
-	// vault secret 引用解析（vault-design.md V6 第二波）：yaml 里的
-	// vault:<path> 一次性换成明文（只进内存 config）；失败启动即终止
+	// vault secret reference resolution (vault-design.md V6 second wave): vault:<path> entries in the
+	// yaml are swapped for plaintext in one pass (only into the in-memory config); on failure startup terminates immediately
 	if err := applyVaultSecretRefs(cfg, vaultProvider); err != nil {
 		logFatalf("Failed to resolve vault secret refs: %v", err)
 	}
@@ -154,22 +154,22 @@ func NewServer(cfg *config.Config) *Server {
 		Expiration: cfg.JWT.Expiration,
 	})
 
-	// 初始化多渠道通知服务（herald/ntfy/webhook/telegram；未启用时为空实现）
+	// initialize the multi-channel notification service (herald/ntfy/webhook/telegram; an empty implementation when not enabled)
 	notifier := notification.NewService(cfg.Notification)
 
-	// 检查 TOTP 加密密钥
+	// check the TOTP encryption key
 	if storage.IsUsingDefaultKey() {
 		log.Println("WARNING: Using default TOTP encryption key. This is insecure for production!")
 		log.Println("Please set TOTP_ENCRYPTION_KEY environment variable with a strong random key.")
 	}
-	// 在生产模式下强制验证密钥（可以通过环境变量 PRODUCTION=true 启用）
+	// enforce key validation in production mode (can be enabled via the PRODUCTION=true environment variable)
 	if os.Getenv("PRODUCTION") == "true" {
 		if err := storageValidateKey(); err != nil {
 			logFatalf("SECURITY ERROR: %v", err)
 		}
 	}
 
-	// 构造服务器地址
+	// build the server address
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 
 	return &Server{
@@ -180,7 +180,7 @@ func NewServer(cfg *config.Config) *Server {
 		auth:           authService,
 		audit:          auditLogger,
 		vaultProvider:  vaultProvider,
-		proxyMgr:       mgr.NewManager(nil, db), // 将在 Start 中设置 ServerInterface
+		proxyMgr:       mgr.NewManager(nil, db), // ServerInterface will be set in Start
 		notifier:       notifier,
 		remoteSessions: NewRemoteSessionManager(),
 		ticketMgr:      NewTicketManager(),
@@ -200,26 +200,26 @@ func NewServer(cfg *config.Config) *Server {
 	}
 }
 
-// Start 启动服务器
+// Start starts the server
 func (s *Server) Start() error {
-	// 设置邮件配置
+	// set up the email configuration
 	auth.SetEmailConfig(s.cfg.Email)
 
-	// 初始化管理员用户
+	// initialize the admin user
 	adminUser := getEnv("ADMIN_USERNAME", "admin")
 	adminPass := os.Getenv("ADMIN_PASSWORD")
 
-	// 强制要求设置密码
+	// require a password to be set
 	if adminPass == "" {
 		logFatalf("%s", "SECURITY ERROR: ADMIN_PASSWORD environment variable is required for production use. Please set a strong password and restart.")
 	}
 
-	// 验证密码强度
+	// validate password strength
 	if len(adminPass) < 8 {
 		logFatalf("%s", "SECURITY ERROR: ADMIN_PASSWORD must be at least 8 characters long")
 	}
 
-	// 检查是否是常见的弱密码
+	// check against common weak passwords
 	weakPasswords := []string{"password", "12345678", "admin123", "qwerty123", "abcdef12"}
 	for _, weak := range weakPasswords {
 		if adminPass == weak {
@@ -235,10 +235,10 @@ func (s *Server) Start() error {
 
 	mux := http.NewServeMux()
 
-	// 设置代理管理器的 ServerInterface
+	// set the proxy manager's ServerInterface
 	s.proxyMgr = mgr.NewManager(s, s.db)
 
-	// 启动代理管理器（启动已启用的代理）
+	// start the proxy manager (starts the enabled proxies)
 	if err := s.proxyMgr.Start(); err != nil {
 		log.Printf("Failed to start proxy manager: %v", err)
 	}
@@ -247,11 +247,11 @@ func (s *Server) Start() error {
 		return fmt.Errorf("start inventory sync: %w", err)
 	}
 
-	// 启动自动健康探测（5 分钟间隔）
+	// start automatic health probes (5-minute interval)
 	s.startProbeRunner()
 
-	// DNS 管理 client（凭据未配置时为 nil，API 统一 503 引导；provider 按
-	// dns.provider 分派，与 ACME 共用同一套键，见 dns-design.md D11）
+	// DNS management client (nil when credentials are unconfigured; the API uniformly guides with 503; providers are
+	// dispatched by dns.provider, sharing the same key set as ACME, see dns-design.md D11)
 	s.dns = dns.New(s.cfg.DNS.Provider,
 		s.cfg.DNS.Cloudflare.APIToken, s.cfg.DNS.DNSPod.LoginToken,
 		s.cfg.DNS.AliDNS.AccessKey, s.cfg.DNS.AliDNS.SecretKey)
@@ -259,11 +259,11 @@ func (s *Server) Start() error {
 		log.Print("DNS provider enabled: ", s.dnsProviderName())
 	}
 
-	// ACME 签发器（lego DNS-01，provider 按 dns.provider 分派，见 acme-design.md D4/D13）
+	// ACME issuer (lego DNS-01, provider dispatched by dns.provider, see acme-design.md D4/D13)
 	s.acmeDNSConfig = func() AcmeDNSConfig { return newAcmeDNSConfig(s.cfg) }
 	s.acme = NewLegoIssuer(s.db, s.acmeDNSConfig)
 
-	// 组网云管理面 client（凭据未配置时为 nil，API 统一 503 引导，D11/D12）
+	// overlay cloud management-plane client (nil when credentials are unconfigured; the API uniformly guides with 503, D11/D12)
 	if s.cfg.Overlay != nil {
 		if s.cfg.Overlay.ZeroTier != nil && s.cfg.Overlay.ZeroTier.APIToken != "" {
 			s.overlayZT = overlay.NewZeroTier(s.cfg.Overlay.ZeroTier.APIToken)
@@ -275,12 +275,12 @@ func (s *Server) Start() error {
 		}
 	}
 
-	// 注册所有路由
+	// register all routes
 	s.registerRoutes(mux)
 
-	// 预检请求必须先于认证处理，否则跨域 OPTIONS 会被 JWT 中间件拒绝。
-	// RBAC 在 Audit 内层：403 也进审计链（rbac-design.md 笔 2）
-	// bodyLimit 在最内层（mux 前最后一站）：所有 handler 拿到的 body 已截断
+	// Preflight requests must be handled before authentication, otherwise cross-origin OPTIONS would be rejected by the JWT middleware.
+	// RBAC sits inside Audit: 403s also enter the audit chain (rbac-design.md note 2)
+	// bodyLimit is the innermost layer (the last stop before mux): every handler receives an already-truncated body
 	handler := s.CORSMiddleware(s.AuditMiddleware(s.RBACMiddleware(s.bodyLimitMiddleware(mux))))
 
 	server := &http.Server{
@@ -291,83 +291,83 @@ func (s *Server) Start() error {
 	log.Printf("Server starting on %s", s.addr)
 	log.Printf("Web UI: http://%s", s.addr)
 
-	// 启动清理协程
+	// start the cleanup goroutine
 	s.goBg(s.cleanupLoop)
 
-	// 启动警告检查协程
+	// start the alert-check goroutine
 	s.goBg(s.alertCheckLoop)
-	s.goBg(s.driftScanLoop)         // 漂移定时巡检（见 drift-design.md M2）
-	s.goBg(s.smartScanLoop)         // SMART 磁盘健康巡检（见 disk-health-design.md D8）
-	s.goBg(s.ddnsScanLoop)          // DDNS 定时同步（见 ddns-design.md D6）
-	s.goBg(s.acmeScanLoop)          // ACME 证书自动续期巡检（见 acme-design.md D7）
-	s.goBg(s.serviceHealthScanLoop) // 服务健康探针归集（见 service-health-design.md D8）
-	s.goBg(s.nasScanLoop)           // NAS 存储巡检（见 nas-design.md D5）
-	// 启动系统指标清理协程
+	s.goBg(s.driftScanLoop)         // drift scheduled scan (see drift-design.md M2)
+	s.goBg(s.smartScanLoop)         // SMART disk health scan (see disk-health-design.md D8)
+	s.goBg(s.ddnsScanLoop)          // DDNS scheduled sync (see ddns-design.md D6)
+	s.goBg(s.acmeScanLoop)          // ACME certificate auto-renewal scan (see acme-design.md D7)
+	s.goBg(s.serviceHealthScanLoop) // service health probe collection (see service-health-design.md D8)
+	s.goBg(s.nasScanLoop)           // NAS storage scan (see nas-design.md D5)
+	// start the system metrics cleanup goroutine
 	s.goBg(s.metricsCleanupLoop)
-	// server 重启孤儿清扫：无推进者的 pending/running Job 与 running run
-	// 收敛为 failed（先于 HTTP 接流，见 orphan_run.go）
+	// server restart orphan sweep: pending/running Jobs with no driver and running runs converge to
+	// failed (before HTTP traffic is accepted, see orphan_run.go)
 	s.recoverOrphanRuns()
-	// 启动备份调度循环
+	// start the backup scheduling loop
 	s.startBackupLoop()
-	// 启动 server 自身数据库备份循环（见 server-backup-design.md）
+	// start the server's own database backup loop (see server-backup-design.md)
 	s.goBg(s.serverBackupLoop)
-	// 启动 agent 升级意图巡检（agent-upgrade-rollback.md §3.2 状态机推进）
+	// start the agent upgrade intent reconcile loop (agent-upgrade-rollback.md §3.2 state machine advancement)
 	s.goBg(s.upgradeReconcileLoop)
 
 	return server.ListenAndServe()
 }
 
-// registerRoutes 注册所有 HTTP 路由
+// registerRoutes registers all HTTP routes
 func (s *Server) registerRoutes(mux *http.ServeMux) {
-	// 注册审计日志 API
+	// register the audit log API
 	s.registerAuditAPI(mux)
 
-	// 注册代理 API
+	// register the proxy API
 	s.registerProxyAPI(mux)
 
-	// 注册系统指标 API
+	// register the system metrics API
 	s.registerMetricsAPI(mux)
 	s.registerDockerAPI(mux)
 
-	// 注册 Compose Stack API
+	// register the Compose Stack API
 	s.registerStacksAPI(mux)
 
-	// 注册拨测与通知 API
+	// register the probe and notification APIs
 	s.registerProbeAPI(mux)
 
-	// 注册备份管理 API
+	// register the backup management API
 	s.registerBackupsAPI(mux)
 
-	// 注册带外兜底动作 API（见 api_oob.go，oob-openwrt-bootstrap.md 片A）
+	// register the out-of-band fallback action API (see api_oob.go, oob-openwrt-bootstrap.md piece A)
 	s.registerOobAPI(mux)
 
-	// 注册远程连接 API
+	// register the remote connection API
 	s.registerRemoteAPI(mux)
 
-	// 注册远控凭据保险箱 API（见 api_vault.go）
+	// register the remote-control credential vault API (see api_vault.go)
 	s.registerVaultAPI(mux)
 
-	// 注册多云账号 API（见 api_cloud.go，cloud-provider.md 片2）
+	// register the multi-cloud account API (see api_cloud.go, cloud-provider.md piece 2)
 	s.registerCloudAPI(mux)
 
-	// 注册 Guacamole 桌面隧道 API（guacd + guacamole-common-js 路线，
-	// 见 docs/remote-desktop-guacamole-design.md）
+	// register the Guacamole desktop tunnel API (guacd + guacamole-common-js route,
+	// see docs/remote-desktop-guacamole-design.md)
 	s.registerGuacamoleAPI(mux)
 
-	// 公开路由
+	// public routes
 	mux.HandleFunc("/ws", s.handleWebSocket)
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/api/auth/login", s.handleLoginWithAudit)
 	mux.HandleFunc("/api/auth/refresh", s.authService().HandleRefresh)
-	mux.HandleFunc("/api/auth/totp/verify", s.handleTOTPVerify) // TOTP 验证不需要 JWT（使用临时令牌）
+	mux.HandleFunc("/api/auth/totp/verify", s.handleTOTPVerify) // TOTP verification does not require JWT (uses a temporary token)
 	mux.HandleFunc("/api/auth/forgot-password", s.handleForgotPassword)
 	mux.HandleFunc("/api/auth/reset-password", s.handleResetPassword)
 	mux.HandleFunc("/api/auth/verify-reset-code", s.handleVerifyResetCode)
 
-	// 需要认证的 API 路由
+	// API routes requiring authentication
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		// 登录相关接口不需要认证；TOTP 设置路由需认证（曾因置于
-		// /api/auth/ 前缀守卫 return 之后而不可达，现并入同一 switch）
+		// Login-related endpoints do not require authentication; TOTP settings routes require authentication (they were once
+		// unreachable because they sat after the /api/auth/ prefix guard's return, now merged into the same switch)
 		if strings.HasPrefix(r.URL.Path, "/api/auth/") {
 			switch r.URL.Path {
 			case "/api/auth/login":
@@ -385,11 +385,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 			}
 			return
 		}
-		// 其他 API 需要认证
+		// all other APIs require authentication
 		s.authService().Middleware(s.serveAPI)(w, r)
 	})
 
-	// Web UI (SPA) - 必须放在最后作为 fallback
+	// Web UI (SPA) - must be placed last as the fallback
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.spaHandler().ServeHTTP(w, r)
 	})
@@ -406,16 +406,16 @@ func (s *Server) authService() *auth.Service {
 	return s.auth
 }
 
-// Shutdown 关闭服务器。先 cancel 再等后台清扫循环与在途后台任务全部
-// 退出，最后才关 DB（先停清扫再关库）：循环只在自身 select 的 ctx.Done
-// 分支退出，不等待就会 mid-sweep 打到已关闭的库，测试侧还会与
-// TempDir RemoveAll 竞态（CI 曾见 "Agent expiry sweep failed: sql:
-// database is closed" 与 "directory not empty"）。
+// Shutdown closes the server. It cancels first, then waits for all background sweep loops and in-flight background tasks to
+// exit, and only then closes the DB (stop sweeps before closing the library): loops only exit in their own select's ctx.Done
+// branch; without waiting, a mid-sweep would hit the closed DB, and tests would also race with
+// TempDir RemoveAll (CI once saw "Agent expiry sweep failed: sql:
+// database is closed" and "directory not empty").
 func (s *Server) Shutdown() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	// 关闭已开始：此后新起的后台任务照跑但不入计数（不拖住收尾）
+	// closing has started: from now on, newly started background tasks still run but are not counted (do not hold up teardown)
 	s.bgMu.Lock()
 	s.bgClosed = true
 	s.bgMu.Unlock()
@@ -474,8 +474,8 @@ func (s *Server) startInventorySync() error {
 	return nil
 }
 
-// startProbeRunner 启动自动健康探测。间隔取值优先级：DB 中 UI 保存值 >
-// 配置文件 probe.interval > 内置默认 5m（probe.DefaultInterval）。
+// startProbeRunner starts automatic health probes. Interval precedence: the UI-saved value in the DB >
+// config file probe.interval > built-in default 5m (probe.DefaultInterval).
 func (s *Server) startProbeRunner() {
 	interval := probe.DefaultInterval
 	if s.cfg != nil && s.cfg.Probe != nil && s.cfg.Probe.Interval > 0 {
@@ -493,7 +493,7 @@ func (s *Server) startProbeRunner() {
 	log.Printf("Probe runner started (interval: %s)", interval)
 }
 
-// handleHealth 健康检查
+// handleHealth health check
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -502,32 +502,32 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// CallAgent 调用 Agent（RPC）
+// CallAgent calls an Agent (RPC)
 func (s *Server) CallAgent(agentID, method string, params map[string]interface{}) (*protocol.Message, error) {
 	agent, exists := s.registry.Get(agentID)
 	if !exists {
 		return nil, ErrAgentNotFound
 	}
 
-	// 创建响应通道
+	// create the response channel
 	respCh := make(chan *protocol.Message, 1)
 	msgID := protocol.GenerateID()
 	s.registry.RegisterPendingResponse(msgID, respCh)
 	defer s.registry.UnregisterPendingResponse(msgID)
 
-	// 发送请求
+	// send the request
 	req := protocol.NewMessage(protocol.MessageTypeRPCRequest, map[string]interface{}{
 		"method": method,
 		"params": params,
 	})
 	req.ID = msgID
 
-	// 发送请求（与 agent.Close 并发安全；通道满时重试至超时）
+	// send the request (concurrency-safe with agent.Close; retries until timeout when the channel is full)
 	if err := agent.SendWithTimeout(req, callAgentSendTimeout); err != nil {
 		return nil, err
 	}
 
-	// 等待响应
+	// wait for the response
 	select {
 	case resp := <-respCh:
 		return resp, nil
@@ -536,10 +536,10 @@ func (s *Server) CallAgent(agentID, method string, params map[string]interface{}
 	}
 }
 
-// locationOrUnknown 注册落库地域语义（拍板 2026-10-08，todo Phase 2.2
-// region/zone 校验项）：为空允许——不拒绝注册，空地域统一标记 "unknown"
-// （agent 侧 detectLocation 默认即 unknown，此处兜底第三方显式空值；语义见
-// docs/guide/inventory.md「Inventory 文件」与 decision-log）。
+// locationOrUnknown region semantics for registration persistence (decided 2026-10-08, todo Phase 2.2
+// region/zone validation item): empty is allowed -- registration is not rejected; empty regions are uniformly marked "unknown"
+// (the agent-side detectLocation already defaults to unknown; this is the fallback for third parties explicitly passing empty; semantics in
+// docs/guide/inventory.md "Inventory file" and the decision-log).
 func locationOrUnknown(v string) string {
 	if v = strings.TrimSpace(v); v != "" {
 		return v
@@ -547,13 +547,13 @@ func locationOrUnknown(v string) string {
 	return "unknown"
 }
 
-// toStorageAgent 将 Agent 转换为存储模型
+// toStorageAgent converts an Agent to the storage model
 func toStorageAgent(agent *Agent) *storage.Agent {
 	capabilities := make([]storage.Capability, len(agent.Capabilities))
 	for i, cap := range agent.Capabilities {
-		// Endpoint/Metadata 直接映射（对齐 protocol.Capability 与 web 类型，
-		// REST 响应的 metadata/endpoint 字段——P0 前后端协议一致性）。
-		// 此前扁平化塞进 Config 导致 web 的 cap.metadata 全部失效。
+		// Endpoint/Metadata mapped directly (aligning protocol.Capability with the web types,
+		// and the REST response's metadata/endpoint fields -- P0 frontend-backend protocol consistency).
+		// Previously flattening them into Config broke all of the web's cap.metadata.
 		capabilities[i] = storage.Capability{
 			Type:     cap.Type,
 			Version:  cap.Version,
@@ -580,7 +580,7 @@ func toStorageAgent(agent *Agent) *storage.Agent {
 		Metadata:     agent.Metadata,
 	}
 
-	// 添加虚拟化信息
+	// add virtualization info
 	if agent.Virtualization != nil {
 		storageAgent.VirtType = agent.Virtualization.Type
 		storageAgent.VirtRole = agent.Virtualization.Role
@@ -589,26 +589,26 @@ func toStorageAgent(agent *Agent) *storage.Agent {
 	return storageAgent
 }
 
-// handleLoginWithAudit 处理登录并记录审计日志
+// handleLoginWithAudit handles login and writes an audit log
 func (s *Server) handleLoginWithAudit(w http.ResponseWriter, r *http.Request) {
-	// 在消费 body 之前先读取用户名用于审计
+	// read the username for auditing before consuming the body
 	var username string
 
-	// 读取 body 用于解析（1MB 上限：登录请求只有用户名口令，防未认证
-	// 巨型请求体；全 API 面 8MB 上限见 bodyLimitMiddleware）
+	// read the body for parsing (1MB cap: a login request carries only username and password, guarding against unauthenticated
+	// giant request bodies; the 8MB cap across the whole API surface is in bodyLimitMiddleware)
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err == nil {
-		// 创建一个新的 reader 供后续使用
+		// create a new reader for subsequent use
 		r.Body = io.NopCloser(bytes.NewBuffer(body))
 
-		// 尝试解析用户名
+		// try to parse the username
 		var loginReq auth.LoginRequest
 		if json.Unmarshal(body, &loginReq) == nil {
 			username = loginReq.Username
 		}
 	}
 
-	// 创建一个 ResponseRecorder 来捕获响应状态码
+	// create a ResponseRecorder to capture the response status code
 	recorder := &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 	limiter := s.getLoginLimiter()
 	ip := remoteAddrIP(r.RemoteAddr)
@@ -618,7 +618,7 @@ func (s *Server) handleLoginWithAudit(w http.ResponseWriter, r *http.Request) {
 		recorder.WriteHeader(http.StatusTooManyRequests)
 		_, _ = recorder.Write([]byte(`{"error":"Too many login attempts; try again later"}`))
 	} else {
-		// 调用原始的登录处理函数
+		// call the original login handler
 		s.authService().HandleLogin(recorder, r)
 		if recorder.statusCode == http.StatusUnauthorized {
 			limiter.failed(ip, username, time.Now())
@@ -627,7 +627,7 @@ func (s *Server) handleLoginWithAudit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 根据响应状态码记录审计日志
+	// write the audit log according to the response status code
 	if username == "" {
 		username = "unknown"
 	}
@@ -650,9 +650,9 @@ func (s *Server) getLoginLimiter() *loginAttemptLimiter {
 	return s.loginLimiter
 }
 
-// ========== 代理管理相关方法 ==========
+// ========== proxy management methods ==========
 
-// SendToAgent 发送消息给指定 Agent
+// SendToAgent sends a message to the specified Agent
 func (s *Server) SendToAgent(agentID string, msg *protocol.Message) error {
 	agent, exists := s.registry.Get(agentID)
 	if !exists {
@@ -661,7 +661,7 @@ func (s *Server) SendToAgent(agentID string, msg *protocol.Message) error {
 	return agent.SendMessage(msg)
 }
 
-// GetAgentConn 获取 Agent 连接
+// GetAgentConn gets the Agent connection
 func (s *Server) GetAgentConn(agentID string) (mgr.AgentConn, bool) {
 	agent, exists := s.registry.Get(agentID)
 	if !exists {
@@ -670,7 +670,7 @@ func (s *Server) GetAgentConn(agentID string) (mgr.AgentConn, bool) {
 	return agent, true
 }
 
-// handleProxyData 处理代理数据消息
+// handleProxyData handles proxy data messages
 func (s *Server) handleProxyData(agent *Agent, msg *protocol.Message) {
 	p, err := protocol.DecodeProxyData(msg)
 	if err != nil {
@@ -678,19 +678,19 @@ func (s *Server) handleProxyData(agent *Agent, msg *protocol.Message) {
 		return
 	}
 
-	// 日志实时尾随：proxyId 以 "logs:" 前缀（不依赖 proxyMgr，见 api_logs_follow.go）
+	// live log tailing: proxyId has the "logs:" prefix (no proxyMgr dependency, see api_logs_follow.go)
 	if hasPrefix(p.ProxyID, "logs:") {
 		s.HandleLogsFollowData(p.ProxyID, p.Data)
 		return
 	}
 
-	// 部署任务日志流式推送：proxyId 以 "stacktask:" 前缀（P2 ②，api_stack_task_follow.go）
+	// stack deploy task log streaming: proxyId has the "stacktask:" prefix (P2 ②, api_stack_task_follow.go)
 	if hasPrefix(p.ProxyID, "stacktask:") {
 		s.HandleStackTaskFollowData(p.ProxyID, p.Data)
 		return
 	}
 
-	// Guacamole 目标转发：proxyId 以 "guac:" 前缀（不依赖 proxyMgr，见 guac_relay.go）
+	// Guacamole target forwarding: proxyId has the "guac:" prefix (no proxyMgr dependency, see guac_relay.go)
 	if hasPrefix(p.ProxyID, guacRelayPrefix) {
 		if err := guacRelayDeliver(p.ProxyID, p.ConnID, p.Data); err != nil {
 			log.Printf("Guacamole relay deliver: %v", err)
@@ -702,7 +702,7 @@ func (s *Server) handleProxyData(agent *Agent, msg *protocol.Message) {
 		return
 	}
 
-	// 终端连接：显式标记或 proxyId 以 "terminal" 前缀
+	// terminal connection: explicit flag or proxyId has the "terminal" prefix
 	if p.Terminal || hasPrefix(p.ProxyID, "terminal") {
 		if err := s.HandleTerminalData(p.ConnID, p.Data); err != nil {
 			log.Printf("HandleTerminalData error: %v", err)
@@ -715,12 +715,12 @@ func (s *Server) handleProxyData(agent *Agent, msg *protocol.Message) {
 	}
 }
 
-// hasPrefix 安全的字符串前缀检查（避免多处重复 len+slice 模式）
+// hasPrefix safe string prefix check (avoids repeating the len+slice pattern in many places)
 func hasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
 }
 
-// handleProxyClose 处理代理关闭消息
+// handleProxyClose handles proxy close messages
 func (s *Server) handleProxyClose(agent *Agent, msg *protocol.Message) {
 	p, err := protocol.DecodeProxyClose(msg)
 	if err != nil {
@@ -728,19 +728,19 @@ func (s *Server) handleProxyClose(agent *Agent, msg *protocol.Message) {
 		return
 	}
 
-	// 日志实时尾随终止：转 eof 帧收尾（不依赖 proxyMgr）
+	// live log tailing termination: converts to an eof frame to finish (no proxyMgr dependency)
 	if hasPrefix(p.ProxyID, "logs:") {
 		s.HandleLogsFollowClose(p.ProxyID, p.Reason)
 		return
 	}
 
-	// 部署任务日志流终止：转 eof 帧收尾（P2 ②）
+	// stack deploy task log stream termination: converts to an eof frame to finish (P2 ②)
 	if hasPrefix(p.ProxyID, "stacktask:") {
 		s.HandleStackTaskFollowClose(p.ProxyID, p.Reason)
 		return
 	}
 
-	// Guacamole 目标转发：agent 侧目标断开 → 关 guacd 侧连接
+	// Guacamole target forwarding: agent-side target disconnected -> close the guacd-side connection
 	if hasPrefix(p.ProxyID, guacRelayPrefix) {
 		guacRelayHandleClose(p.ProxyID, p.ConnID, p.Reason)
 		return
@@ -750,7 +750,7 @@ func (s *Server) handleProxyClose(agent *Agent, msg *protocol.Message) {
 		return
 	}
 
-	// 检查是否是终端连接
+	// check whether it is a terminal connection
 	if p.Terminal || hasPrefix(p.ProxyID, "terminal") {
 		s.HandleTerminalClose(p.ConnID, p.Reason)
 		return
@@ -759,7 +759,7 @@ func (s *Server) handleProxyClose(agent *Agent, msg *protocol.Message) {
 	s.proxyMgr.HandleProxyClose(p.ProxyID, p.ConnID, p.Reason)
 }
 
-// handleProxyError 处理代理错误消息
+// handleProxyError handles proxy error messages
 func (s *Server) handleProxyError(agent *Agent, msg *protocol.Message) {
 	p, err := protocol.DecodeProxyError(msg)
 	if err != nil {
@@ -768,13 +768,13 @@ func (s *Server) handleProxyError(agent *Agent, msg *protocol.Message) {
 	}
 	log.Printf("Proxy error from agent %s, proxy %s: %s", agent.ID, p.ProxyID, p.Error)
 
-	// Guacamole 目标转发：agent 拨目标失败 → 关 guacd 侧连接，connect 立即失败
+	// Guacamole target forwarding: agent failed to dial the target -> close the guacd-side connection, connect fails immediately
 	if hasPrefix(p.ProxyID, guacRelayPrefix) {
 		guacRelayHandleError(p.ProxyID, p.ConnID, p.Error)
 		return
 	}
 
-	// 终端连接错误：转发给浏览器显示
+	// terminal connection error: forward to the browser for display
 	if hasPrefix(p.ProxyID, "terminal") {
 		connID := strings.TrimPrefix(p.ProxyID, "terminal-")
 		terminalSessionsMu.Lock()

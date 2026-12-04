@@ -1,10 +1,10 @@
 package server
 
-// rbac.go 路由权限判定层（rbac-design.md 笔 2）：全局中间件形态，挂在
-// AuditMiddleware 内层（403 也被审计记录）、各 auth 挂点外层——自身解析
-// Bearer token 取角色，无/坏 token 放行给内层 auth 出 401（认证优先于
-// 鉴权）。每请求查库（D6），角色缺失 fail-closed 403；隐含规则同 resource
-// 下 write ⊇ read、admin ⊇ write。
+// rbac.go route permission decision layer (rbac-design.md part 2): a global middleware, mounted
+// inside AuditMiddleware (so 403s are also audit-recorded) and outside each auth hook — it parses
+// the Bearer token itself to get the role; a missing/bad token passes through to the inner auth for a 401 (authentication takes priority over
+// authorization). It queries the DB per request (D6); a missing role fails closed with 403; the implicit rules are write ⊇ read and
+// admin ⊇ write within the same resource.
 
 import (
 	"net/http"
@@ -13,24 +13,24 @@ import (
 	"github.com/cuihairu/cockpit/internal/auth"
 )
 
-// resourceRule path 前缀 → resource；fixed 非空时忽略 method 推导恒用该
-// action：audit/logs 的动作全是读（导出/检索也是 POST）；terminal 只有
-// write（GET 列表同样按 write 门禁，D11 语义）。
+// resourceRule path prefix → resource; when fixed is non-empty, method derivation is ignored and that
+// action is always used: every audit/logs action is a read (export/retrieval are POST too); terminal has only
+// write (the GET listing is gated as write too, D11 semantics).
 type resourceRule struct {
 	prefix string
 	res    string
 	fixed  string
 }
 
-// resourceRules 有序：长前缀在前，先命中先赢。子路径归并决策：
-// probe/notification → alerts（拨测配置含告警阈值）、metrics → inventory
-// （基础设施观测）、proxies → proxy、server-backups → backup、
-// remote/desktop/vnc → terminal。
+// resourceRules is ordered: longest prefix first, first match wins. Sub-path merge decisions:
+// probe/notification → alerts (probe config includes alert thresholds), metrics → inventory
+// (infrastructure observation), proxies → proxy, server-backups → backup,
+// remote/desktop/vnc → terminal.
 var resourceRules = []resourceRule{
 	{"/api/docker", "docker", ""},
 	{"/api/stacks", "stack", ""},
 	{"/api/backups", "backup", ""},
-	{"/api/oob", "inventory", ""}, // 带外兜底动作（WOL）：动作落在库存主机上，归 inventory 写门禁
+	{"/api/oob", "inventory", ""}, // out-of-band fallback action (WOL): the action lands on an inventory host, gated by the inventory write permission
 	{"/api/server-backups", "backup", ""},
 	{"/api/probe", "alerts", ""},
 	{"/api/notification", "alerts", ""},
@@ -51,17 +51,17 @@ var resourceRules = []resourceRule{
 	{"/api/acme", "acme", ""},
 	{"/api/resources/", "inventory", ""},
 	{"/api/alerts", "alerts", ""},
-	{"/api/agent-tags", "inventory", ""},    // 标签挂服务器，与 /agents/{id}/tags 同归 inventory
-	{"/api/jobs", "jobs", ""},               // 执行 Job 路由层校验（jobs-design D8：GET=台账 read、POST=执行 write）
-	{"/api/approvals", "approvals", ""},     // 审批门（workflow-design M2d：GET=队列 read、approve/reject=write）
-	{"/api/workflows", "workflows", ""},     // Workflow 编排（workflow-design W9：定义 CRUD/run/cancel；GET=read、写=write）
-	{"/api/workflow-runs", "workflows", ""}, // run 详情/取消同归 workflows 面
-	{"/api/cloud", "cloud", ""},             // 多云账号台账与配置（cloud-provider.md 片2）
+	{"/api/agent-tags", "inventory", ""},    // tags hang off servers, the same inventory resource as /agents/{id}/tags
+	{"/api/jobs", "jobs", ""},               // exec Job route-level check (jobs-design D8: GET = ledger read, POST = exec write)
+	{"/api/approvals", "approvals", ""},     // approval gate (workflow-design M2d: GET = queue read, approve/reject = write)
+	{"/api/workflows", "workflows", ""},     // Workflow orchestration (workflow-design W9: definition CRUD/run/cancel; GET = read, writes = write)
+	{"/api/workflow-runs", "workflows", ""}, // run detail/cancel also belong to the workflows surface
+	{"/api/cloud", "cloud", ""},             // multi-cloud account ledger and configuration (cloud-provider.md part 2)
 	{"/api/agents", "inventory", ""},
 }
 
-// agentSubResources /api/agents/{id}/{sub}/... 的 sub → resource
-// （裸 /api/agents/{id} 详情走 inventory）
+// agentSubResources maps the sub of /api/agents/{id}/{sub}/... → resource
+// (bare /api/agents/{id} detail goes to inventory)
 var agentSubResources = map[string]string{
 	"files/":    "files",
 	"proxy/":    "proxy",
@@ -69,15 +69,15 @@ var agentSubResources = map[string]string{
 	"services/": "services",
 	"nas/":      "nas",
 	"drift/":    "drift",
-	"domains":   "dns", // D7 只读清单/片段
+	"domains":   "dns", // D7 read-only inventory/fragment
 	"overlay/":  "overlay",
 	"smart/":    "smart",
 	"firewall/": "firewall",
 }
 
-// requiredPerms 返回 path+method 所需权限点与是否归 RBAC 管：
-// governed=false（非 /api/ 或未登记路径）放行，未登记路径由 handler 404
-// 兜底；perms 空切片 = 登录即可（/me、/status、认证流程）。
+// requiredPerms returns the permission points needed by path+method and whether RBAC governs them:
+// governed=false (non-/api/ or an unregistered path) passes through, and unregistered paths fall back to a
+// handler 404; an empty perms slice = login is enough (/me, /status, the auth flow).
 func requiredPerms(path, method string) (perms []string, governed bool) {
 	if !strings.HasPrefix(path, "/api/") {
 		return nil, false
@@ -92,45 +92,45 @@ func requiredPerms(path, method string) (perms []string, governed bool) {
 	case path == "/api/users" || strings.HasPrefix(path, "/api/users/"):
 		return []string{"users:admin"}, true
 	case path == "/api/roles" || strings.HasPrefix(path, "/api/roles/"):
-		// 角色管理面整体仅 roles:admin（含 GET——roles 只有 admin action）
+		// the whole role-management surface requires only roles:admin (including GET — roles has only the admin action)
 		return []string{"roles:admin"}, true
 	}
-	// acme 签发/部署归 acme:admin（D3 约定：签发/吊销是高危动作）
+	// acme issue/deploy belong to acme:admin (D3 convention: issuing/revoking are high-risk actions)
 	if method == http.MethodPost && strings.HasPrefix(path, "/api/acme/") &&
 		(strings.HasSuffix(path, "/issue") || strings.HasSuffix(path, "/deploy")) {
 		return []string{"acme:admin"}, true
 	}
-	// 域名绑定写操作同时要 dns 与 proxy 写权限（domain-binding D9：
-	// 联动了谁就要谁的权限；读沿用 dns:read）
+	// Domain-binding write operations need both dns and proxy write permission (domain-binding D9:
+	// whoever is coupled must be authorized; reads keep dns:read)
 	if path == "/api/domains" || strings.HasPrefix(path, "/api/domains/") {
 		if !isReadMethod(method) {
 			return []string{"dns:write", "proxy:write"}, true
 		}
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/agents/"); ok && rest != "" {
-		// agent 密钥重置是管理动作
+		// agent secret reset is a management action
 		if strings.HasSuffix(rest, "/secret") {
 			return []string{"inventory:write"}, true
 		}
-		// overlay 本机侧写操作（join/leave/service）归 overlay:admin
-		// （M3 D28：能把主机踢出网络，破坏半径高于云管理面 write，
-		// 需显式授予，operator 不含此档）；读（status/daemon）仍 overlay:read
+		// overlay host-side write operations (join/leave/service) belong to overlay:admin
+		// (M3 D28: it can kick a host out of the network, a larger blast radius than the cloud-management write tier,
+		// so it must be granted explicitly and operator does not include this tier); reads (status/daemon) stay overlay:read
 		if method == http.MethodPost && strings.Contains(rest, "/overlay/") &&
 			(strings.HasSuffix(rest, "/join") || strings.HasSuffix(rest, "/leave") ||
 				strings.Contains(rest, "/overlay/service")) {
 			return []string{"overlay:admin"}, true
 		}
-		// 服务健康探针 /agents/{id}/health[/...] 归 services 面（策略层
-		// 不另立权限点，service-health-design.md D10；注意裸 /health 无
-		// 尾斜杠，agentSubResources 的 "/health/" 前缀匹配不到）
+		// the service-health probe /agents/{id}/health[/...] belongs to the services surface (the policy layer
+		// does not define a separate permission point, service-health-design.md D10; note bare /health has no
+		// trailing slash, so agentSubResources's "/health/" prefix does not match)
 		if strings.HasSuffix(rest, "/health") || strings.Contains(rest, "/health/") {
 			return actionPerm("services", method, ""), true
 		}
-		// agent 侧日志查询/尾随是读操作——POST 也归 logs:read（文件头约定
-		// 「audit/logs 的动作全是读（导出/检索也是 POST）」，与 /api/logs/search
-		// 同口径；且 logs 资源只有 read 档，按 method 泛化推导会把
-		// query/follow 卡成 logs:write——合法权限集合里不存在该点，任何角色
-		// （含 admin）都过不了，端点整体不可达）
+		// Agent-side log query/tail are read operations — POST also maps to logs:read (the file header stipulates
+		// "every audit/logs action is a read (export/retrieval are POST too)", on the same rule as /api/logs/search
+		//; the logs resource only has the read tier, so generalized derivation by method would
+		// pin query/follow to logs:write — a point absent from every legitimate permission set, so no role
+		// (including admin) could pass and the endpoint would be entirely unreachable)
 		if strings.Contains(rest, "/logs/") {
 			return actionPerm("logs", method, "read"), true
 		}
@@ -165,7 +165,7 @@ func actionPerm(res, method, fixed string) []string {
 	return []string{res + ":" + action}
 }
 
-// roleCovers 权限清单是否覆盖需求（隐含规则见文件头）
+// roleCovers whether a permission list covers a requirement (implicit rules in the file header)
 func roleCovers(have []string, need string) bool {
 	nRes, nAct, ok := strings.Cut(need, ":")
 	if !ok {
@@ -185,8 +185,8 @@ func roleCovers(have []string, need string) bool {
 	return false
 }
 
-// userHasPerm 当前请求用户（context）是否持有权限点（每请求查库）。
-// RBAC 拦截之外的细粒度判定用（如改密码免验旧密码的条件）。
+// userHasPerm whether the current request user (from context) holds a permission point (DB query per request).
+// Used for fine-grained checks outside RBAC interception (e.g. the condition for changing a password without the old one).
 func (s *Server) userHasPerm(r *http.Request, perm string) bool {
 	user, ok := auth.GetUserFromContext(r)
 	if !ok {
@@ -199,8 +199,8 @@ func (s *Server) userHasPerm(r *http.Request, perm string) bool {
 	return roleCovers(role.Permissions, perm)
 }
 
-// roleCoversPerm 角色名是否覆盖权限点（角色在角色表存在且权限足够）。
-// D13「有效 admin」判定用：角色缺失（幽灵角色 fail-closed）不算。
+// roleCoversPerm whether a role name covers a permission point (the role exists in the role table and has enough permission).
+// Used for the D13 "effective admin" check: a missing role (ghost roles fail closed) does not count.
 func (s *Server) roleCoversPerm(roleName, perm string) bool {
 	role, err := s.db.GetRole(roleName)
 	if err != nil {
@@ -209,9 +209,9 @@ func (s *Server) roleCoversPerm(roleName, perm string) bool {
 	return roleCovers(role.Permissions, perm)
 }
 
-// countEffectiveAdmins 有效 admin 用户数：角色在角色表存在且覆盖
-// users:admin。skipUserID/skipRoleName 把目标用户/角色从计数中剔除——
-// D13 判断「这次变更之后是否还有 admin」。
+// countEffectiveAdmins the number of effective admin users: the role exists in the role table and covers
+// users:admin. skipUserID/skipRoleName exclude the target user/role from the count —
+// D13 decides "whether there is still an admin after this change".
 func (s *Server) countEffectiveAdmins(skipUserID, skipRoleName string) (int64, error) {
 	roles, err := s.db.ListRoles()
 	if err != nil {
@@ -232,7 +232,7 @@ func (s *Server) countEffectiveAdmins(skipUserID, skipRoleName string) (int64, e
 	return s.db.CountUsersByRoles(names, skipUserID)
 }
 
-// RBACMiddleware 全局权限判定（AuditMiddleware 内层：403 也进审计链）
+// RBACMiddleware global permission check (inside AuditMiddleware: 403s also enter the audit chain)
 func (s *Server) RBACMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		perms, governed := requiredPerms(r.URL.Path, r.Method)
@@ -243,8 +243,8 @@ func (s *Server) RBACMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// permitted 校验 Bearer 角色覆盖 perms。无/坏 token 放行（内层 auth 出
-// 401）；角色在角色表缺失 fail-closed 403；权限不足 403。
+// permitted checks that the Bearer role covers perms. A missing/bad token passes through (the inner auth
+// returns 401); a role missing from the role table fails closed with 403; insufficient permission is 403.
 func (s *Server) permitted(w http.ResponseWriter, r *http.Request, perms []string) bool {
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, "Bearer ") {
