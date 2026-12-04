@@ -2,10 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
 
-// 首页 hero 下方「界面预览」走马灯：纯 Vue + CSS 轮播（无第三方依赖）。
-// 图片来自 docs/public/screenshots/（本地起 dashboard 用 chromium 真实截取），
-// 路径须经 withBase 以兼容 GitHub Pages 子路径部署（base: /cockpit/）。
-// 文案按官方 locales 的 lang 取：根目录 en-US 用英文，/zh/ zh-CN 用中文。
+// The "UI preview" carousel under the home hero: pure Vue + CSS rotation (no third-party deps).
+// Images come from docs/public/screenshots/ (captured for real with chromium against a locally running dashboard),
+// paths must go through withBase to work with the GitHub Pages subpath deploy (base: /cockpit/).
+// Copy follows the official locales lang: root en-US uses English, /zh/ zh-CN uses Chinese.
 const { lang } = useData()
 const zh = computed(() => lang.value === 'zh-CN')
 

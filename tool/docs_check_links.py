@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""docs 站内链接校验。
+"""In-site link checker for the docs site.
 
-校验范围（docs 为独立 VitePress 站，根目录 = 英文，/zh/ = 中文）：
-  1. 所有页面里的 markdown 链接 ](href)（代码围栏内不算）
-  2. frontmatter 里的 link: 值（home 布局的 actions/features、frontmatter sidebar）
-  3. docs/.vitepress/config.ts 里 nav/sidebar 的 link 值
+Scope (docs is a standalone VitePress site; root = English, /zh/ = Chinese):
+  1. markdown links ](href) in all pages (code fences excluded)
+  2. link: values in frontmatter (home layout actions/features, frontmatter sidebar)
+  3. nav/sidebar link values in docs/.vitepress/config.ts
 
-站内目标必须可解析：/x 指向 docs/x.md，/zh/x 指向 docs/zh/x.md；
-相对路径按页面目录解析；非 .md 目标（图片等资产）要求文件存在。
-外链（http/https、mailto:、tel:）与纯锚点不校验。
+In-site targets must resolve: /x maps to docs/x.md, /zh/x maps to docs/zh/x.md;
+relative paths resolve against the page's directory; non-.md targets (images etc.) require the file to exist.
+External links (http/https, mailto:, tel:) and bare anchors are not checked.
 
-退出码：死链数为 0 时 0，否则 1。
-用法：python3 tool/docs_check_links.py
+Exit code: 0 when the dead-link count is 0, otherwise 1.
+Usage: python3 tool/docs_check_links.py
 """
 import os
 import posixpath
@@ -31,7 +31,7 @@ EXTERNAL = ("http://", "https://", "//", "mailto:", "tel:", "javascript:")
 
 
 def page_map():
-    """站点 URL -> 磁盘文件（docs 相对）。"""
+    """Site URL -> on-disk file (docs-relative)."""
     pages = {}
     for root, dirs, names in os.walk(DOCS):
         dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
@@ -68,29 +68,29 @@ def check_target(href, src, line_no):
         add_dead(src, line_no, href, "escapes docs/")
         return
     if rel.endswith(".md") or rel in PAGES or os.path.exists(os.path.join(DOCS, rel + ".md")):
-        # 文档目标：解析为 .md 页
+        # docs target: resolves to an .md page
         stem = rel[:-3] if rel.endswith(".md") else rel
         if stem not in PAGES:
             add_dead(src, line_no, href, "no such page")
     else:
-        # 资产目标：要求文件存在
+        # asset target: requires the file to exist
         if not os.path.exists(os.path.join(DOCS, rel)):
             add_dead(src, line_no, href, "no such file")
 
 
 def fm_range(lines):
-    """frontmatter 行号区间（1 起，首行为 --- 才算）；无则 (0, 0)。"""
+    """Frontmatter line range (1-based; first line must be ---); (0, 0) when absent."""
     if not lines or lines[0].rstrip("\n") != "---":
         return 0, 0
     for i in range(1, len(lines)):
         if lines[i].rstrip("\n") == "---":
-            return 1, i + 1  # 开区间 (0..i)，两端 --- 之间
+            return 1, i + 1  # open interval (0..i), between the two --- lines
     return 1, len(lines)
 
 
 def check_pages():
     for stem in sorted(PAGES):
-        src = PAGES[stem]  # docs 相对路径
+        src = PAGES[stem]  # docs-relative path
         lines = open(os.path.join(DOCS, src), encoding="utf-8").read().split("\n")
         f_start, f_end = fm_range(lines)
         fence = False

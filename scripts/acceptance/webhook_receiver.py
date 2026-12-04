@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""验收用 webhook 接收器：记录每个 POST /hook（时间戳/鉴权头/正文）到 JSONL。"""
+"""Acceptance webhook receiver: logs every POST /hook (timestamp/auth header/body) to a JSONL file."""
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG = sys.argv[2] if len(sys.argv) > 2 else ".acceptance/logs/webhooks.jsonl"
 EXPECT_SECRET = sys.argv[1] if len(sys.argv) > 1 else ""
-# 端口缺省 9700（notify 先例）；server-backup 等并行域传 argv[3] 错开
+# Default port 9700 (notify precedent); parallel domains like server-backup pass argv[3] to stagger
 PORT = int(sys.argv[3]) if len(sys.argv) > 3 else 9700
 
 
