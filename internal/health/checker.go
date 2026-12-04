@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// 网络原语注入点：生产即标准库实现，仅供测试注入以覆盖防御分支
-// （如 DNS 解析成功但返回空列表、已连接 socket 写入失败等不可自然触发的路径）。
+// network primitive injection point: production uses the standard library; injected only in tests
+// to cover defensive branches (e.g. DNS resolving successfully but returning an empty list, or a write on a connected socket failing).
 var (
 	healthLookupIP = net.LookupIP
 	healthDial     = net.DialTimeout

@@ -11,8 +11,8 @@ import (
 	"github.com/cuihairu/cockpit/internal/config"
 )
 
-// ntfyChannel ntfy 渠道：JSON 发布模式（POST {server}/，body 携带 topic），
-// 避免 UTF-8 标题放进 HTTP header 的编码问题。
+// ntfyChannel is the ntfy channel: JSON publish mode (POST {server}/, the body carries the topic),
+// to avoid the encoding problem of putting a UTF-8 title into an HTTP header.
 type ntfyChannel struct {
 	cfg    *config.NtfyConfig
 	client *http.Client
@@ -32,7 +32,7 @@ func newNtfyChannel(cfg *config.NtfyConfig) *ntfyChannel {
 func (c *ntfyChannel) Name() string   { return "ntfy" }
 func (c *ntfyChannel) Target() string { return c.cfg.Topic }
 
-// ntfyPriority 按通知级别推导 ntfy 优先级（1 低 – 5 紧急），配置显式指定时以配置为准
+// ntfyPriority derives the ntfy priority from the notification level (1 low – 5 urgent); when the config sets it explicitly, the config wins
 func (c *ntfyChannel) priority(n *Notification) string {
 	if c.cfg.Priority != "" {
 		return c.cfg.Priority

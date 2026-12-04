@@ -7,39 +7,39 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// Event Herald 事件结构
+// Event is the Herald event structure
 type Event struct {
 	Type   string            `json:"type"`
 	Labels map[string]string `json:"labels"`
 }
 
-// EventType 事件类型常量
+// EventType constants for event types
 const (
 	CertificateExpired  = "certificate.expired"
 	CertificateExpiring = "certificate.expiring"
 	CertificateWarning  = "certificate.warning"
 	ServiceDown         = "service.down"
-	ServiceUp           = "service.up" // 恢复通知（probe 边沿检测，需在 events 白名单显式启用）
+	ServiceUp           = "service.up" // Recovery notice (probe edge detection; must be explicitly enabled in the events whitelist)
 	AgentOffline        = "agent.offline"
 	DomainExpired       = "domain.expired"
-	BackupFailed        = "backup.failed"        // 备份任务失败（backup 调度循环，需在 events 白名单显式启用）
-	BackupRemoteFailed  = "backup.remote-failed" // 本地成功但 rclone 推送失败（M2 D21，白名单显式启用）
+	BackupFailed        = "backup.failed"        // Backup job failed (backup scheduling loop; must be explicitly enabled in the events whitelist)
+	BackupRemoteFailed  = "backup.remote-failed" // Local copy succeeded but the rclone push failed (M2 D21, explicitly enabled in the whitelist)
 
-	ServerBackupRemoteFailed = "server_backup.remote-failed" // 面板库本地备份成功但 rclone 推送失败（server-backup M2 D16，白名单显式启用）
+	ServerBackupRemoteFailed = "server_backup.remote-failed" // Local panel-database backup succeeded but the rclone push failed (server-backup M2 D16, explicitly enabled in the whitelist)
 
-	RecordingRemoteFailed = "recording.remote-failed" // 录制文件归档推送失败（本地档在，retention 窗口内可补推；recording M2 D17，白名单显式启用）
+	RecordingRemoteFailed = "recording.remote-failed" // Recording archive push failed (the local copy still exists and can be re-pushed within the retention window; recording M2 D17, explicitly enabled in the whitelist)
 
-	// 服务健康探针与自愈（service-health-design.md D9，白名单显式启用）
-	ServiceHealthDown        = "service_health.down"         // 探针连续失败达阈值
-	ServiceHealthUp          = "service_health.up"           // 探针恢复
-	ServiceHealthHealed      = "service_health.healed"       // 自愈重启成功
-	ServiceHealthHealFailed  = "service_health.heal_failed"  // 自愈重启失败
-	ServiceHealthHealBlocked = "service_health.heal_blocked" // 非白名单拦截，只告警不动手
-	ServiceHealthBackoff     = "service_health.backoff"      // 退避窗口额度耗尽，暂停自愈
+	// Service health probes and self-healing (service-health-design.md D9, explicitly enabled in the whitelist)
+	ServiceHealthDown        = "service_health.down"         // Probe failed consecutively up to the threshold
+	ServiceHealthUp          = "service_health.up"           // Probe recovered
+	ServiceHealthHealed      = "service_health.healed"       // Self-heal restart succeeded
+	ServiceHealthHealFailed  = "service_health.heal_failed"  // Self-heal restart attempt failed
+	ServiceHealthHealBlocked = "service_health.heal_blocked" // Off-whitelist interception; alerts only, no remediation
+	ServiceHealthBackoff     = "service_health.backoff"      // Backoff window budget exhausted; self-healing paused
 
 )
 
-// getAlertEventType 根据 Alert 获取对应的事件类型
+// getAlertEventType resolves the event type corresponding to an Alert
 func getAlertEventType(alert *storage.Alert) string {
 	if alert.ResourceType == nil {
 		return ""
@@ -75,7 +75,7 @@ func getAlertEventType(alert *storage.Alert) string {
 	return ""
 }
 
-// AlertToEvent 将 Alert 转换为 Herald Event
+// AlertToEvent converts an Alert into a Herald Event
 func AlertToEvent(alert *storage.Alert, cfg *config.NotificationConfig) *Event {
 	if cfg == nil || !cfg.Enabled {
 		return nil
@@ -86,7 +86,7 @@ func AlertToEvent(alert *storage.Alert, cfg *config.NotificationConfig) *Event {
 		return nil
 	}
 
-	// 检查事件是否启用。配置中的 map key 是业务名称，真正的事件类型在 eventCfg.Type。
+	// Check whether the event is enabled. The map key in the config is a business name; the real event type is in eventCfg.Type.
 	enabled := false
 	for _, eventCfg := range cfg.Events {
 		if eventCfg != nil && eventCfg.Type == eventType && eventCfg.Enabled {
@@ -104,7 +104,7 @@ func AlertToEvent(alert *storage.Alert, cfg *config.NotificationConfig) *Event {
 	}
 }
 
-// buildEventLabels 从 Alert 构建事件标签
+// buildEventLabels builds event labels from an Alert
 func buildEventLabels(alert *storage.Alert) map[string]string {
 	labels := make(map[string]string)
 

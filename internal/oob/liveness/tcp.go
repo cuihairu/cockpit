@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// dialTCP TCP 探测注入点：默认 net.Dialer 带超时，连上即关（探测不占连接）。
+// dialTCP is the TCP probe injection point: by default net.Dialer with a timeout; close once connected (the probe does not hold the connection).
 var dialTCP = func(ctx context.Context, addr string, timeout time.Duration) error {
 	d := net.Dialer{Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -21,8 +21,8 @@ var dialTCP = func(ctx context.Context, addr string, timeout time.Duration) erro
 	return conn.Close()
 }
 
-// isRefused 连接被拒（目标回了 RST）：证明主机本身在网络层是活的，
-// 只是该端口无监听（服务面问题归 healthprobe，不影响在位判定）。
+// isRefused connection refused (the target replied with RST): this proves the host is alive at the network layer,
+// it is just that nothing listens on that port (a service-plane issue for healthprobe, which does not affect the presence verdict).
 func isRefused(err error) bool {
 	if err == nil {
 		return false
@@ -30,12 +30,12 @@ func isRefused(err error) bool {
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		return true
 	}
-	// 平台差异/注入桩错误串兜底：内核 errno 已在错误链文本里。
+	// Fallback for platform differences / injected stub error strings: the kernel errno is already in the error-chain text.
 	return strings.Contains(err.Error(), "connection refused")
 }
 
-// probeTCP 逐端口尝试：任一端口连通 → present；任一端口被目标明确拒绝
-// （RST）→ present（主机活）；全部超时/不可达 → unknown。
+// probeTCP tries each port in turn: any port reachable → present; any port explicitly refused by the target
+// (RST) → present (host alive); all timeouts/unreachable → unknown.
 func probeTCP(ctx context.Context, ip string, ports []int, timeout time.Duration) Source {
 	if len(ports) == 0 {
 		return Source{Verdict: VerdictUnknown, Detail: "tcp: no ports configured"}

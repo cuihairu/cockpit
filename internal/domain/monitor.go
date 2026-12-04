@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-// domainLookupIP DNS 解析调用点。var 化（非内联）仅为测试注入——
-// fake-IP 解析器（Clash/MOS 等）会把 .invalid TLD 经搜索域追加也解析掉，
-// 真实查询不可靠（probe 包 fakeHealthChecker 同款问题）；生产行为不变
-// （恒调 net.LookupIP）。
+// domainLookupIP is the DNS resolution call site. It is a var (not inlined) solely for test injection —
+// a fake-IP resolver (Clash/MOS etc.) also resolves the .invalid TLD through search-domain appending,
+// so real lookups are unreliable (the same problem as the probe package's fakeHealthChecker); production behavior is unchanged
+// (net.LookupIP is always called).
 var domainLookupIP = net.LookupIP
 
 // Info domain information

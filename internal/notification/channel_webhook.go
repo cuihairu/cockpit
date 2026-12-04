@@ -10,8 +10,8 @@ import (
 	"github.com/cuihairu/cockpit/internal/config"
 )
 
-// webhookChannel 通用 webhook 渠道：POST 完整通知载荷的 JSON，
-// 可选 X-Cockpit-Secret 头供接收方鉴权。
+// webhookChannel generic webhook channel: POSTs the JSON of the full notification
+// payload, with an optional X-Cockpit-Secret header for receiver authentication
 type webhookChannel struct {
 	cfg    *config.WebhookConfig
 	client *http.Client

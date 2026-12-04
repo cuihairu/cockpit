@@ -46,7 +46,7 @@ type Config struct {
 	StoragePath string
 }
 
-// jsonMarshalIndent 注入点：结构体序列化不会失败，错误分支仅供测试覆盖。
+// jsonMarshalIndent injection point: struct serialization cannot fail; the error branch exists only for test coverage.
 var jsonMarshalIndent = func(v interface{}) ([]byte, error) {
 	return json.MarshalIndent(v, "", "  ")
 }

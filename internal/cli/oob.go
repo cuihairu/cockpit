@@ -81,9 +81,9 @@ func (c *OobDiscoverCmd) printResults(results []oob.ProbeResult, view oob.Device
 	}
 }
 
-// OobDashQueryCmd 对单台目标做 DASH 直连查询，跳过其它 Provider 的试探。
-// 语义与 oob discover 口径一致：Present/NotPresent/Unknown 只按探测结果归类，
-// 缺证据不猜；输出复用 oobPresence（同文件实现）。
+// OobDashQueryCmd performs a direct DASH query against a single target, skipping the probing of other Providers.
+// The semantics match the oob discover convention: Present/NotPresent/Unknown are classified only by the probe result,
+// and missing evidence is never guessed; the output reuses oobPresence (implemented in the same file).
 type OobDashQueryCmd struct {
 	Address string
 	Timeout time.Duration

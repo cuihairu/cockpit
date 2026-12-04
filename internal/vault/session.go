@@ -5,22 +5,22 @@ import (
 	"time"
 )
 
-// Session provider 级解锁会话（V3）：TTL 到期自动上锁；TTL<=0 表示进程生命周期。
-// 会话口径只在此处定义，各实现共用，不散落。
+// Session is a provider-level unlock session (V3): it auto-locks when the TTL expires; TTL<=0 means the process lifetime.
+// The session semantics are defined only here and shared by every implementation, so they are not scattered around.
 type Session struct {
 	mu       sync.Mutex
 	unlocked bool
 	deadline time.Time
 	ttl      time.Duration
-	nowFn    func() time.Time // 测试注入
+	nowFn    func() time.Time // Injected for tests
 }
 
-// NewSession 创建会话；ttl<=0 = 进程生命周期（自托管无人值守重启默认）。
+// NewSession creates a session; ttl<=0 = process lifetime (the default for unattended self-hosted restarts).
 func NewSession(ttl time.Duration) *Session {
 	return &Session{ttl: ttl, nowFn: time.Now}
 }
 
-// Unlock 标记解锁并刷新时限。已解锁时幂等（重验由 provider 层完成）。
+// Unlock marks the session unlocked and refreshes the deadline. It is idempotent when already unlocked (re-verification is done by the provider layer).
 func (s *Session) Unlock() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -30,14 +30,14 @@ func (s *Session) Unlock() {
 	}
 }
 
-// Lock 立即上锁。
+// Lock locks immediately.
 func (s *Session) Lock() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.unlocked = false
 }
 
-// Check 会话有效返回 nil；未解锁或 TTL 到期（自动上锁）返回 ErrLocked。
+// Check returns nil when the session is valid; returns ErrLocked when unlocked is false or the TTL has expired (auto-lock).
 func (s *Session) Check() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

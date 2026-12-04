@@ -94,14 +94,14 @@ type ContainerInfo struct {
 	Status  string
 	Labels  map[string]string
 	Created int64
-	// Ports 端口映射（list API 自带，零额外请求；PublicPort 0 = 未发布，
-	// 仅容器网络内可达）。stack inventory 联动据此收编 CMDB（P2 ③）
+	// Ports port mappings (shipped with the list API, no extra request; PublicPort 0 = not published,
+	// reachable only within the container network). The stack inventory linkage folds these into the CMDB (P2 ③)
 	Ports []PortInfo
 }
 
-// PortInfo 一条端口映射
+// PortInfo is a single port mapping
 type PortInfo struct {
-	HostPort      int    `json:"hostPort"` // 宿主侧发布端口（0 = 未发布）
+	HostPort      int    `json:"hostPort"` // Published port on the host side (0 = not published)
 	ContainerPort int    `json:"containerPort"`
 	Proto         string `json:"proto"` // tcp/udp/sctp
 }

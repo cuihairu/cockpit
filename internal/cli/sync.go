@@ -23,8 +23,8 @@ func (c *SyncCmd) Run() error {
 	// Load config
 	cfg := loadConfigOrDefault(c.Config)
 
-	// Determine database path：优先 CLI 参数，其次配置文件
-	// （applyDefaults 已保证 cfg.Database.Path 非空，无需再兜底）
+	// Determine database path: prefer the CLI argument, then the config file
+	// (applyDefaults already guarantees cfg.Database.Path is non-empty, so no fallback is needed)
 	dbPath := c.DBPath
 	if dbPath == "" {
 		dbPath = cfg.Database.Path

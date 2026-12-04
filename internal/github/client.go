@@ -103,7 +103,7 @@ type WorkflowRun struct {
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 	StartedAt     time.Time `json:"run_started_at"`
-	CompletedAt   time.Time `json:"-"` // 从 UpdatedAt 推导
+	CompletedAt   time.Time `json:"-"` // derived from UpdatedAt
 	RunNumber     int       `json:"run_number"`
 	RunAttempt    int       `json:"run_attempt"`
 	Event         string    `json:"event"`
@@ -485,7 +485,7 @@ func (w *WorkflowRun) IsPending() bool {
 
 // GetDuration returns workflow run duration
 func (w *WorkflowRun) GetDuration() time.Duration {
-	// 对于已完成的运行，UpdatedAt 作为完成时间
+	// For a completed run, UpdatedAt serves as the completion time
 	endTime := w.UpdatedAt
 	if w.IsCompleted() {
 		endTime = w.UpdatedAt

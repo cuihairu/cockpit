@@ -1,6 +1,6 @@
 package protocol
 
-// RemoteProtocol 远程协议类型
+// RemoteProtocol remote protocol type
 type RemoteProtocol string
 
 const (
@@ -11,42 +11,42 @@ const (
 	RemoteProtocolFTP    RemoteProtocol = "ftp"    // FTP
 )
 
-// RemoteConnectionInfo 远程连接信息
+// RemoteConnectionInfo remote connection information
 type RemoteConnectionInfo struct {
-	Protocol RemoteProtocol `json:"protocol"` // 协议类型
-	Host     string         `json:"host"`     // 目标主机
-	Port     int            `json:"port"`     // 端口
-	Username string         `json:"username"` // 用户名（可选）
-	Password string         `json:"password"` // 密码（可选，通常不存储）
-	AuthType string         `json:"authType"` // 认证类型: password, key
-	Name     string         `json:"name"`     // 连接名称
+	Protocol RemoteProtocol `json:"protocol"` // Protocol type
+	Host     string         `json:"host"`     // Target host
+	Port     int            `json:"port"`     // Port
+	Username string         `json:"username"` // Username (optional)
+	Password string         `json:"password"` // Password (optional, normally not stored)
+	AuthType string         `json:"authType"` // Authentication type: password, key
+	Name     string         `json:"name"`     // Connection name
 }
 
-// RemoteServiceInfo 远程服务信息（能力检测返回）
+// RemoteServiceInfo remote service information (returned by capability detection)
 type RemoteServiceInfo struct {
 	Protocol RemoteProtocol `json:"protocol"`
-	Host     string         `json:"host"`    // 监听地址 (0.0.0.0, 127.0.0.1)
-	Port     int            `json:"port"`    // 监听端口
-	Name     string         `json:"name"`    // 服务名称
-	Running  bool           `json:"running"` // 是否运行中
+	Host     string         `json:"host"`    // Listen address (0.0.0.0, 127.0.0.1)
+	Port     int            `json:"port"`    // Listen port
+	Name     string         `json:"name"`    // Service name
+	Running  bool           `json:"running"` // Whether it is running
 }
 
-// RemoteProxyStartPayload 启动远程代理负载
+// RemoteProxyStartPayload payload for starting a remote agent
 type RemoteProxyStartPayload struct {
-	ConnectionID string         `json:"connectionId"` // 连接ID
-	Protocol     RemoteProtocol `json:"protocol"`     // 协议类型
-	Target       string         `json:"target"`       // 目标地址 host:port
-	Timeout      int            `json:"timeout"`      // 超时时间（秒）
+	ConnectionID string         `json:"connectionId"` // Connection ID
+	Protocol     RemoteProtocol `json:"protocol"`     // Protocol type
+	Target       string         `json:"target"`       // Target address host:port
+	Timeout      int            `json:"timeout"`      // Timeout (seconds)
 }
 
-// RemoteProxyDataPayload 远程代理数据负载
+// RemoteProxyDataPayload payload for remote agent data
 type RemoteProxyDataPayload struct {
-	ConnectionID string `json:"connectionId"` // 连接ID
-	Data         []byte `json:"data"`         // 数据
+	ConnectionID string `json:"connectionId"` // Connection ID
+	Data         []byte `json:"data"`         // Data
 }
 
-// RemoteProxyClosePayload 关闭远程代理负载
+// RemoteProxyClosePayload payload for closing a remote agent
 type RemoteProxyClosePayload struct {
-	ConnectionID string `json:"connectionId"` // 连接ID
-	Reason       string `json:"reason"`       // 关闭原因
+	ConnectionID string `json:"connectionId"` // Connection ID
+	Reason       string `json:"reason"`       // Reason for closing
 }

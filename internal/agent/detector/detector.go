@@ -6,7 +6,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Detector 能力检测器接口
+// Detector capability detector interface
 type Detector interface {
 	Name() string
 	Detect() (*protocol.Capability, error)

@@ -7,8 +7,8 @@ import (
 	"io"
 )
 
-// handleService 非 Windows 平台不支持服务化注册：systemd/launchd 形态由
-// install.sh / 发行版机制承担，这里给出明确指引而非静默失败
+// handleService service registration is not supported on non-Windows platforms: systemd/launchd
+// forms are handled by install.sh / distro mechanisms; this path prints guidance, not a silent failure
 func handleService(args []string, stdout io.Writer) int {
 	_ = args
 	fmt.Fprintln(stdout, "service 命令仅支持 Windows（服务注册/开机自启）。")
@@ -16,7 +16,7 @@ func handleService(args []string, stdout io.Writer) int {
 	return 1
 }
 
-// redirectServiceStart 非 Windows 无 SCM 上下文，永不拦截 start
+// redirectServiceStart non-Windows has no SCM context and never intercepts start
 func redirectServiceStart(args []string, stdout io.Writer) bool {
 	_ = args
 	_ = stdout

@@ -198,7 +198,7 @@ func (p *NasProvider) Snapshot() (interface{}, error) {
 	}, nil
 }
 
-// ============ mdadm（/proc/mdstat） ============
+// ============ mdadm (/proc/mdstat) ============
 
 var (
 	// mdDevLineRe md device line: md0 : active raid1 sda1[0] sdb1[2](F)

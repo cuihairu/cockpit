@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-// heraldChannel 既有 Herald 服务的渠道适配：复用 Client.SendEvent，
-// 请求体 {type, labels} 与历史行为完全一致。
+// heraldChannel adapts the existing Herald service as a channel: it reuses Client.SendEvent,
+// and the request body {type, labels} is fully consistent with the historical behavior.
 type heraldChannel struct {
 	client *Client
 	target string
@@ -25,7 +25,7 @@ func (h *heraldChannel) Send(ctx context.Context, n *Notification) error {
 	})
 }
 
-// errChannelNotConfigured 渠道配置缺失的统一错误
+// errChannelNotConfigured is the unified error for a missing channel configuration
 func errChannelNotConfigured(name string) error {
 	return fmt.Errorf("%s channel not configured", name)
 }

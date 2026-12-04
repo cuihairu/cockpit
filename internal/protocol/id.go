@@ -9,15 +9,15 @@ import (
 var idCounter uint64
 var idMutex sync.Mutex
 
-// GenerateID 生成唯一 ID
-// 格式: {前缀}-{计数器}-{随机数}
+// GenerateID generates a unique ID
+// Format: {prefix}-{counter}-{random}
 func GenerateID() string {
 	idMutex.Lock()
 	idCounter++
 	count := idCounter
 	idMutex.Unlock()
 
-	// 生成随机部分
+	// Generate the random part
 	randomBytes := make([]byte, 4)
 	rand.Read(randomBytes)
 	randomPart := hex.EncodeToString(randomBytes)
@@ -25,7 +25,7 @@ func GenerateID() string {
 	return formatID(count, randomPart)
 }
 
-// GenerateIDWithPrefix 生成带前缀的 ID
+// GenerateIDWithPrefix generates an ID with a prefix
 func GenerateIDWithPrefix(prefix string) string {
 	id := GenerateID()
 	if prefix != "" {
@@ -34,9 +34,9 @@ func GenerateIDWithPrefix(prefix string) string {
 	return id
 }
 
-// formatID 格式化 ID
+// formatID formats an ID
 func formatID(count uint64, random string) string {
-	// 使用 hex 编码计数器，使 ID 更短
+	// Hex-encode the counter to make the ID shorter
 	countPart := hex.EncodeToString([]byte{
 		byte(count >> 24),
 		byte(count >> 16),

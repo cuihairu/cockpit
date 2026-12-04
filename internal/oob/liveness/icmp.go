@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// pingHost ICMP 探测注入点：默认调系统 ping（BusyBox ping 同参数兼容，
-// OpenWrt 侧可用）。测试注入桩后零真发报文。
+// pingHost is the ICMP probe injection point: by default it invokes the system ping (compatible with BusyBox ping's arguments,
+// usable on OpenWrt). Once tests inject a stub, zero real packets are sent.
 var pingHost = func(ctx context.Context, ip string, timeout time.Duration) error {
 	secs := int64(timeout.Seconds())
 	if secs < 1 {
@@ -19,8 +19,8 @@ var pingHost = func(ctx context.Context, ip string, timeout time.Duration) error
 	return exec.CommandContext(ctx, "ping", "-c", "1", "-W", strconv.FormatInt(secs, 10), ip).Run()
 }
 
-// probeICMP 由 ICMP 应答判定在位：echo 应答 → present；超时/不可达/无
-// ping 二进制 → unknown（无应答不等于关机，见三态纪律）。
+// probeICMP decides presence from the ICMP reply: echo reply → present; timeout/unreachable/no
+// ping binary → unknown (no reply does not mean the host is down, see the three-state discipline).
 func probeICMP(ctx context.Context, ip string, timeout time.Duration) Source {
 	if err := pingHost(ctx, ip, timeout); err != nil {
 		return Source{

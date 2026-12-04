@@ -70,7 +70,7 @@ func (m *Monitor) CheckDomain(domain string, port int) (*Info, error) {
 	return m.parseFirstCert(conn.ConnectionState(), domain, conn.RemoteAddr().String())
 }
 
-// parseFirstCert 从 TLS 连接状态解析首张证书（空 PeerCertificates 属防御分支）。
+// parseFirstCert parses the first certificate from the TLS connection state (an empty PeerCertificates is a defensive branch).
 func (m *Monitor) parseFirstCert(state tls.ConnectionState, domain, remote string) (*Info, error) {
 	if len(state.PeerCertificates) == 0 {
 		return nil, fmt.Errorf("no certificates found")
@@ -78,7 +78,7 @@ func (m *Monitor) parseFirstCert(state tls.ConnectionState, domain, remote strin
 	return m.parseCertInfo(state.PeerCertificates[0], domain, remote), nil
 }
 
-// parseAllCerts 解析 TLS 连接状态中的全部证书链。
+// parseAllCerts parses the full certificate chain from the TLS connection state.
 func (m *Monitor) parseAllCerts(state tls.ConnectionState, domain, remote string) ([]*Info, error) {
 	if len(state.PeerCertificates) == 0 {
 		return nil, fmt.Errorf("no certificates found")

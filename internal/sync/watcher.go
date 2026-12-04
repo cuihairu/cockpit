@@ -90,8 +90,8 @@ func (w *Watcher) Stop() {
 
 // watchLoop watches for file changes
 func (w *Watcher) watchLoop() {
-	// 立即停掉 NewTimer(0) 的初始触发，避免首轮 select 就收到一次多余 tick
-	// （go1.23 起 Stop 保证之后不会送达旧值，无需再排空通道）。
+	// Stop NewTimer(0)'s initial fire immediately, so the first select round does not receive one extra tick.
+	// (Since go1.23, Stop guarantees no old value is delivered afterwards, so there is no need to drain the channel.)
 	debounceTimer := time.NewTimer(0)
 	debounceTimer.Stop()
 
@@ -151,7 +151,7 @@ func (w *Watcher) loadInventory() error {
 		return err
 	}
 
-	// Apply to database（无失败路径，见 applyInventory 注释）
+	// Apply to database (no failure path; see the applyInventory comment)
 	w.applyInventory(inv)
 
 	// Call custom reload handler
@@ -173,8 +173,8 @@ func (w *Watcher) loadInventory() error {
 }
 
 // applyInventory applies inventory to database via the shared Syncer.
-// 复用 inventory.Syncer 统一同步逻辑，避免 CLI sync 与 watch 两套并行实现。
-// Syncer 内部对单条落库失败只计数不上抛，因此这里没有可失败路径。
+// Reuse inventory.Syncer to unify the sync logic, avoiding two parallel implementations for CLI sync and watch.
+// Inside Syncer, a single-record persistence failure is only counted and not rethrown, so there is no failure path here.
 func (w *Watcher) applyInventory(inv *inventory.Inventory) {
 	if w.db == nil || inv == nil {
 		return
@@ -192,7 +192,7 @@ func (w *Watcher) applyInventory(inv *inventory.Inventory) {
 		countResult(result.Storages))
 }
 
-// countResult 汇总 ResourceResult 的处理总数（Created+Updated+Errors）
+// countResult sums up the total number of ResourceResult items processed (Created+Updated+Errors)
 func countResult(r *inventory.ResourceResult) int {
 	if r == nil {
 		return 0
@@ -275,7 +275,7 @@ func (m *Manager) Reload() error {
 	return m.watcher.ForceReload()
 }
 
-// Consistency inventory 声明与库内实报的一致性比对（drift-design.md M6 D28）
+// Consistency compares what the inventory declares against what the database actually reports (drift-design.md M6 D28)
 func (m *Manager) Consistency() (*inventory.ConsistencyReport, error) {
 	inv, err := m.watcher.GetInventory()
 	if err != nil {

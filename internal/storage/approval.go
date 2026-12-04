@@ -32,7 +32,7 @@ type Approval struct {
 	Target string `gorm:"index" json:"target"`
 	// Actor submitter.
 	Actor string `json:"actor"`
-	// Status pending / approved / rejected / expired。
+	// Status pending / approved / rejected / expired.
 	Status string `gorm:"index" json:"status"`
 	// ExpiresAt expiry time while pending (after expiry DecideApproval no longer matches, see below).
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`

@@ -11,7 +11,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/config"
 )
 
-// telegramChannel Telegram Bot 渠道：sendMessage + HTML 解析模式
+// telegramChannel Telegram Bot channel: sendMessage + HTML parse mode
 type telegramChannel struct {
 	cfg    *config.TelegramConfig
 	client *http.Client
