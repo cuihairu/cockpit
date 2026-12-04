@@ -60,8 +60,11 @@ def check_target(href, src, line_no):
         stem = body[1:]
         if stem.endswith(".md"):
             stem = stem[:-3]
-        if stem not in PAGES:
-            add_dead(src, line_no, href, "no such page")
+        if stem in PAGES:
+            return
+        if os.path.exists(os.path.join(DOCS, "public", body[1:])):
+            return  # public/ asset is served at the site root by VitePress
+        add_dead(src, line_no, href, "no such page or public asset")
         return
     rel = posixpath.normpath(posixpath.join(posixpath.dirname(src), body))
     if rel.startswith(".."):
