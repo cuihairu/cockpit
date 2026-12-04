@@ -1,5 +1,5 @@
-// 文件系统与归档校验层（自 main.go 按职责拆分）：源树/归档统一形态
-// treeEntry、逐条目比对 diffEntries、Zip Slip 构造样例。
+// Filesystem and archive verification layer (split out of main.go by responsibility): the unified
+// source-tree/archive shape treeEntry, per-entry comparison diffEntries, and Zip Slip construction samples.
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-// ---------- 文件系统/归档层 ----------
+// ---------- filesystem/archive layer ----------
 
 func sha256File(path string) (string, error) {
 	f, err := os.Open(path)
@@ -31,7 +31,7 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// treeEntry 归档条目与源树统一形态（kind: dir/reg/sym）
+// treeEntry is the unified shape of an archive entry and a source-tree entry (kind: dir/reg/sym)
 type treeEntry struct {
 	Kind string
 	Size int64
@@ -39,8 +39,8 @@ type treeEntry struct {
 	Link string
 }
 
-// buildTree 以 root 为根收树；prefix 拼在每个相对键前（源树传 basename 与
-// tar 顶层目录对齐，恢复树传空串——解包后相对键已是 src/... 形态）
+// buildTree walks the tree rooted at root; prefix is prepended to every relative key (the source tree passes a basename to
+// align with the tar top-level dir, the restored tree passes an empty string -- after unpacking the relative keys are already in src/... form)
 func buildTree(root, prefix string) (map[string]treeEntry, error) {
 	out := make(map[string]treeEntry)
 	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
@@ -54,7 +54,7 @@ func buildTree(root, prefix string) (map[string]treeEntry, error) {
 		rel = filepath.ToSlash(rel)
 		if rel == "." {
 			if prefix == "" {
-				return nil // 恢复树根目录本身不入键
+				return nil // the restored tree's root directory itself is not keyed
 			}
 			out[prefix] = entryFor(info, p)
 			return nil
@@ -87,7 +87,7 @@ func entryFor(info os.FileInfo, p string) treeEntry {
 	}
 }
 
-// extractArchive 解析 tar.gz 字节为统一形态（key 去尾斜杠）
+// extractArchive parses tar.gz bytes into the unified shape (trailing slash stripped from keys)
 func extractArchive(data []byte) (map[string]treeEntry, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -124,7 +124,7 @@ func extractArchive(data []byte) (map[string]treeEntry, error) {
 	return out, nil
 }
 
-// diffEntries want/got 逐键比对，返回问题清单（空=一致）
+// diffEntries compares want/got key by key and returns the problem list (empty = identical)
 func diffEntries(want, got map[string]treeEntry) []string {
 	var probs []string
 	for _, k := range sortedKeys(want) {
@@ -160,12 +160,12 @@ func sortedKeys(m map[string]treeEntry) []string {
 	return keys
 }
 
-// evilEscapeEntries Zip Slip 构造样例的越界条目（相对 destDir 逃逸）
+// evilEscapeEntries are the escaping entries of the Zip Slip construction sample (escaping relative to destDir)
 var evilEscapeEntries = []string{"../zipslip-escape-1", "sub/../../zipslip-escape-2"}
 
 const evilOKEntry = "ok.txt"
 
-// writeEvilTar 构造恶意归档：1 个正常条目 + 2 个越界条目
+// writeEvilTar builds a malicious archive: 1 normal entry + 2 escaping entries
 func writeEvilTar(path string) error {
 	f, err := os.Create(path)
 	if err != nil {
@@ -202,7 +202,7 @@ func writeEvilTar(path string) error {
 	return f.Close()
 }
 
-// escapeTarget 恶意条目若未被拦截会落盘的位置（与 unpack 的 Join+Clean 同式）
+// escapeTarget is where a malicious entry would land if not intercepted (same form as unpack's Join+Clean)
 func escapeTarget(destDir, name string) string {
 	return filepath.Clean(filepath.Join(destDir, name))
 }

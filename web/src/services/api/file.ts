@@ -1,7 +1,7 @@
 import type { FileEntry, FileReadResult, FileSearchResult } from '@/types'
 import type { ApiCtx } from './core'
 
-// file 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// file domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface FileMethods {
     listFiles(agentId: string, dir: string): Promise<{ dir: string; entries: FileEntry[] }>
     readFileChunk(agentId: string, path: string, offset: number, length: number): Promise<FileReadResult>

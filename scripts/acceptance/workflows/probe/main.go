@@ -1,37 +1,37 @@
-// Workflow 编排真机验收探针（workflow-design.md M1，acceptance-checklist
-// 「Workflow 编排」节）。以面板用户身份走真实链路（REST + agent RPC +
-// 审计/权限面）：
+// Workflow orchestration real-machine acceptance probe (workflow-design.md M1, acceptance-checklist
+// "Workflow orchestration" section). Walks the real path as a panel user (REST + agent RPC +
+// audit/permission face):
 //
-//	W0  前置：登录；目标 agent 在线；定义台账可读（基线计数）
-//	W1  异步 Job：创建 201 恒 pending（W1 契约，fix 0d065a1 后确定性）→
-//	    轮询 success/exit 0/输出非空；actor/参数往返；起止时间落定
-//	W2  真机编排一轮：uptime → df -h | head -1 两步链 run success、步骤
-//	    快照 success+jobId、attempts=1；run 关联 Job 台账 actor=workflow
-//	W3  失败停：true / exit 3 / echo never → run failed；第三步保持
-//	    pending 且无 Job（停推进）；run 台账恰 2 条 Job
-//	W4  重试：marker 文件命令 retry=1 → attempts=2、两条 Job 行、间隔
-//	    ≈5s（workflowRetryInterval，断言 [4s,10s] 带宽）
-//	W5  取消（M2c C8 后）：sleep 步骤在途取消 → 200 cancelled；在途步骤
-//	    被 job.cancel 击杀落 cancelled + stopReason（不被杀会跑满 12s 落
-//	    success，轮询恒不满足 → 超时失败，判定确定性）；后续步骤不推进
-//	    （保持 pending、无 Job）；再 cancel 409
-//	W6  重入/冻结：active run 期间同定义 run 409 / PUT 409 / DELETE 409
-//	W7  离线 ghost 目标 → 503 不建 run（与单条 Job 同口径，不落幽灵）；
-//	    无 active run 后 DELETE 200
-//	W8  权限与审计：viewer（workflows:read）读 200 写 403；自定义无权限
-//	    角色全 403；审计 resource=workflow 的 create/run/cancel 齐
-//	W9  Job cancel 语义（M2c C6 后）：running Job 取消 200 且被击杀快速落
-//	    cancelled（等自然结束=12s 后 success 则轮询超时失败）、终态再取消
-//	    409、ghost 404、GET /cancel 405
-//	W10 多目标扇出（M2b）：双台顺序执行 run success、逐台快照 success+独立
-//	    jobId、台账按台 2 条；首台失败停（次台 pending 无 Job）；ghost 混入
-//	    503 不建 run（F8 逐台校验延伸 W7）
-//	W11 步骤变量传递（M2a）：后步命令 {{steps.NAME.output}} 在 server 侧
-//	    解析为前步输出（Job 参数不含模板原文）、agent 收到解析后命令产出
-//	    拼接结果；定义文件保留模板原文（快照即事实 W6 同款边界）
+//	W0  preconditions: login; target agent online; definition ledger readable (baseline count)
+//	W1  async Job: create 201 and stays pending forever (W1 contract, deterministic after fix 0d065a1) →
+//	    poll success/exit 0/non-empty output; actor/params round trip; start/finish times settle
+//	W2  one real-machine orchestration round: uptime → df -h | head -1 two-step chain, run success, step
+//	    snapshots success+jobId, attempts=1; run-linked Job ledger actor=workflow
+//	W3  fail-stop: true / exit 3 / echo never → run failed; third step stays
+//	    pending with no Job (advancement stopped); the run ledger has exactly 2 Jobs
+//	W4  retry: marker-file command retry=1 → attempts=2, two Job rows, interval
+//	    ≈5s (workflowRetryInterval, asserted in a [4s,10s] band)
+//	W5  cancel (after M2c C8): cancelling an in-flight sleep step → 200 cancelled; the in-flight step
+//	    is killed by job.cancel and lands cancelled + stopReason (if not killed it runs the full 12s and
+//	    land success, so the poll condition never matches → timeout failure, deterministic verdict); later steps
+//	    do not advance (stay pending, no Job); a second cancel returns 409
+//	W6  re-entry/freeze: while a run is active, same-definition run 409 / PUT 409 / DELETE 409
+//	W7  offline ghost target → 503, no run created (same semantics as a single Job, no ghosts);
+//	    DELETE 200 once no run is active
+//	W8  permissions and audit: viewer (workflows:read) reads 200 writes 403; a custom role
+//	    without permissions gets 403 everywhere; audit covers create/run/cancel for resource=workflow
+//	W9  Job cancel semantics (after M2c C6): cancelling a running Job returns 200 and the killed job
+//	    lands cancelled quickly (waiting for natural completion = success after 12s would time out the poll),
+//	    terminal-state re-cancel 409, ghost 404, GET /cancel 405
+//	W10 multi-target fan-out (M2b): both hosts run sequentially, run success, per-host snapshots success+independent
+//	    jobId, ledger 2 rows per host; first-host failure stops (second host pending, no Job); a ghost mixed in
+//	    → 503, no run created (F8 per-host validation extends W7)
+//	W11 step variable passing (M2a): a later command {{steps.NAME.output}} is resolved
+//	    server-side into the earlier step's output (Job params carry no template text); the agent receives
+//	    the resolved command and produces the concatenated output; the definition file keeps the template text (snapshot-is-truth, same boundary as W6)
 //
-// 证据落 .acceptance/workflows/evidence/（probe.log + 场景原始响应）；
-// FAIL → exit 1。
+// Evidence lands in .acceptance/workflows/evidence/ (probe.log + raw scenario responses);
+// FAIL → exit 1.
 package main
 
 import (
@@ -55,11 +55,11 @@ var (
 	ghostID   = flag.String("ghost", "workflows-acc-ghost", "从未注册的 agent id（offline 样本）")
 )
 
-// 行为中性注入点（先例：jobs/probe osExit）——fatal 退出在单测注入桩覆盖
-// 分支，默认值即原行为
+// Behavior-neutral injection point (precedent: jobs/probe osExit) — fatal exit gets a unit-test
+// injection stub to cover the branch; the default is the original behavior
 var osExit = os.Exit
 
-// ---------- 场景 ----------
+// ---------- scenarios ----------
 
 func main() {
 	flag.Parse()
@@ -81,7 +81,7 @@ func main() {
 	ev("=== Workflow 编排真机验收 %s ===", time.Now().Format(time.RFC3339))
 	ev("api=%s a1=%s ghost=%s", *apiBase, *agentA1, *ghostID)
 
-	// ---- W0 前置 ----
+	// ---- W0 preconditions ----
 	wfBaseline := 0
 	func() {
 		name := "W0 前置：登录 + 目标 agent 在线 + 定义台账可读"
@@ -109,7 +109,7 @@ func main() {
 		check(name, true, fmt.Sprintf("agent=%s/%s online=%v/%v 定义基线=%d", *agentA1, *agentA2, online, online2, wfBaseline))
 	}()
 
-	// ---- W1 异步 Job 契约 ----
+	// ---- W1 async Job contract ----
 	func() {
 		name := "W1 异步 Job：201 恒 pending → 轮询 success/exit 0/输出非空"
 		cmd := "echo W1-OUTPUT-MARK && uptime"
@@ -147,7 +147,7 @@ func main() {
 				truncate(v.ID, 12)))
 	}()
 
-	// ---- W2 真机编排一轮 ----
+	// ---- W2 one real-machine orchestration round ----
 	w2WfID, w2RunID := "", ""
 	func() {
 		name := "W2 真机编排一轮：两步链 run success/步骤快照/Job 台账 actor=workflow"
@@ -181,7 +181,7 @@ func main() {
 				truncate(run.ID, 12), final.Status, stepsOK, len(jobs), jobsOK))
 	}()
 
-	// ---- W3 失败停 ----
+	// ---- W3 fail-stop ----
 	func() {
 		name := "W3 失败停：exit 3 → run failed/第三步 pending 无 Job"
 		wfID := wfCreate("wf-acc-failstop", []map[string]interface{}{
@@ -202,13 +202,13 @@ func main() {
 			final.Steps[1].Status == "failed" && final.Steps[1].Attempts == 1 &&
 			final.Steps[2].Status == "pending" && final.Steps[2].JobID == ""
 		jobs, jerr := jobsByRun(run.ID)
-		jobsOK := jerr == nil && len(jobs) == 2 // 第三步从未建 Job（停推进）
+		jobsOK := jerr == nil && len(jobs) == 2 // the third step never created a Job (advancement stopped)
 		check(name, final.Status == "failed" && snapshotOK && jobsOK,
 			fmt.Sprintf("status=%s 快照[ok/%s/pending=%v] 台账=%d 条（第三步无 Job）",
 				final.Status, final.Steps[1].Status, snapshotOK, len(jobs)))
 	}()
 
-	// ---- W4 重试 ----
+	// ---- W4 retry ----
 	func() {
 		name := "W4 重试 retry=1 → attempts=2/两条 Job 行/间隔≈5s"
 		marker := fmt.Sprintf("/tmp/wf-acc-retry-%d", time.Now().UnixNano())
@@ -230,7 +230,7 @@ func main() {
 			check(name, false, fmt.Sprintf("台账 %d 条（want 2）/步骤数 %d err=%v", len(jobs), len(final.Steps), jerr))
 			return
 		}
-		// 台账倒序：jobs[0]=第 2 次尝试（success），jobs[1]=第 1 次（failed exit 1）
+		// ledger is newest-first: jobs[0]=2nd attempt (success), jobs[1]=1st (failed exit 1)
 		attempt2, attempt1 := jobs[0], jobs[1]
 		gapOK := false
 		if attempt1.CreatedAt != nil && attempt2.CreatedAt != nil {
@@ -249,7 +249,7 @@ func main() {
 				strings.Contains(attempt2.Output, "retry-pass"), attempt1.Status, attempt1.ExitCode, gapOK))
 	}()
 
-	// ---- W5+W6 取消与重入/冻结 ----
+	// ---- W5+W6 cancel and re-entry/freeze ----
 	func() {
 		name := "W5+W6 取消与重入/冻结：active run 409 面 + 在途取消击杀（M2c C8）"
 		steps := []map[string]interface{}{
@@ -260,14 +260,14 @@ func main() {
 		run, raw := wfRun(wfID)
 		saveEV("run-W5.json", raw)
 
-		// W6 重入/冻结：run 在途期间同定义 run/PUT/DELETE 全 409
+		// W6 re-entry/freeze: while the run is in flight, same-definition run/PUT/DELETE all 409
 		cRun, _ := reqJSON(http.MethodPost, *apiBase+"/api/workflows/"+wfID+"/run", nil)
 		cPut, _ := reqJSON(http.MethodPut, *apiBase+"/api/workflows/"+wfID,
 			map[string]interface{}{"name": "wf-acc-cancel", "steps": steps})
 		cDel, _ := reqJSON(http.MethodDelete, *apiBase+"/api/workflows/"+wfID, nil)
 		freezeOK := cRun == http.StatusConflict && cPut == http.StatusConflict && cDel == http.StatusConflict
 
-		// 等 s1 的 Job 真正在途（run 步骤快照不追踪 running，经 Job 台账观察）
+		// wait until s1's Job is truly in flight (run step snapshots do not track running; observed via the Job ledger)
 		_, perr := pollJobsByRun(run.ID, func(jobs []jobView) bool {
 			return len(jobs) == 1 && jobs[0].Status == "running"
 		}, 15*time.Second)
@@ -282,8 +282,8 @@ func main() {
 			return
 		}
 		cv, _ := parseRun(craw)
-		// M2c C8：在途 sleep 被 job.cancel 击杀落 cancelled + stopReason；
-		// 若未被杀会跑满 12s 落 success，本轮询条件恒不满足 → 超时失败
+		// M2c C8: the in-flight sleep is killed by job.cancel and lands cancelled + stopReason;
+		// if not killed it runs the full 12s to success and this poll condition never matches → timeout failure
 		final, ferr := pollRun(run.ID, func(rv *runView) bool {
 			return len(rv.Steps) == 2 && isJobTerminal(rv.Steps[0].Status)
 		}, 30*time.Second)
@@ -298,7 +298,7 @@ func main() {
 			final.Steps[1].Status == "pending" && final.Steps[1].JobID == "" &&
 			final.FinishedAt != nil
 		jobs, _ := jobsByRun(run.ID)
-		ledgerOK := len(jobs) == 1 && jobs[0].Status == "cancelled" // 无孤儿 pending 行
+		ledgerOK := len(jobs) == 1 && jobs[0].Status == "cancelled" // no orphan pending rows
 		cAgain, rawAgain := reqJSON(http.MethodPost, *apiBase+"/api/workflow-runs/"+run.ID+"/cancel", nil)
 		cAgainOK := cAgain == http.StatusConflict && strings.Contains(string(rawAgain), "not running")
 		check(name, freezeOK && cv != nil && cv.Status == "cancelled" &&
@@ -307,7 +307,7 @@ func main() {
 				cRun, cPut, cDel, killed, len(jobs), ledgerOK, cAgainOK))
 	}()
 
-	// ---- W7 离线 ghost 不建 run ----
+	// ---- W7 offline ghost creates no run ----
 	func() {
 		name := "W7 离线 ghost 目标 → 503 不建 run/无 active run 后 DELETE 200"
 		wfID := wfCreate("wf-acc-offline", []map[string]interface{}{
@@ -324,7 +324,7 @@ func main() {
 				code, strings.Contains(string(raw), "agent offline"), runs503, codeDel))
 	}()
 
-	// ---- W8 权限与审计 ----
+	// ---- W8 permissions and audit ----
 	func() {
 		name := "W8 权限与审计：viewer 读 200 写 403/无权限角色全 403/审计三动作齐"
 		if w2RunID == "" || w2WfID == "" {
@@ -339,7 +339,7 @@ func main() {
 		allOK := true
 		var detail []string
 
-		// viewer：workflows:read（角色种子自动含）→ 列表/run 详情 200；写面 403
+		// viewer: workflows:read (included by role seeding) → list/run detail 200; write face 403
 		code, raw := reqJSON(http.MethodPost, *apiBase+"/api/users", map[string]interface{}{
 			"username": "workflows-acc-viewer", "password": "acc-viewer-pass-1", "role": "viewer"})
 		if code != http.StatusCreated {
@@ -368,7 +368,7 @@ func main() {
 			detail = append(detail, truncate(string(wraw), 120))
 		}
 
-		// 建角色/用户是 roles/users 管理面——还原管理员再做（jobs 探针 J8 先例）
+		// creating role/user is a roles/users admin face — restore the admin token first (jobs probe J8 precedent)
 		setToken(adminTok)
 		code, raw = reqJSON(http.MethodPost, *apiBase+"/api/roles", map[string]interface{}{
 			"name": "wf-acc-norole", "permissions": []string{"dns:read"}})
@@ -397,7 +397,7 @@ func main() {
 			detail = append(detail, truncate(string(wraw2), 120))
 		}
 
-		// 审计：resource=workflow 的 create/run/cancel 三动作（本轮真实操作产生）
+		// audit: the create/run/cancel trio for resource=workflow (produced by this round's real operations)
 		setToken(adminTok)
 		code, raw = reqJSON(http.MethodGet,
 			*apiBase+"/api/admin/audit/logs?resource=workflow&page_size=100", nil)
@@ -417,11 +417,11 @@ func main() {
 			}
 		}
 
-		setToken(adminTok) // 还原（后续场景/汇总不再发请求，防御性还原）
+		setToken(adminTok) // restore (later scenarios/summary send no more requests; defensive restore)
 		check(name, allOK, strings.Join(detail, "；"))
 	}()
 
-	// ---- W9 Job cancel 语义（M2c C6）----
+	// ---- W9 Job cancel semantics (M2c C6) ----
 	func() {
 		name := "W9 Job cancel：running 可撤击杀 200+cancelled/终态再取消 409/ghost 404/GET cancel 405"
 		code, raw := reqJSON(http.MethodPost, *apiBase+"/api/jobs", map[string]interface{}{
@@ -437,7 +437,7 @@ func main() {
 			check(name, false, err.Error())
 			return
 		}
-		// 等派发进 running（M2c C6：running 走 job.cancel RPC 真击杀）
+		// wait for dispatch into running (M2c C6: running goes through the job.cancel RPC for a real kill)
 		v, werr := pollJob(pending.ID, func(j *jobView) bool { return j.Status == "running" }, 10*time.Second)
 		if werr != nil {
 			check(name, false, "等 running: "+werr.Error())
@@ -445,10 +445,10 @@ func main() {
 		}
 		codeC, _ := reqJSON(http.MethodPost, *apiBase+"/api/jobs/"+v.ID+"/cancel", nil)
 		cancelAccepted := codeC == http.StatusOK
-		// 击杀确定性：sleep 12 若未被杀会跑满落 success，轮询 cancelled
-		// 恒不满足 → 超时失败（10s << 12s，双保险）
+		// kill determinism: if sleep 12 is not killed it runs to completion and lands success, so the
+		// poll for cancelled never matches → timeout failure (10s << 12s, double guard)
 		killed, kerr := pollJob(v.ID, func(j *jobView) bool { return j.Status == "cancelled" }, 10*time.Second)
-		// 终态再取消 409（C6：终态一律如实拒绝）
+		// re-cancel in a terminal state returns 409 (C6: terminal states are always rejected as-is)
 		cAgain, rawAgain := reqJSON(http.MethodPost, *apiBase+"/api/jobs/"+v.ID+"/cancel", nil)
 		againOK := cAgain == http.StatusConflict && strings.Contains(string(rawAgain), "already finished")
 		codeGhost, _ := reqJSON(http.MethodPost, *apiBase+"/api/jobs/no-such-job/cancel", nil)
@@ -463,7 +463,7 @@ func main() {
 				codeC, truncate(killed.ID, 12), cAgain, codeGhost, code405))
 	}()
 
-	// ---- W10 多目标扇出（M2b）----
+	// ---- W10 multi-target fan-out (M2b) ----
 	func() {
 		name := "W10 扇出成功：双台顺序执行 run success/逐台快照/台账按台独立"
 		wfID := wfCreate("wf-acc-fanout-ok", []map[string]interface{}{
@@ -498,7 +498,7 @@ func main() {
 		check(name, ok, detail)
 	}()
 
-	// ---- W10b 扇出失败停（F3）----
+	// ---- W10b fan-out fail-stop (F3) ----
 	func() {
 		name := "W10b 扇出失败停：首台 exit 3 → run failed/次台 pending 无 Job"
 		wfID := wfCreate("wf-acc-fanout-fail", []map[string]interface{}{
@@ -521,14 +521,14 @@ func main() {
 			ok = final.Status == "failed" && final.Steps[0].Status == "failed" &&
 				tg[0].Status == "failed" && tg[0].StopReason == "failed" &&
 				tg[1].Status == "pending" && tg[1].JobID == "" &&
-				jerr == nil && len(jobs) == 1 // 次台从未派发（停推进）
+				jerr == nil && len(jobs) == 1 // the second host was never dispatched (advancement stopped)
 			detail = fmt.Sprintf("status=%s 逐台[%s/%s,%s] 台账=%d 条（次台无 Job）",
 				final.Status, tg[0].Status, tg[0].StopReason, tg[1].Status, len(jobs))
 		}
 		check(name, ok, detail)
 	}()
 
-	// ---- W10c 扇出 ghost 混入（F8 逐台校验，延伸 W7）----
+	// ---- W10c fan-out ghost mixed in (F8 per-host validation, extends W7) ----
 	func() {
 		name := "W10c 扇出 ghost 混入：503 不建 run"
 		wfID := wfCreate("wf-acc-fanout-ghost", []map[string]interface{}{
@@ -541,7 +541,7 @@ func main() {
 				code, n, truncate(string(raw), 120)))
 	}()
 
-	// ---- W11 步骤变量传递（M2a）----
+	// ---- W11 step variable passing (M2a) ----
 	func() {
 		name := "W11 变量传递：后步命令 server 侧解析前步输出/定义留模板原文（M2a V3/V6）"
 		steps := []map[string]interface{}{
@@ -568,7 +568,7 @@ func main() {
 			return
 		}
 		cmd, _ := s2.Parameters["command"].(string)
-		// 定义文件保留模板原文（快照即事实：解析结果只落该步 Job 行）
+		// the definition file keeps the template text (snapshot-is-truth: the resolved result lands only in that step's Job row)
 		_, draw := reqJSON(http.MethodGet, *apiBase+"/api/workflows/"+wfID, nil)
 		var def struct {
 			Steps []struct {
@@ -596,7 +596,7 @@ func main() {
 	}
 }
 
-// mustJSON 场景视图落证据的序列化（失败回退占位，不碍主流程）
+// mustJSON serializes a scenario view into evidence (falls back to a placeholder on failure, never blocks the main flow)
 func mustJSON(v interface{}) []byte {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

@@ -1,7 +1,7 @@
 import type { ManagedUser, RoleInfo } from '@/types'
 import type { ApiCtx } from './core'
 
-// users 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// users domain API methods (split from api.ts by resource boundary; reattached to ApiService via prototype augmentation)
 export interface UsersMethods {
     listUsers(): Promise<ManagedUser[]>
     createUser(data: { username: string; password: string; email?: string; role?: string }): Promise<ManagedUser>

@@ -22,7 +22,7 @@ export interface GeneralSettingsValues {
   showResourceCount?: boolean
 }
 
-// 通用设置：基础设置 + 显示设置
+// General settings: basic settings plus display settings
 export const GeneralSettings: React.FC<GeneralSettingsProps> = ({ loading, settings, onSave }) => {
   const [generalForm] = Form.useForm()
   const [displayForm] = Form.useForm()

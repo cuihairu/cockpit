@@ -9,7 +9,7 @@ interface SecuritySettingsProps {
   onRequestDisable: () => void
 }
 
-// 安全设置：TOTP 状态展示与启用/禁用入口
+// Security settings: TOTP status display plus enable/disable entry points
 export const SecuritySettings: React.FC<SecuritySettingsProps> = ({
   userInfo,
   onRequestDisable,

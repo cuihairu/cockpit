@@ -1,12 +1,12 @@
-// 远控三协议（Guacamole SSH/RDP/VNC）协议级验收探针。
+// Protocol-level acceptance probe for remote protocols Guacamole SSH/RDP/VNC.
 //
-// 以「浏览器客户端」身份直连本地 cockpit 实例：REST 登录/建票据 → WS Guacamole
-// 隧道（?ticket=）→ 原生 Guacamole 指令（key/size/clipboard）。终端输出在
-// guacd 侧是图形渲染（libguac-terminal），文本证据走 sshd 容器文件系统侧信道
-// （docker exec cat），图形渲染证据用指令流统计（img/copy/rect/sync 计数）。
+// As a "browser client" hitting the local cockpit: REST login/ticket -> WS
+// Guacamole tunnel (?ticket=) -> native instructions (key/size/clipboard).
+// Terminal output is guacd-side graphics (libguac-terminal); text evidence
+// uses the sshd container side channel (docker exec cat), graphics evidence
+// uses instruction counts (img/copy/rect/sync).
 //
-// 证据落 .acceptance/guac/evidence/probe.log（PASS/FAIL 逐条）。
-// 任何 FAIL → exit 1。
+// Evidence: .acceptance/guac/evidence/probe.log (PASS/FAIL each). FAIL -> exit 1.
 package main
 
 import (
@@ -48,8 +48,8 @@ var (
 	guacdCtr = flag.String("guacd-container", "cockpit-acc-guacd", "guacd 容器名（S16 停机兜底用）")
 )
 
-// 行为中性注入点（先例：生产码 stdinPipeFn/overlayStatusSnapshot）——单测
-// 覆盖 fatal/login 重试/docker 命令/心跳与首指令超时的分支，默认值即原行为
+// Behavior-neutral injection point (precedent: prod stdinPipeFn/overlayStatusSnapshot)
+// - unit tests stub fatal/login retry/docker cmd/heartbeat first-instr timeouts
 var (
 	osExit             = os.Exit
 	loginRetryWait     = 500 * time.Millisecond
@@ -61,20 +61,20 @@ var (
 	}
 )
 
-// sceneWanted -s 过滤下该场景是否要跑（空 = 全跑）
+// sceneWanted whether the scene should run under -s filtering (empty = all)
 func sceneWanted(name string) bool {
 	return *only == "" || strings.Contains(name, *only)
 }
 
-// ---------- 场景 ----------
+// ---------- scenes ----------
 
-// openSSHSession 建票据 + WS + ready；返回会话
+// openSSHSession ticket + WS + ready; returns the session
 func openSSHSession(name string, extra map[string]interface{}) *guacSession {
 	p := map[string]interface{}{
 		"agent_id": *agentID, "host": *sshHost, "port": *sshPort,
 		"protocol": "ssh", "username": *sshUser, "password": *sshPass,
-		// password 恒带：私钥场景 guacd 侧 key 优先（ssh.c if/else），
-		// 口令场景 S5–S10 必需（此前缺此字段致 6 场景认证失败）
+		// password always sent: for key auth guacd prefers key (ssh.c if/else);
+		// required for password scenes S5-S10 (missing it broke 6 scenes once)
 	}
 	for k, v := range extra {
 		p[k] = v
@@ -97,7 +97,7 @@ func openSSHSession(name string, extra map[string]interface{}) *guacSession {
 	return gs
 }
 
-// authScenario 通用认证场景：登录 → 输出标记文件 → 侧信道核对
+// authScenario generic auth scene: login -> marker file -> side-channel check
 func authScenario(name, marker string, extra map[string]interface{}, readFile func() string) {
 	if !sceneWanted(name) {
 		return
@@ -107,7 +107,7 @@ func authScenario(name, marker string, extra map[string]interface{}, readFile fu
 		return
 	}
 	defer gs.close()
-	time.Sleep(1200 * time.Millisecond) // 等 shell 提示符就绪
+	time.Sleep(1200 * time.Millisecond) // wait for the shell prompt
 	gs.typeLine("echo " + marker + " > " + markerPath(marker))
 	time.Sleep(1500 * time.Millisecond)
 	got := readFile()
@@ -158,42 +158,42 @@ func main() {
 		return string(b)
 	}
 
-	// ---- S1 口令认证（容器 sshd）----
+	// ---- S1 password auth (container sshd) ----
 	authScenario("S1 SSH 口令认证（accept/Accept-Guac-2026 → 127.0.0.1:2222）", "AUTH_PW_OK",
 		map[string]interface{}{"password": *sshPass},
 		func() string { return dockerExec("sh", "-c", fileReadCmd(markerPath("AUTH_PW_OK"))) })
 
-	// ---- S2 ed25519（OpenSSH 新格式）私钥认证 ----
+	// ---- S2 ed25519 (OpenSSH new format) private key auth ----
 	authScenario("S2 SSH 私钥认证 ed25519 OpenSSH 格式", "AUTH_ED_OK",
 		map[string]interface{}{"private_key": sshKey("ed25519")},
 		func() string { return dockerExec("sh", "-c", fileReadCmd(markerPath("AUTH_ED_OK"))) })
 
-	// ---- S3 RSA PEM 私钥认证（对照 guacd/libssh2 兼容面）----
+	// ---- S3 RSA PEM private key auth (guacd/libssh2 compatibility check) ----
 	authScenario("S3 SSH 私钥认证 RSA PEM 格式", "AUTH_RSA_OK",
 		map[string]interface{}{"private_key": sshKey("rsa_pem")},
 		func() string { return dockerExec("sh", "-c", fileReadCmd(markerPath("AUTH_RSA_OK"))) })
 
-	// ---- S4 本机真 sshd（:22，cui 私钥，只读）----
+	// ---- S4 real local sshd (:22, cui key, read-only) ----
 	cuiKeyBody, err := os.ReadFile(*cuiKey)
 	if err == nil {
 		func() {
 			name := "S4 本机 sshd 私钥认证（127.0.0.1:22 + " + filepath.Base(*cuiKey) + "）"
 			gs := openSSHSession(name, map[string]interface{}{
-				"host": "127.0.0.1", "port": 22, // 显式指向本机 sshd（默认值是容器 2222）
+				"host": "127.0.0.1", "port": 22, // explicitly local sshd (default is container 2222)
 				"private_key": string(cuiKeyBody), "username": *cidUser,
 			})
 			if gs == nil {
 				return
 			}
 			defer gs.close()
-			// 本机登录 shell（zsh + rc 文件）首登远慢于容器 sh：等 3s、
-			// 先发空行促提示符就绪再打命令（S1-S3 的 1.2s 不够）
+			// Local login shell (zsh + rc files) is far slower on first login
+			// than container sh: wait 3s, send a blank line to force the prompt
 			time.Sleep(3 * time.Second)
 			gs.typeLine("")
 			time.Sleep(500 * time.Millisecond)
 			gs.typeLine("echo AUTH_CUI_OK > " + markerPath("AUTH_CUI_OK"))
 			got := ""
-			for i := 0; i < 4; i++ { // 慢 shell 兜底：2s×4 轮询
+			for i := 0; i < 4; i++ { // slow shell fallback: 2s x 4 polls
 				time.Sleep(2 * time.Second)
 				got = hostReadFile(markerPath("AUTH_CUI_OK"))
 				if strings.Contains(got, "AUTH_CUI_OK") {
@@ -207,7 +207,7 @@ func main() {
 		ev("[SKIP] S4 本机 sshd 私钥认证 — %s 不可读: %v", *cuiKey, err)
 	}
 
-	// ---- S5 尺寸同步：size 指令 → PTY 行/列随之变化 ----
+	// ---- S5 size sync: size instruction -> PTY rows/cols follow ----
 	func() {
 		name := "S5 窗口 size 变更 → stty 行/列同步"
 		if !sceneWanted(name) {
@@ -230,12 +230,12 @@ func main() {
 			}
 			return
 		}
-		r1, c1 := readSize("SZ_A") // 初值：网关握手 size 1280x800
-		// 放大窗口（像素）→ 行列应变大
+		r1, c1 := readSize("SZ_A") // initial: gateway handshake size 1280x800
+		// Enlarge the window (pixels) -> rows/cols should grow
 		gs.send("size", "1920", "1080", "96")
 		time.Sleep(1200 * time.Millisecond)
 		r2, c2 := readSize("SZ_B")
-		// 复原 → 应回到初值（确定性）
+		// Restore -> should return to the initial value (deterministic)
 		gs.send("size", "1280", "800", "96")
 		time.Sleep(1200 * time.Millisecond)
 		r3, c3 := readSize("SZ_C")
@@ -244,7 +244,7 @@ func main() {
 			r1, c1, r2, c2, r3, c3, gs.sessionID))
 	}()
 
-	// ---- S6 vim 全屏程序 ----
+	// ---- S6 vim fullscreen program ----
 	func() {
 		name := "S6 vim 全屏编辑（输入穿透 + 落盘）"
 		if !sceneWanted(name) {
@@ -257,10 +257,10 @@ func main() {
 		defer gs.close()
 		time.Sleep(1200 * time.Millisecond)
 		dockerExec("rm", "-f", markerPath("VIMTXT"))
-		// 容器镜像只带 vim.tiny（命令名是 vi），vim 命令不存在
+		// The container image only ships vim.tiny (command name vi); no vim
 		gs.typeLine("vi -u NONE " + markerPath("VIMTXT"))
 		time.Sleep(2500 * time.Millisecond)
-		gs.typeText("i") // 进入插入模式
+		gs.typeText("i") // enter insert mode
 		time.Sleep(300 * time.Millisecond)
 		gs.typeText("ACCEPT-VIM-FULLSCREEN-2026")
 		time.Sleep(300 * time.Millisecond)
@@ -276,7 +276,7 @@ func main() {
 			fmt.Sprintf("vim 落盘内容=%q session=%s", got, gs.sessionID))
 	}()
 
-	// ---- S7 top 全屏重绘（指令流统计对照）----
+	// ---- S7 top fullscreen redraw (instruction stream stats) ----
 	func() {
 		name := "S7 top 全屏周期重绘（img/copy/sync 指令流量）"
 		if !sceneWanted(name) {
@@ -303,7 +303,7 @@ func main() {
 				idle, topFrames, gs.count("img"), gs.count("copy"), gs.count("rect"), gs.count("sync"), gs.count("cursor"), gs.sessionID))
 	}()
 
-	// ---- S8 剪贴板：浏览器 → 远端 ----
+	// ---- S8 clipboard: browser -> remote ----
 	func() {
 		name := "S8 剪贴板 浏览器→远端（clipboard 指令 + Ctrl+Shift+V）"
 		if !sceneWanted(name) {
@@ -318,11 +318,11 @@ func main() {
 		gs.typeLine("read CL; echo GOT:$CL > " + markerPath("CLIP_IN"))
 		time.Sleep(1500 * time.Millisecond)
 		paste := func(round string) bool {
-			// 客户端→服务端 clipboard 指令是 clipboard,<idx>,<mimetype>;
-			// （__guac_handle_clipboard 对 argv[0] 做 atoi 取流号——首参
-			// 不是 mimetype！）数据走 blob,<idx>,<b64>;、end,<idx>; 收口
-			// 载荷补结尾换行：远端 read 按行阻塞，官方复制命令行文本
-			// 本就含 \n，无换行则 read 永不返回
+			// The client->server clipboard instruction is clipboard,<idx>,<mimetype>;
+			// (__guac_handle_clipboard atoi's argv[0] for the stream number - the
+			// first arg is NOT the mimetype!) data flows via blob,<idx>,<b64>; and
+			// end,<idx>;. Append a trailing newline: the remote read blocks per
+			// line and copied text already carries \n; without one read never returns
 			gs.send("clipboard", "7", "text/plain")
 			gs.send("blob", "7", base64.StdEncoding.EncodeToString([]byte("PROBE-PASTE-2026\n")))
 			gs.send("end", "7")
@@ -330,12 +330,12 @@ func main() {
 			dockerExec("rm", "-f", markerPath("CLIP_IN"))
 			switch round {
 			case "right-click":
-				// terminal.c:1715 右/中键弹起即粘贴（官方路径）
+				// terminal.c:1715 right/middle button release pastes (official path)
 				gs.send("mouse", "200", "100", "4")
 				time.Sleep(80 * time.Millisecond)
 				gs.send("mouse", "200", "100", "0")
 			case "ctrl-V":
-				// terminal.c:1522 粘贴键是大写 V(0x56)+Ctrl（非小写 v+Ctrl+Shift）
+				// terminal.c:1522 paste key is uppercase V(0x56)+Ctrl (not v+Ctrl+Shift)
 				for _, ks := range []struct {
 					sym  int
 					down bool
@@ -357,7 +357,7 @@ func main() {
 			fmt.Sprintf("右键/大写V+Ctrl 两轮粘贴，远端 read 到标记=%v session=%s", ok, gs.sessionID))
 	}()
 
-	// ---- S9 剪贴板：远端 → 浏览器（鼠标拖选自动复制 → clipboard 指令）----
+	// ---- S9 clipboard: remote -> browser (drag-select auto copy -> clipboard) ----
 	func() {
 		name := "S9 剪贴板 远端→浏览器（拖选复制 → clipboard 指令）"
 		if !sceneWanted(name) {
@@ -370,18 +370,18 @@ func main() {
 		defer gs.close()
 		time.Sleep(1500 * time.Millisecond)
 		gs.typeLine("echo CLIP_FROM_REMOTE_2026")
-		time.Sleep(1200 * time.Millisecond) // 等输出渲染进屏幕
-		// guacamole-server 1.5.5 无 OSC52（源码零命中）；官方「远端→浏览器」
-		// 路径 = 终端拖选，弹起时整段复制并下发 clipboard 指令（select.c）
-		// 跨多行大范围拖选（提示符行+命令行+输出行全包）：单行 y 定位
-		// 若落在空行，append_row 取 0 字符 → 复制流空 blob（实测定位）
-		gs.send("mouse", "8", "5", "1") // 左上角按下
+		time.Sleep(1200 * time.Millisecond) // wait for output to render on screen
+		// guacamole-server 1.5.5 has no OSC52 (zero hits in source); the official
+		// remote->browser path is terminal drag-select: on release the selection
+		// is copied as a whole and a clipboard instruction is sent (select.c).
+		// Drag across many lines; single-row y on a blank line yields empty blob
+		gs.send("mouse", "8", "5", "1") // press at top-left
 		time.Sleep(120 * time.Millisecond)
-		gs.send("mouse", "300", "120", "1") // 中途拖动（选区逐格扩展）
+		gs.send("mouse", "300", "120", "1") // drag midway (selection grows per cell)
 		time.Sleep(120 * time.Millisecond)
-		gs.send("mouse", "600", "350", "1") // 拖到右下角（按住左键）
+		gs.send("mouse", "600", "350", "1") // drag to bottom-right (left held)
 		time.Sleep(120 * time.Millisecond)
-		gs.send("mouse", "600", "350", "0") // 弹起 → 复制
+		gs.send("mouse", "600", "350", "0") // release -> copy
 		got, ok := gs.waitClipboardData(6 * time.Second)
 		if !ok {
 			check(name, false, fmt.Sprintf("6s 内未收到完整 clipboard 流（clipboard=%d blob=%d end=%d）",
@@ -393,7 +393,7 @@ func main() {
 				got, gs.count("clipboard"), gs.count("blob"), gs.count("end"), gs.sessionID))
 	}()
 
-	// ---- S10 录制收集 + 回放取流 ----
+	// ---- S10 recording collection + playback stream ----
 	var recSessionID string
 	func() {
 		name := "S10 .guac 录制落盘收集 + /recordings 列表 + cast 回放"
@@ -412,9 +412,9 @@ func main() {
 			time.Sleep(400 * time.Millisecond)
 		}
 		time.Sleep(1500 * time.Millisecond)
-		gs.close() // 触发 closeGuacamoleSession → collectGuacRecording
+		gs.close() // triggers closeGuacamoleSession -> collectGuacRecording
 
-		// 等 DB 元数据收口（duration/size 回填）
+		// Wait for DB metadata to settle (duration/size backfill)
 		var entry map[string]interface{}
 		for i := 0; i < 20; i++ {
 			st, body := api("GET", "/api/recordings", nil)
@@ -441,7 +441,7 @@ func main() {
 			return
 		}
 		dur, _ := entry["durationMs"].(float64)
-		if dur == 0 { // 收口未落，再等一轮
+		if dur == 0 { // not settled yet, wait one more round
 			time.Sleep(2 * time.Second)
 			if st, body := api("GET", "/api/recordings", nil); st == 200 {
 				var r struct {
@@ -457,7 +457,7 @@ func main() {
 			}
 			dur, _ = entry["durationMs"].(float64)
 		}
-		// cast 取流
+		// cast stream fetch
 		st, body := api("GET", "/api/recordings/"+recSessionID+"/cast", nil)
 		castOK := st == 200 && len(body) > 0 && dur > 0
 		_ = os.WriteFile(filepath.Join(*evDir, recSessionID+".guac"), body, 0o644)
@@ -465,7 +465,7 @@ func main() {
 			fmt.Sprintf("meta=%s cast HTTP=%d bytes=%d durationMs=%.0f（证据已存 evidence/%s.guac）", marshalShort(entry), st, len(body), dur, recSessionID))
 	}()
 
-	// ---- S11 审计链路 ----
+	// ---- S11 audit chain ----
 	func() {
 		name := "S11 远控审计（remote_start/remote_end 落账、凭据不泄漏）"
 		if !sceneWanted(name) {
@@ -475,7 +475,7 @@ func main() {
 			check(name, false, "S10 未取得会话 ID，审计断言跳过前提不成立")
 			return
 		}
-		time.Sleep(1200 * time.Millisecond) // 等 remote_end 写入
+		time.Sleep(1200 * time.Millisecond) // wait for remote_end to be written
 		st, body := api("GET", "/api/admin/audit/logs?action=remote_start&page_size=100", nil)
 		if st != 200 {
 			check(name, false, fmt.Sprintf("audit logs HTTP %d", st))
@@ -484,7 +484,7 @@ func main() {
 		startHas := strings.Contains(string(body), recSessionID)
 		st2, body2 := api("GET", "/api/admin/audit/logs?action=remote_end&page_size=100", nil)
 		endHas := st2 == 200 && strings.Contains(string(body2), recSessionID)
-		// 凭据泄漏扫描（两种审计响应体）
+		// Credential leak scan (both audit response bodies)
 		leak := strings.Contains(string(body), *sshPass) || strings.Contains(string(body2), *sshPass) ||
 			strings.Contains(string(body), "PRIVATE KEY") || strings.Contains(string(body2), "PRIVATE KEY")
 		st3, _ := api("GET", "/api/admin/audit/logs?action=remote_start&status=failure&page_size=100", nil)
@@ -494,7 +494,7 @@ func main() {
 		ev("      审计样本（remote_start 首条含 details）: %s", auditSample())
 	}()
 
-	// ---- S12 出口策略拒绝 ----
+	// ---- S12 egress policy refusal ----
 	func() {
 		name := "S12 出口策略：allow-list 外目标 403 + failure 审计"
 		if !sceneWanted(name) {
@@ -511,7 +511,7 @@ func main() {
 		check(name, denied && audited, fmt.Sprintf("HTTP=%d body=%q failure审计含目标=%v", st, truncate(body, 120), audited))
 	}()
 
-	// ---- S13 VNC（容器 Xvnc + xterm）----
+	// ---- S13 VNC (container Xvnc + xterm) ----
 	func() {
 		name := "S13 VNC 链路（Xvnc:5900 口令认证 + 图形指令流）"
 		if !sceneWanted(name) {
@@ -535,10 +535,10 @@ func main() {
 			check(name, false, fmt.Sprintf("ready: %v", err))
 			return
 		}
-		time.Sleep(2500 * time.Millisecond) // 等首帧（静止桌面仅首屏 img）
+		time.Sleep(2500 * time.Millisecond) // wait for the first frame (static: img only)
 		draw := gs.count("img") + gs.count("copy") + gs.count("rect")
-		// 静止桌面无 dirty rect（img=2 首帧而已），双路制造屏幕活动：
-		// 1) 键盘：先点击 xterm 中心取焦（Xvnc 无 WM，焦点不保证）再打字
+		// A static desktop has no dirty rects (img=2 first frames only); create
+		// activity two ways: 1) keyboard: click the xterm center for focus first
 		gs.send("mouse", "350", "300", "1")
 		time.Sleep(120 * time.Millisecond)
 		gs.send("mouse", "350", "300", "0")
@@ -546,8 +546,8 @@ func main() {
 		gs.typeText("vnc-probe-2026-activity")
 		gs.send("key", strconv.Itoa(keyEnter), "1")
 		gs.send("key", strconv.Itoa(keyEnter), "0")
-		// 2) 侧信道：直接向 xterm 里 bash 的 tty 注入输出（纯服务端屏幕
-		// 变化，不依赖焦点，验证 VNC 增量帧链路本身）
+		// 2) side channel: inject output straight into the xterm bash tty (pure
+		// server-side screen change, focus-free, tests the VNC delta path itself)
 		dockerExec("sh", "-c", "for d in /proc/[0-9]*; do [ \"$(cat $d/cmdline 2>/dev/null | tr -d '\\000')\" = bash ] && echo VNC_SIDECAR_ACTIVITY >> $d/fd/1; done")
 		time.Sleep(2500 * time.Millisecond)
 		draw2 := gs.count("img") + gs.count("copy") + gs.count("rect")
@@ -556,7 +556,7 @@ func main() {
 				draw, draw2, gs.count("img"), gs.count("copy"), gs.count("rect"), gs.count("sync"), gs.sessionID))
 	}()
 
-	// ---- S14 RDP（容器 xrdp，尽力而为）----
+	// ---- S14 RDP (container xrdp, best effort) ----
 	func() {
 		name := "S14 RDP 链路（xrdp:3389）"
 		if !sceneWanted(name) {
@@ -583,7 +583,7 @@ func main() {
 		}
 		time.Sleep(2500 * time.Millisecond)
 		draw := gs.count("img") + gs.count("copy") + gs.count("rect")
-		// 同 S13：登录屏/静止桌面帧少，打字制造活动看增量流
+		// Same as S13: login screen/static desktop frames are few, type to create delta
 		gs.typeText("rdp-probe-2026")
 		gs.send("key", strconv.Itoa(keyEnter), "1")
 		gs.send("key", strconv.Itoa(keyEnter), "0")
@@ -594,7 +594,7 @@ func main() {
 				draw, draw2, gs.count("img"), gs.count("copy"), gs.count("rect"), gs.count("sync"), gs.sessionID))
 	}()
 
-	// ---- S15 内置终端兜底（不经 guacd：agent 直连 SSH）----
+	// ---- S15 built-in terminal fallback (no guacd: agent direct SSH) ----
 	func() {
 		name := "S15 内置终端（经 Agent）兜底链路（guacd 无关）"
 		if !sceneWanted(name) {
@@ -615,7 +615,7 @@ func main() {
 			return
 		}
 		defer ws2.Close()
-		// connect 帧
+		// connect frame
 		ws2.SetReadDeadline(time.Now().Add(15 * time.Second))
 		_, msg, err := ws2.ReadMessage()
 		if err != nil {
@@ -646,12 +646,12 @@ func main() {
 			fmt.Sprintf("终端回显=%v 远端落盘=%q", gotData, out))
 	}()
 
-	// ---- S16 guacd 停机兜底（guac 入口失败 + 内置终端照常）----
+	// ---- S16 guacd down fallback (guac entry fails, built-in terminal fine) ----
 	func() {
 		name := "S16 guacd 停机兜底（guac WS 失败、内置终端仍可用）"
-		// 停 guacd（验收自建容器，结束前恢复）。容器名可覆盖：并行/隔离实例
-		// 各有各的 guacd（S1-S15 打的 guacd 属于 -api 对应的那个 server），
-		// 停错容器本场景就失去意义（2026-10-02 relay 隔离验收踩坑）
+		// Stop guacd (acceptance-owned container, restored before the end). The
+		// container name is overridable: parallel/isolated instances have their
+		// own guacd; stopping the wrong one voids this scene (2026-10-02 lesson)
 		if out, err := exec.Command("docker", "stop", *guacdCtr).CombinedOutput(); err != nil {
 			check(name, false, fmt.Sprintf("docker stop %s 失败: %v %s", *guacdCtr, err, out))
 			return
@@ -664,9 +664,9 @@ func main() {
 			}
 		}()
 
-		// 1) guac 入口：票据能建（票据与 guacd 无关），WS 隧道必须失败
-		//    （网关 dial 127.0.0.1:4822 被拒）
-		time.Sleep(500 * time.Millisecond) // 等 listen socket 释放
+		// 1) guac entry: the ticket can be created (tickets are guacd-independent)
+		//    but the WS tunnel must fail (gateway dial 127.0.0.1:4822 refused)
+		time.Sleep(500 * time.Millisecond) // wait for the listen socket to release
 		ticket, st, body := createTicket(map[string]interface{}{
 			"agent_id": *agentID, "host": *sshHost, "port": *sshPort,
 			"protocol": "ssh", "username": *sshUser, "password": *sshPass,
@@ -678,7 +678,7 @@ func main() {
 			if err != nil {
 				guacFail, guacDetail = true, fmt.Sprintf("WS 拒连: %v", err)
 			} else {
-				// 网关 select write 失败 → WS 关闭（非 ready 即兜底生效）
+				// gateway select write fails -> WS closes (no ready = fallback works)
 				if err := gs2.waitReady(5 * time.Second); err != nil {
 					guacFail, guacDetail = true, fmt.Sprintf("无 ready: %v", err)
 				}
@@ -688,14 +688,14 @@ func main() {
 			guacFail, guacDetail = true, fmt.Sprintf("HTTP %d %s（票据侧）", st, truncate(body, 80))
 		}
 
-		// 2) 内置终端（经 Agent 直连 SSH）：guacd 停机不影响
+		// 2) built-in terminal (agent direct SSH): unaffected by guacd being down
 		termOK := false
 		termDetail := ""
 		if st, _, _ := createTicket(map[string]interface{}{
 			"agent_id": *agentID, "host": *sshHost, "port": *sshPort,
 			"protocol": "ssh", "username": *sshUser, "password": *sshPass,
 		}); true {
-			// 复用 S15 的建连方式：terminal WS 用独立票据
+			// reuse S15's connection approach: terminal WS uses its own ticket
 			t2, st2, b2 := createTicket(map[string]interface{}{
 				"agent_id": *agentID, "host": *sshHost, "port": *sshPort,
 				"protocol": "ssh", "username": *sshUser, "password": *sshPass,

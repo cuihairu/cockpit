@@ -1,11 +1,11 @@
 //go:build !linux && !darwin && !windows
 
-// Package other 其余平台兜底适配（agent-core ②）：无系统级机器标识的
-// 平台恒返回空串，调用方回退 hostname+random（openwrt 走 linux 包）。
+// Package other fallback adapter for the remaining platforms (agent-core 2): platforms
+// without a system-level machine ID always return empty; callers fall back to hostname+random (openwrt uses the linux package).
 package other
 
-// Host 兜底平台事实实现。
+// Host fallback platform facts implementation.
 type Host struct{}
 
-// MachineID 不支持的平台返回空字符串。
+// MachineID returns an empty string on unsupported platforms.
 func (Host) MachineID() string { return "" }

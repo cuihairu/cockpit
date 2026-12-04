@@ -1,4 +1,4 @@
-// 命中行关键词高亮（大小写按搜索模式切分，纯展示不递归）
+// Highlights keyword matches in a line (case handling split by search mode, display-only, no recursion)
 import type { ReactNode } from 'react'
 
 export const HighlightText = ({ text, query, caseSensitive }: { text: string; query: string; caseSensitive: boolean }) => {

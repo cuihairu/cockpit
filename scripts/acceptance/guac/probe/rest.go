@@ -1,4 +1,4 @@
-// REST 客户端（自 main.go 按职责拆分）：登录、远控票据、通用请求。
+// REST client (split out of main.go by responsibility): login, remote tickets, generic requests.
 package main
 
 import (
@@ -50,7 +50,7 @@ func login() {
 	fatal("登录失败")
 }
 
-// createTicket POST /api/remote/tickets，返回票据与 HTTP 状态码
+// createTicket POSTs /api/remote/tickets and returns the ticket and HTTP status code
 func createTicket(p map[string]interface{}) (string, int, string) {
 	st, body := api("POST", "/api/remote/tickets", p)
 	if st != 200 {

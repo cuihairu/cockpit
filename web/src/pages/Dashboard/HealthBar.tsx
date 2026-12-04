@@ -2,7 +2,7 @@ import { Card, Progress, Typography } from 'antd'
 
 const { Title, Text } = Typography
 
-// 基础设施在线率：>=80 success、>=50 normal、否则 exception
+// Infrastructure online rate: >=80 success, >=50 normal, otherwise exception
 const HealthBar = ({ onlineRate }: { onlineRate: number }) => (
   <Card style={{ marginBottom: 24 }} variant="borderless">
     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>

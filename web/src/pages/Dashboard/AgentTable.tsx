@@ -56,8 +56,8 @@ const columns: ColumnsType<Agent> = [
   },
 ]
 
-// Agent 概览表（完整管理在 /agents）。在线优先置底离线（弱化），离线行
-// 标注离线时长；清理入口按 RBAC inventory:write 裁剪。
+// Agent overview table (full management lives in /agents). Online rows rank first, offline rows sink to the bottom (de-emphasized);
+// offline rows carry an offline-duration label; the cleanup entry is gated by RBAC inventory:write.
 const AgentTable = ({ agents, onCleaned }: { agents: Agent[]; onCleaned?: () => void }) => {
   const sorted = useMemo(
     () =>

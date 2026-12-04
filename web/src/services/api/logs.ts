@@ -1,7 +1,7 @@
 import type { LogsStatus, LogsSources, LogsQuery, LogsQueryResult, LogsSearchQuery, LogsSearchResult } from '@/types'
 import type { ApiCtx } from './core'
 
-// logs 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// logs domain API methods (split from api.ts by resource boundary; reattached to ApiService via prototype augmentation)
 export interface LogsMethods {
     getLogsStatus(agentId: string): Promise<LogsStatus>
     getLogsSources(agentId: string): Promise<LogsSources>

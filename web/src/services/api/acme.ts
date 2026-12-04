@@ -1,7 +1,7 @@
 import type { AcmeCertView, AcmeCertInput, AcmeAccount, AcmeScanConfig } from '@/types'
 import type { ApiCtx } from './core'
 
-// acme 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// acme domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface AcmeMethods {
     getAcmeCerts(): Promise<AcmeCertView[]>
     createAcmeCert(input: AcmeCertInput): Promise<AcmeCertView>

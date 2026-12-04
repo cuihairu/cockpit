@@ -1,5 +1,5 @@
-// Workflow 验收证据层（自 main.go 按职责拆分）：场景断言、输出聚合与证据
-// 落盘（ev/check/fatal/truncate/saveEV + evFile/evMu/passes/fails 状态）。
+// Workflow acceptance evidence layer (split from main.go by responsibility): scenario assertions, output aggregation and evidence
+// persistence (ev/check/fatal/truncate/saveEV + evFile/evMu/passes/fails state).
 package main
 
 import (
@@ -16,7 +16,7 @@ var (
 	fails  int
 )
 
-// ---------- 证据 ----------
+// ---------- evidence ----------
 
 func ev(format string, args ...interface{}) {
 	evMu.Lock()
@@ -51,7 +51,7 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// saveEV 场景原始响应落证据目录
+// saveEV persists the scenario raw response to the evidence directory
 func saveEV(name string, raw []byte) {
 	if *evDir == "" {
 		return

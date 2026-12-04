@@ -1,4 +1,4 @@
-// 常用 TOTP 认证器应用下载链接
+// Download links for common TOTP authenticator apps
 export const authenticatorLinks = [
   {
     name: 'Google Authenticator (iOS)',

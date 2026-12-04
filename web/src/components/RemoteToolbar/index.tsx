@@ -139,7 +139,7 @@ const RemoteToolbar: React.FC<RemoteToolbarProps> = ({
 
         {extraActions.map((action) => (
           <Tooltip key={action.key} title={action.label}>
-            {/* icon-only 按钮需 aria-label（无障碍 + 测试可定位） */}
+            {/* icon-only buttons need aria-label (accessibility + test locatability) */}
             <Button
               size="small"
               type="text"

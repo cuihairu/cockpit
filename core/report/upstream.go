@@ -1,7 +1,7 @@
-// Package report 统一上行（agent-core ① 通用能力层）。全部子模块的出站
-// 消息经 Enqueue 排队，Run 单线程串行落线——gorilla 同一连接禁止并发
-// writer。注册放行门、连接事实与写失败处置由装配方注入，core 零业务、
-// 零平台分支。依赖 internal/protocol 为架构文档 §8 白名单例外（协议一份）。
+// Package report unified upstream (agent-core ① common capability layer). All submodules' outbound
+// messages queue via Enqueue; Run writes serially single-threaded — gorilla forbids concurrent
+// writers on one connection. The registration gate, connection facts, and write-failure handling are injected by the assembler; core stays zero-business,
+// zero-platform. The internal/protocol dependency is an architecture-doc §8 whitelist exception (one protocol).
 package report
 
 import (
@@ -15,26 +15,26 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// pollInterval 注册放行门轮询周期（原 agent.go waitRegistered 同值）。
+// pollInterval is the registration-gate polling period (same value as the original agent.go waitRegistered).
 var pollInterval = 100 * time.Millisecond
 
-// Upstream 统一上行。
+// Upstream is the unified upstream writer.
 type Upstream struct {
 	ctx   context.Context
 	queue chan *protocol.Message
 	codec *protocol.Codec
-	// conn 连接事实快照（装配方在锁内取当前 conn，Stop/reconnect 可并发
-	// 置 nil——裸读会传 nil 进 ReadMessage/WriteMessage）
+	// conn is a snapshot of the connection fact (the assembler fetches the current conn under lock;
+	// Stop/reconnect may set it concurrently to nil -- a bare read would pass nil into ReadMessage/WriteMessage)
 	conn func() *websocket.Conn
-	// lock 连接级写互斥：队列写与注册首包直写共享同一把
+	// lock is the connection-level write mutex: the queue write and the registration first-packet direct write share the same one
 	lock *sync.Mutex
-	// registered 注册放行门（Run 消费消息前轮询）
+	// registered is the registration gate (polled before Run consumes messages)
 	registered func() bool
-	// onWriteErr 写失败处置（agent 侧：复位 registered + 触发重连）
+	// onWriteErr handles write failure (agent side: reset registered + trigger reconnect)
 	onWriteErr func()
 }
 
-// New 装配。queue 由装配方持有并传入（测试可预置/观测），容量语义不变。
+// New assembles the upstream; the queue is held and passed in by the assembler (tests may preset/observe it), capacity semantics unchanged.
 func New(ctx context.Context, queue chan *protocol.Message, codec *protocol.Codec,
 	conn func() *websocket.Conn, lock *sync.Mutex,
 	registered func() bool, onWriteErr func()) *Upstream {
@@ -49,7 +49,7 @@ func New(ctx context.Context, queue chan *protocol.Message, codec *protocol.Code
 	}
 }
 
-// Enqueue 业务消息入队（不阻塞调用方：停机或队满即报错）。
+// Enqueue enqueues a business message (non-blocking: it errors on shutdown or a full queue).
 func (u *Upstream) Enqueue(msg *protocol.Message) error {
 	select {
 	case u.queue <- msg:
@@ -61,8 +61,8 @@ func (u *Upstream) Enqueue(msg *protocol.Message) error {
 	}
 }
 
-// WriteNow 不经队列直写（注册首包走这里：注册完成前 Run 的放行门不会
-// 放行任何队列消息）。
+// WriteNow writes directly without going through the queue (the registration first-packet
+// goes through here: before registration completes, Run's gate lets no queue message through).
 func (u *Upstream) WriteNow(msg *protocol.Message) error {
 	conn := u.conn()
 	if conn == nil {
@@ -73,9 +73,9 @@ func (u *Upstream) WriteNow(msg *protocol.Message) error {
 	return u.codec.WriteMessage(conn, msg)
 }
 
-// Run 消费队列直至 ctx 取消：每条消息先过注册放行门，写出失败回调
-// onWriteErr 后继续消费（下一条消息在放行门等待重注册，原 writeLoop
-// 语义——写失败不终止循环，由重连侧恢复注册）。
+// Run consumes the queue until ctx is canceled: each message first passes the
+// registration gate, and after a write failure invokes the onWriteErr callback then keeps consuming (the
+// next message waits at the gate to re-register; the original writeLoop semantics -- a write failure does not terminate the loop, registration is restored on the reconnect side).
 func (u *Upstream) Run() {
 	for {
 		select {
@@ -95,7 +95,7 @@ func (u *Upstream) Run() {
 	}
 }
 
-// write 锁内串行写出。
+// write serializes the write under lock.
 func (u *Upstream) write(msg *protocol.Message) error {
 	conn := u.conn()
 	if conn == nil {
@@ -106,7 +106,7 @@ func (u *Upstream) write(msg *protocol.Message) error {
 	return u.codec.WriteMessage(conn, msg)
 }
 
-// WaitRegistered 注册放行门：轮询 registered 直到放行或 ctx 取消。
+// WaitRegistered is the registration gate: polls registered until it lets through or ctx is canceled.
 func WaitRegistered(ctx context.Context, registered func() bool) error {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()

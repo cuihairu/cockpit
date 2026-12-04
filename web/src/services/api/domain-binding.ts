@@ -1,7 +1,7 @@
 import type { DomainBinding, DomainBindingInput, DomainApplyStep, DomainDriftResponse } from '@/types'
 import type { ApiCtx } from './core'
 
-// domain-binding 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// domain-binding domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface DomainBindingMethods {
     getDomainBindings(agentId?: string): Promise<DomainBinding[]>
     saveDomainBinding(input: DomainBindingInput): Promise<DomainBinding>

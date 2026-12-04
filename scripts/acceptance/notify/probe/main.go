@@ -1,23 +1,23 @@
-// 通知渠道真机验收探针（acceptance-checklist「通知渠道」行：至少配置一个
-// 渠道，用「测试通知」按钮核对送达）。以面板用户身份走真实链路（REST +
-// 接收器实收 JSONL + 审计面）：
+// Notification-channel real-machine acceptance probe (acceptance-checklist "notification channels" row: at least one
+// channel must be configured, verified for delivery with the "test notification" button). It walks the real chain as the panel user (REST +
+// receiver actually received JSONL + audit surface):
 //
-//	N0  状态面：GET /api/notification/status → enabled=true、两渠道在列
-//	    （webhook@127.0.0.1:9700 活样本 / @127.0.0.1:9799 死端口样本）
-//	N1  测试通知：POST /api/notification/test（TestAll 绕过事件白名单）
-//	    → 200；逐渠道结果 2 条：9700 ok=true；9799 ok=false 且 error 非空
-//	    （投递失败逐渠道呈现，不 500 不掩盖）；响应不含渠道 secret
-//	    （凭据不出结果面）
-//	N2  接收器实收：JSONL 恰 1 条，secret_ok=true，body 含
-//	    event_type=test / title「Cockpit 测试通知」/ level=info
-//	    （送达内容与载荷契约一致；死端口渠道不应产生收包）
-//	N3  审计：test 落 resource=notification / action=test /
-//	    resource_id=channels 恰一条，details 含 "sent":1 与 "failed":1
-//	N4  方法面：GET test=405、无 token status=401、未知子路径=404
+//	N0  status surface: GET /api/notification/status → enabled=true, both channels listed
+//	    (webhook@127.0.0.1:9700 live sample / @127.0.0.1:9799 dead-port sample)
+//	N1  test notification: POST /api/notification/test (TestAll bypasses the event whitelist)
+//	    → 200; per-channel results, exactly 2 entries: 9700 ok=true; 9799 ok=false with non-empty error
+//	    (delivery failures presented per channel, no 500 masking); the response does not contain the channel secret
+//	    (credentials never leave the result surface)
+//	N2  receiver actually received: exactly 1 JSONL row, secret_ok=true, body contains
+//	    event_type=test / title "Cockpit test notification" (the runtime literal) / level=info
+//	    (delivered content matches the payload contract; the dead-port channel must not produce a packet)
+//	N3  audit: test lands as resource=notification / action=test /
+//	    resource_id=channels exactly once, details contains "sent":1 and "failed":1
+//	N4  method surface: GET test=405, status without token=401, unknown subpath=404
 //
-// ntfy/telegram/herald 云端渠道不在本机验证面内（行内注明阻塞项）。
-// 证据落 .acceptance/notify/evidence/（probe.log + status.json +
-// test.json + audit.json）；FAIL → exit 1。
+// ntfy/telegram/herald cloud channels are outside this machine's verification surface (the checklist row notes the blocking item).
+// Evidence lands in .acceptance/notify/evidence/ (probe.log + status.json +
+// test.json + audit.json); FAIL → exit 1.
 package main
 
 import (
@@ -54,10 +54,10 @@ var (
 	httpC  = &http.Client{Timeout: 30 * time.Second}
 )
 
-// osExit 注入点：fatal 退出在单测经 stubExit 覆盖，默认值即原行为
+// osExit injection point: the fatal exit is stubbed via stubExit in unit tests; the default value is the original behavior
 var osExit = os.Exit
 
-// ---------- 证据 ----------
+// ---------- evidence ----------
 
 func ev(format string, args ...interface{}) {
 	evMu.Lock()
@@ -92,7 +92,7 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// saveEV 场景原始响应落证据目录
+// saveEV writes a scenario's raw response into the evidence directory
 func saveEV(name string, raw []byte) {
 	if *evDir == "" {
 		return
@@ -125,7 +125,7 @@ func reqJSON(method, url string, body interface{}) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// loginAs 登录取 token
+// loginAs logs in and returns the token
 func loginAs(user, pass string) (string, error) {
 	code, raw := reqJSON(http.MethodPost, *apiBase+"/api/auth/login",
 		map[string]string{"username": user, "password": pass})
@@ -141,9 +141,9 @@ func loginAs(user, pass string) (string, error) {
 	return r.Token, nil
 }
 
-// ---------- 状态 / 测试结果解析 ----------
+// ---------- status / test-result parsing ----------
 
-// statusView GET /api/notification/status 响应（渠道摘要不含凭据）
+// statusView is the GET /api/notification/status response (channel summary carries no credentials)
 type statusView struct {
 	Enabled  bool           `json:"enabled"`
 	Channels []channelEntry `json:"channels"`
@@ -162,7 +162,7 @@ func parseStatus(raw []byte) (*statusView, error) {
 	return &v, nil
 }
 
-// channelOn 列表中是否存在 channel@target（target 子串匹配）
+// channelOn reports whether channel@target exists in the list (substring match on target)
 func channelOn(v *statusView, channel, targetSub string) bool {
 	for _, c := range v.Channels {
 		if c.Channel == channel && strings.Contains(c.Target, targetSub) {
@@ -172,7 +172,7 @@ func channelOn(v *statusView, channel, targetSub string) bool {
 	return false
 }
 
-// sendResult POST /api/notification/test 逐渠道结果
+// sendResult is one per-channel result of POST /api/notification/test
 type sendResult struct {
 	Channel string `json:"channel"`
 	Target  string `json:"target"`
@@ -190,7 +190,7 @@ func parseTestResults(raw []byte) ([]sendResult, error) {
 	return r.Results, nil
 }
 
-// resultForTarget 按 target 子串取单渠道结果
+// resultForTarget picks a single channel's result by target substring
 func resultForTarget(results []sendResult, targetSub string) *sendResult {
 	for i := range results {
 		if strings.Contains(results[i].Target, targetSub) {
@@ -200,9 +200,9 @@ func resultForTarget(results []sendResult, targetSub string) *sendResult {
 	return nil
 }
 
-// ---------- 接收器收包解析 ----------
+// ---------- receiver packet parsing ----------
 
-// hookEntry webhook_receiver.py JSONL 单条（时间戳/鉴权结果/正文）
+// hookEntry is one webhook_receiver.py JSONL row (timestamp/auth result/body)
 type hookEntry struct {
 	TS       string `json:"ts"`
 	Path     string `json:"path"`
@@ -210,7 +210,7 @@ type hookEntry struct {
 	Body     string `json:"body"`
 }
 
-// readJSONL 逐行解析收包记录（空文件 = 零收包，非错误）
+// readJSONL parses received-packet records line by line (empty file = zero packets, not an error)
 func readJSONL(path string) ([]hookEntry, error) {
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -233,7 +233,7 @@ func readJSONL(path string) ([]hookEntry, error) {
 	return out, nil
 }
 
-// ---------- 审计解析 ----------
+// ---------- audit parsing ----------
 
 type auditEntry struct {
 	Username   string `json:"username"`
@@ -243,7 +243,7 @@ type auditEntry struct {
 	Details    string `json:"details"`
 }
 
-// parseAuditEntries 审计列表响应 {data:[...], pagination:...} → 条目切片
+// parseAuditEntries parses the audit list response {data:[...], pagination:...} → entry slice
 func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	var r struct {
 		Data []auditEntry `json:"data"`
@@ -254,7 +254,7 @@ func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	return r.Data, nil
 }
 
-// countAudit 满足 action+resource_id 的审计条目
+// countAudit returns audit entries matching action+resource_id
 func countAudit(entries []auditEntry, action, resourceID string) []auditEntry {
 	var out []auditEntry
 	for _, e := range entries {
@@ -265,7 +265,7 @@ func countAudit(entries []auditEntry, action, resourceID string) []auditEntry {
 	return out
 }
 
-// ---------- 场景编排 ----------
+// ---------- scenario orchestration ----------
 
 func main() {
 	flag.Parse()
@@ -296,7 +296,7 @@ func main() {
 	token = tk
 	evMu.Unlock()
 
-	// ---------- N0 状态面 ----------
+	// ---------- N0 status surface ----------
 	code, raw := reqJSON(http.MethodGet, *apiBase+"/api/notification/status", nil)
 	if code != 200 {
 		fatal("N0 status: HTTP %d %s", code, truncate(string(raw), 200))
@@ -311,7 +311,7 @@ func main() {
 		fmt.Sprintf("channels=%v", st.Channels))
 	check("N0 死渠道在列（webhook@9799）", channelOn(st, "webhook", *deadTgt), "")
 
-	// ---------- N1 测试通知（「测试通知」按钮同链路） ----------
+	// ---------- N1 test notification (same chain as the "test notification" button) ----------
 	code, raw = reqJSON(http.MethodPost, *apiBase+"/api/notification/test", nil)
 	if code != 200 {
 		fatal("N1 test: HTTP %d %s", code, truncate(string(raw), 200))
@@ -333,7 +333,7 @@ func main() {
 	check("N1 响应不含渠道 secret", !strings.Contains(string(raw), *secret),
 		"凭据不出结果面")
 
-	// ---------- N2 接收器实收 ----------
+	// ---------- N2 receiver actually received ----------
 	hooks, err := readJSONL(*hookLog)
 	if err != nil {
 		fatal("N2 收包读取: %v", err)
@@ -351,7 +351,7 @@ func main() {
 			truncate(h.Body, 160))
 	}
 
-	// ---------- N3 审计 ----------
+	// ---------- N3 audit ----------
 	code, raw = reqJSON(http.MethodGet, *apiBase+"/api/admin/audit/logs?resource=notification&page_size=20", nil)
 	if code != 200 {
 		fatal("N3 审计查询: HTTP %d", code)
@@ -370,7 +370,7 @@ func main() {
 			strings.Contains(tests[0].Details, `"failed":1`),
 		truncate(tests[0].Details, 160))
 
-	// ---------- N4 方法面 ----------
+	// ---------- N4 method surface ----------
 	code, _ = reqJSON(http.MethodGet, *apiBase+"/api/notification/test", nil)
 	check("N4 GET test=405", code == 405, fmt.Sprintf("HTTP %d", code))
 	code, _ = reqJSON(http.MethodGet, *apiBase+"/api/notification/nope", nil)

@@ -1,22 +1,22 @@
-// Traefik 后端热加载真机验收探针（proxy-design.md M2 真机项）。
+// Traefik backend hot-reload real-machine acceptance probe (proxy-design.md M2).
 //
-// 以面板用户身份走真实 REST 链路（server → agent traefik provider →
-// 宿主动态目录 → Traefik 容器 file provider watch），验证：
+// As the panel user walks the real REST chain (server -> agent traefik
+// provider -> host dynamic dir -> Traefik container file provider watch):
 //
-//	T1  capability（traefik-proxy + dynamicDir）与 status（reloadMode=hot）
-//	T2  新增站点：渲染落盘 → Traefik 路由注册 → 端到端命中上游（双域名）
-//	T3  修改站点：upstream 切换 → 热加载生效（无 reload 命令）
-//	T4  site.get meta 回读（首行 # cockpit:meta JSON 与渲染全文）
-//	T5  https 站点：301 永久跳转 + 证书文件引用真被加载（自有 CA 握手验证）
-//	T6  extra 拒绝（D14 注入面）：报错且不落盘
-//	T7  坏文件热更新真实语义（实测修正 D13「局部隔离」口径）：任一坏文件
-//	    冻结整目录热更新（存量站点 last-good 照常服务、新变更落盘但拒载），
-//	    坏文件 rm / 面板重下发覆盖即解冻，冻结期积压变更一并生效
-//	T8  drift 四态（ok/drifted/missing/no_baseline + error）与 record「以当前为准」
-//	T9  删除站点：文件摘除 → 路由摘除 → 404
-//	T10 审计留痕（proxy_apply/proxy_delete/drift_record）
+//	T1  capability (traefik-proxy + dynamicDir) and status (reloadMode=hot)
+//	T2  add site: render to disk -> route registered -> e2e upstream hit (2 domains)
+//	T3  edit site: upstream switch -> hot reload effective (no reload command)
+//	T4  site.get meta read-back (first-line # cockpit:meta JSON + rendered body)
+//	T5  https site: 301 permanent redirect + cert file truly loaded (own CA)
+//	T6  extra refusal (D14 injection surface): error, nothing written to disk
+//	T7  broken-file hot-update real semantics (measured fix of D13 "local
+//	    isolation"): any bad file freezes whole-dir hot updates (last-good still
+//	    served, new changes land but refuse to load); rm/re-apply unfreezes and
+//	T8  drift four states (ok/drifted/missing/no_baseline+error) and record-current
+//	T9  delete site: file removed -> route removed -> 404
+//	T10 audit trail (proxy_apply/proxy_delete/drift_record)
 //
-// 证据落 .acceptance/traefik/evidence/probe.log；任何 FAIL → exit 1。
+// Evidence: .acceptance/traefik/evidence/probe.log; any FAIL -> exit 1.
 package main
 
 import (
@@ -58,8 +58,8 @@ var (
 	fails   int
 	token   string
 	httpC   = &http.Client{Timeout: 15 * time.Second}
-	tlsC    *http.Client    // ServerName=s2.accept.test + 自有 CA + 拨号固定到 tls-addr
-	noRedir = &http.Client{ // 不跟随重定向（308 断言用）
+	tlsC    *http.Client    // ServerName=s2.accept.test + own CA + dial pinned to tls-addr
+	noRedir = &http.Client{ // no redirect following (used by 308 assertion)
 		Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -88,8 +88,8 @@ func check(name string, ok bool, detail string) {
 	ev("[%s] %s — %s", status, name, detail)
 }
 
-// 行为中性注入点（先例：guac/probe osExit、logs/probe systemdRunCmd、
-// services/probe shExec）——fatal 退出在单测注入桩覆盖分支，默认值即原行为
+// Behavior-neutral injection point (precedents: guac/probe osExit, logs/probe
+// systemdRunCmd, services/probe shExec) -- unit tests stub it to cover fatal branches; defaults keep the original behavior
 var osExit = os.Exit
 
 func fatal(format string, args ...interface{}) {
@@ -126,7 +126,7 @@ func reqJSON(method, url string, body interface{}) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// rest 调 cockpit API，200 时解 JSON；非 200 返回错误（带响应体摘要）
+// rest calls the cockpit API, parses JSON on 200; non-200 returns an error (with response body summary)
 func rest(method, path string, body interface{}) (map[string]interface{}, error) {
 	code, raw := reqJSON(method, *apiBase+path, body)
 	var m map[string]interface{}
@@ -155,8 +155,8 @@ func login() {
 	token = r.Token
 }
 
-// agentCapabilities 取目标 agent 的 capabilities（/api/agents 返回裸数组，
-// 兼容将来改成 {agents:[..]} 包装）
+// agentCapabilities fetches the target agent's capabilities (/api/agents returns
+// a bare array; a future {agents:[..]} wrapper is tolerated too)
 func agentCapabilities() ([]interface{}, error) {
 	_, raw := reqJSON(http.MethodGet, *apiBase+"/api/agents", nil)
 	type agentEntry struct {
@@ -181,7 +181,7 @@ func agentCapabilities() ([]interface{}, error) {
 	return nil, fmt.Errorf("agent %s 不在列表", *agentID)
 }
 
-// driftStatus 取 kind=traefik 指定 name 的状态（""=无条目）
+// driftStatus fetches the status of the given name under kind=traefik (""=no entry)
 func driftStatus(name string) (string, error) {
 	m, err := rest(http.MethodPost, "/api/agents/"+*agentID+"/drift/check", nil)
 	if err != nil {
@@ -210,7 +210,7 @@ func traefikAPIGet(path string, out interface{}) error {
 	return json.Unmarshal(b, out)
 }
 
-// waitRouter 轮询 /api/http/routers 直到 name（@file 后缀）出现且 rule 匹配子串
+// waitRouter polls /api/http/routers until name (with @file suffix) appears and rule contains the substring
 func waitRouter(name, ruleContains string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -229,7 +229,7 @@ func waitRouter(name, ruleContains string, timeout time.Duration) bool {
 	return false
 }
 
-// waitRouterGone 轮询直到路由摘除
+// waitRouterGone polls until the route disappears
 func waitRouterGone(name string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -251,7 +251,7 @@ func waitRouterGone(name string, timeout time.Duration) bool {
 	return false
 }
 
-// serviceServerURL 取 service 的 loadBalancer 首个 server URL
+// serviceServerURL returns the service's first loadBalancer server URL
 func serviceServerURL(name string) string {
 	var services []map[string]interface{}
 	if err := traefikAPIGet("/api/http/services", &services); err != nil {
@@ -284,9 +284,9 @@ func waitServiceURL(name, contains string, timeout time.Duration) string {
 	return serviceServerURL(name)
 }
 
-// ---------- 经 Traefik 的端到端请求 ----------
+// ---------- End-to-end requests via Traefik ----------
 
-// viaTraefik 打 web entrypoint（Host 头定路由），返回 (状态码, body)
+// viaTraefik hits the web entrypoint (Host header selects the route), returns (status code, body)
 func viaTraefik(host string) (int, string) {
 	req, _ := http.NewRequest(http.MethodGet, *webEP+"/", nil)
 	req.Host = host
@@ -299,9 +299,9 @@ func viaTraefik(host string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// viaTraefikTLS 打 websecure：URL 用域名、拨号固定到宿主侧端口、
-// ServerName+RootCAs 用验收证书——握手成功即证明 Traefik 加载了
-// 动态配置里引用的那份证书文件
+// viaTraefikTLS hits websecure: the URL uses the domain, dialing is pinned to the
+// host-side port, ServerName+RootCAs use the acceptance cert -- a successful
+// handshake proves Traefik loaded the cert file referenced in the dynamic config
 func viaTraefikTLS(hostname, path string) (int, string, error) {
 	if tlsC == nil {
 		return 0, "", fmt.Errorf("tls client 未初始化")
@@ -315,7 +315,7 @@ func viaTraefikTLS(hostname, path string) (int, string, error) {
 	return resp.StatusCode, string(b), nil
 }
 
-// pollViaTraefik 轮询直到状态码匹配（热加载传播窗口）
+// pollViaTraefik polls until the status code matches (hot reload propagation window)
 func pollViaTraefik(host string, wantCode int, wantBody string, timeout time.Duration) (int, string) {
 	deadline := time.Now().Add(timeout)
 	code, body := 0, ""
@@ -329,7 +329,7 @@ func pollViaTraefik(host string, wantCode int, wantBody string, timeout time.Dur
 	return code, body
 }
 
-// ---------- 站点操作 ----------
+// ---------- Site operations ----------
 
 func applySite(name string, body map[string]interface{}) (map[string]interface{}, error) {
 	body["name"] = name
@@ -357,7 +357,7 @@ func sitesList() (map[string]map[string]interface{}, error) {
 	return out, nil
 }
 
-// ---------- 场景 ----------
+// ---------- Scenarios ----------
 
 func main() {
 	flag.Parse()
@@ -382,7 +382,7 @@ func main() {
 	evFile = f
 	defer evFile.Close()
 
-	// TLS 客户端：自有 CA + 拨号固定
+	// TLS client: own CA + pinned dial
 	pem, err := os.ReadFile(*certPem)
 	if err != nil {
 		fatal("读证书 %s 失败: %v", *certPem, err)
@@ -397,7 +397,7 @@ func main() {
 			return http.ErrUseLastResponse
 		},
 		Transport: &http.Transport{
-			// URL 里的域名只用于 Host/SNI，实际拨号固定到宿主侧 websecure 端口
+			// The domain in the URL only feeds Host/SNI; actual dialing pins to the host-side websecure port
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", *tlsAddr)
 			},
@@ -417,7 +417,7 @@ func main() {
 	upstreamA := "host.docker.internal:19091"
 	upstreamB := "host.docker.internal:19092"
 
-	// ---- T1 capability 与 status ----
+	// ---- T1 capability and status ----
 	func() {
 		name := "T1 traefik-proxy capability 探测与 status 概览"
 		caps, err := agentCapabilities()
@@ -450,14 +450,14 @@ func main() {
 		version, _ := st["version"].(string)
 		count := int(st["siteCount"].(float64))
 		installed := st["installed"] == true
-		// version 恒空是「容器化宿主无 traefik 二进制」的既定口径（D16）
+		// version is always empty by convention for containerized hosts without a traefik binary (D16)
 		ok := hit && dynMeta == *dynDir && backend == "traefik" && mode == "hot" &&
 			confDir == *dynDir && installed && version == "" && count == 0
 		check(name, ok, fmt.Sprintf("dynamicDir=%q backend=%q reloadMode=%q confDir=%q version=%q(容器化宿主恒空) siteCount=%d",
 			dynMeta, backend, mode, confDir, version, count))
 	}()
 
-	// ---- T2 新增站点：落盘 → 路由注册 → 端到端命中 ----
+	// ---- T2 add site: render to disk -> route registered -> e2e hit ----
 	func() {
 		name := "T2 新增站点热加载生效（渲染落盘 → Traefik 路由 → 端到端）"
 		resp, err := applySite("s1", map[string]interface{}{
@@ -474,7 +474,7 @@ func main() {
 			check(name, false, fmt.Sprintf("apply 响应 file=%q", file))
 			return
 		}
-		// 落盘内容：首行 meta JSON roundtrip + 渲染体
+		// On-disk content: first-line meta JSON roundtrip + rendered body
 		b, err := os.ReadFile(siteFile("s1"))
 		if err != nil {
 			check(name, false, "宿主动态目录无片段文件: "+err.Error())
@@ -491,7 +491,7 @@ func main() {
 			check(name, false, "meta JSON 回读不符: "+truncate(lines[0], 160))
 			return
 		}
-		// Traefik 路由注册（热加载直接证据）+ 端到端（双域名 rule）
+		// Traefik route registration (direct hot-reload evidence) + e2e (two-domain rule)
 		if !waitRouter("cockpit-s1", "Host(`s1.accept.test`)", 10*time.Second) {
 			check(name, false, "Traefik /api/http/routers 未出现 cockpit-s1（热加载未生效）")
 			return
@@ -507,7 +507,7 @@ func main() {
 			fmt.Sprintf("端到端命中上游 A（s1/alt1 双域名各 %d，body=%q）", code, truncate(body, 40)))
 	}()
 
-	// ---- T3 修改站点：upstream 切换热加载 ----
+	// ---- T3 edit site: upstream switch hot reload ----
 	func() {
 		name := "T3 修改站点热加载生效（upstream A→B，无 reload 命令）"
 		if _, err := applySite("s1", map[string]interface{}{
@@ -524,7 +524,7 @@ func main() {
 			fmt.Sprintf("service url=%q → 端到端 body=%q（上游已切到 B）", url, truncate(body, 40)))
 	}()
 
-	// ---- T4 site.get meta 回读与渲染全文 ----
+	// ---- T4 site.get meta read-back and rendered full text ----
 	func() {
 		name := "T4 site.get 回读（meta 解析 + 渲染全文）"
 		m, err := rest(http.MethodGet, "/api/agents/"+*agentID+"/proxy/sites/s1", nil)
@@ -542,7 +542,7 @@ func main() {
 			up, len(names), strings.Contains(content, "cockpit-s1")))
 	}()
 
-	// ---- T5 https：301 跳转 + 证书文件引用加载 ----
+	// ---- T5 https: 301 redirect + cert file reference loading ----
 	func() {
 		name := "T5 https 站点（301 永久跳转 + 证书文件引用被 Traefik 加载）"
 		if _, err := applySite("s2", map[string]interface{}{
@@ -559,8 +559,8 @@ func main() {
 			check(name, false, "websecure 路由未注册")
 			return
 		}
-		// http → 301 permanent（Traefik redirectScheme permanent=true 实测口径，
-		// 非 308——设计文档原表述已一并修正）
+		// http -> 301 permanent (measured Traefik redirectScheme permanent=true
+		// behavior, not 308 -- the design doc wording was corrected accordingly)
 		req, _ := http.NewRequest(http.MethodGet, *webEP+"/", nil)
 		req.Host = "s2.accept.test"
 		resp, err := noRedir.Do(req)
@@ -571,7 +571,7 @@ func main() {
 			loc = resp.Header.Get("Location")
 			resp.Body.Close()
 		}
-		// https：自有 CA 握手（证明引用的证书文件真被加载）+ 端到端
+		// https: own-CA handshake (proves the referenced cert file is really loaded) + e2e
 		hcode, hbody, herr := viaTraefikTLS("s2.accept.test", "/")
 		tlsOK := herr == nil && hcode == 200 && strings.Contains(hbody, "BACKEND-A")
 		detail := fmt.Sprintf("http=%d Location=%q；https=%d body=%q err=%v", code, loc, hcode, truncate(hbody, 40), herr)
@@ -579,7 +579,7 @@ func main() {
 			detail+"（CA 握手成功 = 动态配置引用的证书文件已被加载）")
 	}()
 
-	// ---- T6 extra 拒绝 ----
+	// ---- T6 extra refusal ----
 	func() {
 		name := "T6 extra 拒绝（traefik 无 nginx 直通口，D14 注入面）"
 		_, err := applySite("s3", map[string]interface{}{
@@ -596,17 +596,17 @@ func main() {
 			fmt.Sprintf("err=%v 未落盘=%v 未入列=%v", err != nil, os.IsNotExist(statErr), !listed))
 	}()
 
-	// ---- T7 坏文件热更新真实语义（修正 D13「局部隔离」口径）----
+	// ---- T7 broken-file hot-update real semantics (corrects the D13 "local isolation" claim) ----
 	func() {
 		name := "T7 坏文件语义（冻结整目录热更新、存量 last-good 照常、修复即解冻）"
 		broken := filepath.Join(*dynDir, "user-broken.yml")
-		// a) 坏用户文件在场：面板更新照常落盘，但 Traefik 拒载整目录
-		//    （watcher callback 整体失败）——s1 仍服务末次有效配置（upstream=B）
+		// a) broken user file present: panel updates still land on disk, but Traefik
+		//    refuses the whole dir (watcher callback fails as a whole) -- s1 keeps last-good (upstream=B)
 		if err := os.WriteFile(broken, []byte("http:\n  routers: {{{{\n"), 0o644); err != nil {
 			check(name, false, "写坏文件失败: "+err.Error())
 			return
 		}
-		time.Sleep(2 * time.Second) // 给 watch 一轮，让坏文件先触发冻结
+		time.Sleep(2 * time.Second) // give the watcher one round so the broken file triggers the freeze first
 		if _, err := applySite("s1", map[string]interface{}{
 			"serverNames": []string{"s1.accept.test", "alt1.accept.test"},
 			"upstream":    upstreamA,
@@ -623,18 +623,18 @@ func main() {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
-		time.Sleep(3 * time.Second) // 冻结观察窗：正常热加载 <1s 应已生效
+		time.Sleep(3 * time.Second) // freeze observation window: normal hot reload applies in <1s
 		frozenCode, frozenBody := viaTraefik("s1.accept.test")
 		frozen := diskA && frozenCode == 200 && strings.Contains(frozenBody, "BACKEND-B")
 		ev("      冻结证据：落盘 upstream=A 而 s1 实际仍服务 %q（%d）——整目录热更新被拒载", truncate(frozenBody, 20), frozenCode)
 
-		// b) rm 坏文件 → 下一轮 watch 事件自动解冻，冻结期积压的更新生效
+		// b) rm the broken file -> the next watch event auto-unfreezes and updates queued during the freeze take effect
 		_ = os.Remove(broken)
 		code, body := pollViaTraefik("s1.accept.test", 200, "BACKEND-A", 10*time.Second)
 		healed := code == 200 && strings.Contains(body, "BACKEND-A")
 
-		// c) cockpit 片段被手改坏：同样冻结——新站点 s5 拒载（404），
-		//    但存量站点照常服务（s1 last-good、s2 https），日志点名坏文件
+		// c) a cockpit fragment hand-broken: same freeze -- new site s5 is refused (404),
+		//    while existing sites keep serving (s1 last-good, s2 https); the log names the bad file
 		if err := os.WriteFile(siteFile("s1"), []byte("::: not yaml at all ::: [\n"), 0o644); err != nil {
 			check(name, false, "手改坏 s1 失败: "+err.Error())
 			return
@@ -648,17 +648,17 @@ func main() {
 			check(name, false, "坏片段在场时下发新站点 s5: "+err.Error())
 			return
 		}
-		time.Sleep(3 * time.Second) // 冻结期观察窗：s5 不应注册
+		time.Sleep(3 * time.Second) // freeze-window observation: s5 must not register
 		s5code, _ := viaTraefik("s5.accept.test")
 		s1code, s1body := viaTraefik("s1.accept.test")
 		s2code, _, _ := viaTraefikTLS("s2.accept.test", "/")
-		lastGood := s1code == 200 && strings.Contains(s1body, "BACKEND-A") // b) 解冻后 s1=A 即 last-good
+		lastGood := s1code == 200 && strings.Contains(s1body, "BACKEND-A") // after b) unfreeze s1=A means last-good
 		logOut, _ := exec.Command("docker", "logs", "cockpit-acc-traefik").CombinedOutput()
 		logHit := strings.Contains(string(logOut), "user-broken") || strings.Contains(string(logOut), "cockpit-site-s1")
 		ev("      s5(新)=%d（冻结拒载）s1(存量)=%d %q s2(https 存量)=%d 日志点名坏文件=%v",
 			s5code, s1code, truncate(s1body, 20), s2code, logHit)
 
-		// d) 面板重下发 s1（有效内容覆盖坏片段）→ 解冻，冻结期积压的 s5 一并生效
+		// d) panel re-applies s1 (valid content overwrites the bad fragment) -> unfreeze; the queued s5 takes effect too
 		if _, err := applySite("s1", map[string]interface{}{
 			"serverNames": []string{"s1.accept.test", "alt1.accept.test"},
 			"upstream":    upstreamB,
@@ -677,18 +677,18 @@ func main() {
 			"冻结=%v 解冻(rm坏文件)=%v 冻结期新站点404=%v 存量last-good=%v https存量=%v 日志点名=%v 重下发治愈=%v 积压生效=%v",
 			frozen, healed, s5code == 404, lastGood, s2code == 200, logHit,
 			rCode == 200 && strings.Contains(rBody, "BACKEND-B"), s5code2 == 200))
-		// 清掉 s5（后续 drift/删除场景不留杂音）
+		// clean up s5 (keep later drift/delete scenarios noise-free)
 		if err := deleteSite("s5"); err != nil {
 			ev("[WARN] 清理 s5: %v", err)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}()
 
-	// ---- T8 drift 四态 + record ----
+	// ---- T8 drift four states + record ----
 	func() {
 		name := "T8 drift 四态（drifted/ok/missing/no_baseline/error）与 record"
-		// 前置：T7 已把 s1 恢复为有效内容且基线同步。手改 s1 追加一行注释
-		// ——合法 YAML（路由不受影响、不触发冻结），原始字节与基线不符 → drifted
+		// Precondition: T7 restored s1 to valid content with baseline in sync. Hand-edit
+		// appends one comment line -- legal YAML (routes unaffected, no freeze); raw bytes differ from baseline -> drifted
 		if b, err := os.ReadFile(siteFile("s1")); err == nil {
 			_ = os.WriteFile(siteFile("s1"), append(b, []byte("# hand-edit drift\n")...), 0o644)
 		}
@@ -703,14 +703,14 @@ func main() {
 			check(name, false, fmt.Sprintf("初始态不符：s1=%q（want drifted，T7b 手改）s2=%q（want ok）", st1, st2))
 			return
 		}
-		// record「以当前为准」：手改坏的内容成为新基线
+		// record "take current as baseline": the hand-broken content becomes the new baseline
 		if _, err := rest(http.MethodPost, "/api/agents/"+*agentID+"/drift/record",
 			map[string]string{"kind": "traefik", "name": "s1"}); err != nil {
 			check(name, false, "record s1: "+err.Error())
 			return
 		}
 		st1b, _ := driftStatus("s1")
-		// 面板重下发恢复 s1（真实恢复路径：apply 覆盖坏内容 + 重建基线）
+		// panel re-applies to recover s1 (real recovery path: apply overwrites the bad content + rebuilds the baseline)
 		if _, err := applySite("s1", map[string]interface{}{
 			"serverNames": []string{"s1.accept.test", "alt1.accept.test"},
 			"upstream":    upstreamB,
@@ -721,14 +721,14 @@ func main() {
 		}
 		st1c, _ := driftStatus("s1")
 		code, body := pollViaTraefik("s1.accept.test", 200, "BACKEND-B", 10*time.Second)
-		// missing：基线在、文件被手删
+		// missing: baseline present, file hand-deleted
 		_ = os.Remove(siteFile("s2"))
 		stMiss, _ := driftStatus("s2")
-		// no_baseline：绕过面板手放一个片段（内容随意——drift 只看原始字节 hash）
+		// no_baseline: drop a fragment manually bypassing the panel (content arbitrary -- drift only hashes raw bytes)
 		s1Bytes, _ := os.ReadFile(siteFile("s1"))
 		_ = os.WriteFile(siteFile("s4"), s1Bytes, 0o644)
 		stNB, _ := driftStatus("s4")
-		// error：读失败（非 root 下 chmod 000）
+		// error: read fails (chmod 000 when not root)
 		_ = os.Chmod(siteFile("s4"), 0o000)
 		stErr, _ := driftStatus("s4")
 		_ = os.Chmod(siteFile("s4"), 0o644)
@@ -741,7 +741,7 @@ func main() {
 			st1, st1b, st1c, stMiss, stNB, stErr))
 	}()
 
-	// ---- T9 删除站点 ----
+	// ---- T9 delete site ----
 	func() {
 		name := "T9 删除站点热加载生效（文件/路由/列表三面摘除）"
 		if err := deleteSite("s1"); err != nil {
@@ -757,7 +757,7 @@ func main() {
 			fmt.Sprintf("文件已删=%v 路由已摘=%v 端到端=%d 列表不含=%v", os.IsNotExist(statErr), gone, code, !s1Listed))
 	}()
 
-	// ---- T10 审计留痕 ----
+	// ---- T10 audit trail ----
 	func() {
 		name := "T10 审计留痕（proxy_apply/proxy_delete/drift_record）"
 		m, err := rest(http.MethodGet, "/api/admin/audit/logs?page_size=100", nil)
@@ -766,7 +766,7 @@ func main() {
 			return
 		}
 		have := map[string]bool{"apply_s1": false, "apply_s2": false, "delete_s1": false, "record_s1": false}
-		if arr, ok := m["data"].([]interface{}); ok { // 审计列表响应键是 data（非 logs）
+		if arr, ok := m["data"].([]interface{}); ok { // audit list response key is data (not logs)
 			for _, e := range arr {
 				l, _ := e.(map[string]interface{})
 				action, _ := l["action"].(string)
@@ -791,7 +791,7 @@ func main() {
 			have["apply_s1"], have["apply_s2"], have["delete_s1"], have["record_s1"]))
 	}()
 
-	// Traefik 运行日志整卷入证据（坏文件报错等原始记录）
+	// pull the whole Traefik runtime log into evidence (raw records like broken-file errors)
 	if out, err := exec.Command("docker", "logs", "cockpit-acc-traefik").CombinedOutput(); err == nil {
 		_ = os.WriteFile(filepath.Join(*evDir, "traefik.log"), out, 0o644)
 	}

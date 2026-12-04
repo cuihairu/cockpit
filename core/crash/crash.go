@@ -1,22 +1,22 @@
-// Package crash 崩溃采集留位（agent-core ① 通用能力层）：仅落事件模型与
-// 上报契约占位，不实现采集——分级方案（panic 钩子/信号栈转储/核心转储脱敏
-// 上传）按调研另批立项（对标 croupier crash-capture-survey 节奏）。事件模型
-// 先行固定，避免后续批次翻转调用方契约。
+// Package crash crash-collection placeholder (agent-core ① common capability layer): it only lands the event model and
+// the reporting contract as placeholders, with no collection implemented -- the tiered plan (panic hooks / signal stack dumps / core dump sanitization
+// upload) is scheduled in a separate batch after research (following the croupier crash-capture-survey cadence). The event model
+// is fixed first to avoid flipping the caller contract in later batches.
 package crash
 
 import "time"
 
-// Event 一次崩溃/异常退出事件（字段占位，采集实现批次补齐；与退出语义契约
-// 对齐——优雅退出不产生本事件，崩溃/硬杀才产生）。
+// Event is one crash/abnormal-exit event (fields are placeholders, filled in by the collection implementation batch; aligned with
+// the exit-semantics contract -- a graceful exit does not produce this event, only a crash/hard kill does).
 type Event struct {
 	Kind       string    // panic / signal / watchdog …
-	Message    string    // 一线错误信息
-	Stack      []byte    // 调用栈快照（脱敏由实现批次负责）
-	OccurredAt time.Time // 事件时刻
+	Message    string    // first-line error message
+	Stack      []byte    // call-stack snapshot (sanitization is the implementation batch's job)
+	OccurredAt time.Time // event moment
 }
 
-// Reporter 崩溃事件上报契约：本地留痕 + 统一上行的组装由实现批次决定，
-// core 只定义方向（实现方可内部走 report.Upstream，core 不反向依赖）。
+// Reporter is the crash event reporting contract: the assembly of local persistence + unified
+// upstream is decided by the implementation batch; core only defines the direction (an implementation may use report.Upstream internally).
 type Reporter interface {
 	Report(Event)
 }

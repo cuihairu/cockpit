@@ -1,6 +1,6 @@
-// Package heartbeat 心跳与存活（agent-core ① 通用能力层）：周期组包入队
-// 统一上行；未注册静默跳过；发送失败触发重连回调。快照事实（ID/启动时刻/
-// 服务面/系统信息）由装配方注入，core 零业务、零平台分支。
+// Package heartbeat heartbeat and liveness (agent-core ① common capability layer): periodically
+// packages and enqueues to the unified upstream; silently skips when not registered; a send failure triggers the reconnect callback. Snapshot facts (ID / start time /
+// service surface / system info) are injected by the assembler; core stays zero-business, zero-platform.
 package heartbeat
 
 import (
@@ -11,31 +11,31 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Options 快照事实与处置注入口（均可省：省即对应能力不存在——
-// Registered 缺省视为未注册静默跳过）。
+// Options are the injection points for snapshot facts and handling (all optional: omitting one means the corresponding
+// capability does not exist -- a missing Registered is treated as unregistered and silently skipped).
 type Options struct {
 	AgentID    func() string
 	StartedAt  func() time.Time
 	Services   func() []protocol.RemoteServicePayload
-	SystemInfo func() interface{} // nil 不带 systemInfo 字段（原 collector nil 语义）
+	SystemInfo func() interface{} // nil carries no systemInfo field (the original collector nil semantics)
 	Registered func() bool
 	Send       func(*protocol.Message) error
 	OnSendFail func()
 }
 
-// Loop 心跳循环。
+// Loop is the heartbeat loop.
 type Loop struct {
 	ctx context.Context
 	o   Options
 }
 
-// New 装配。
+// New assembles the loop.
 func New(ctx context.Context, o Options) *Loop {
 	return &Loop{ctx: ctx, o: o}
 }
 
-// Run 心跳循环直至 ctx 取消。interval 入参在 Run 时读取（包级 var 注入
-// 点惯例：测试可在 New 之后、go Run 之前改值）。
+// Run runs the heartbeat loop until ctx is canceled. The interval argument is read when Run starts
+// (the package-level var injection-point convention: a test may change the value after New and before go Run).
 func (l *Loop) Run(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -50,7 +50,7 @@ func (l *Loop) Run(interval time.Duration) {
 	}
 }
 
-// Beat 单次心跳：未注册静默跳过；否则组包入队，失败触发重连回调。
+// Beat is one heartbeat: silently skips when not registered; otherwise packages and enqueues, and a failure triggers the reconnect callback.
 func (l *Loop) Beat() {
 	if l.o.Registered == nil || !l.o.Registered() {
 		return
@@ -60,7 +60,7 @@ func (l *Loop) Beat() {
 		"agentId":   l.o.AgentID(),
 		"status":    "online",
 		"startedAt": l.o.StartedAt().Unix(),
-		// 服务面回带缓存（后台重探测，这里不发探测请求）
+		// the service surface is carried back from the cache (background re-probing; no probe request is sent here)
 		"services": l.o.Services(),
 	}
 	if l.o.SystemInfo != nil {

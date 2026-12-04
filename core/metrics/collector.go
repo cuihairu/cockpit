@@ -1,6 +1,6 @@
-// Package metrics 系统信息采集（agent-core ① 通用能力层）：gopsutil v3
-// CPU/内存/磁盘/网络/主机/负载采样（架构文档能力清单 #5，原地归位）。
-// 零业务、零平台分支；新依赖须过 OpenWrt 静态编译检查（CGO=0）。
+// Package metrics collects system information (agent-core ① general capability layer): gopsutil v3
+// CPU/memory/disk/network/host/load sampling (architecture doc capability list #5, in-place consolidation).
+// Zero business, zero platform branching; new dependencies must pass the OpenWrt static compilation check (CGO=0).
 package metrics
 
 import (
@@ -16,35 +16,35 @@ import (
 	"github.com/shirou/gopsutil/v3/net"
 )
 
-// Collector 系统信息采集器
+// Collector is the system information collector
 type Collector struct {
 	lastNetBytesSent uint64
 	lastNetBytesRecv uint64
 	lastNetTime      time.Time
 }
 
-// NewCollector 创建采集器
+// NewCollector creates a collector
 func NewCollector() *Collector {
 	return &Collector{
 		lastNetTime: time.Now(),
 	}
 }
 
-// Collect 采集系统信息
+// Collect collects system information
 func (c *Collector) Collect() *protocol.SystemInfoPayload {
 	info := &protocol.SystemInfoPayload{}
 
-	// 采集 CPU 信息
+	// collect CPU information
 	if cpuPercent, err := cpu.Percent(time.Second, false); err == nil && len(cpuPercent) > 0 {
 		info.CPUUsage = cpuPercent[0]
 	}
 	if cpuInfo, err := cpu.Counts(true); err == nil {
 		info.CPUCores = cpuInfo
 	}
-	// CPU 频率需要从 /proc/cpuinfo 读取，gopsutil 暂不支持跨平台
+	// CPU frequency must be read from /proc/cpuinfo; gopsutil does not support this cross-platform yet
 	info.CPUFreqMHz = 0
 
-	// 采集内存信息
+	// collect memory information
 	if memStat, err := mem.VirtualMemory(); err == nil {
 		info.MemTotal = memStat.Total
 		info.MemUsed = memStat.Used
@@ -52,7 +52,7 @@ func (c *Collector) Collect() *protocol.SystemInfoPayload {
 		info.MemUsagePercent = memStat.UsedPercent
 	}
 
-	// 采集磁盘信息（根分区）
+	// collect disk information (root partition)
 	if diskStat, err := disk.Usage("/"); err == nil {
 		info.DiskTotal = diskStat.Total
 		info.DiskUsed = diskStat.Used
@@ -60,7 +60,7 @@ func (c *Collector) Collect() *protocol.SystemInfoPayload {
 		info.DiskUsagePercent = diskStat.UsedPercent
 	}
 
-	// 采集网络信息
+	// collect network information
 	if netStats, err := net.IOCounters(false); err == nil && len(netStats) > 0 {
 		totalSent := uint64(0)
 		totalRecv := uint64(0)
@@ -75,7 +75,7 @@ func (c *Collector) Collect() *protocol.SystemInfoPayload {
 		c.lastNetTime = time.Now()
 	}
 
-	// 采集主机信息
+	// collect host information
 	if hostInfo, err := host.Info(); err == nil {
 		info.OSName = hostInfo.OS
 		info.OSVersion = hostInfo.PlatformVersion
@@ -84,7 +84,7 @@ func (c *Collector) Collect() *protocol.SystemInfoPayload {
 		info.Hostname = hostInfo.Hostname
 	}
 
-	// 采集负载信息（仅 Unix-like 系统）
+	// collect load information (Unix-like systems only)
 	if loadStat, err := load.Avg(); err == nil {
 		info.Load1 = loadStat.Load1
 		info.Load5 = loadStat.Load5
@@ -94,16 +94,16 @@ func (c *Collector) Collect() *protocol.SystemInfoPayload {
 	return info
 }
 
-// CollectBasic 采集基本信息（不阻塞）
+// CollectBasic collects basic information (non-blocking)
 func (c *Collector) CollectBasic() *protocol.SystemInfoPayload {
 	info := &protocol.SystemInfoPayload{}
 
-	// 采集 CPU 信息（快速采样）
+	// collect CPU information (fast sampling)
 	if cpuPercent, err := cpu.Percent(0, false); err == nil && len(cpuPercent) > 0 {
 		info.CPUUsage = cpuPercent[0]
 	}
 
-	// 采集内存信息
+	// collect memory information
 	if memStat, err := mem.VirtualMemory(); err == nil {
 		info.MemTotal = memStat.Total
 		info.MemUsed = memStat.Used
@@ -111,7 +111,7 @@ func (c *Collector) CollectBasic() *protocol.SystemInfoPayload {
 		info.MemUsagePercent = memStat.UsedPercent
 	}
 
-	// 采集磁盘信息
+	// collect disk information
 	if diskStat, err := disk.Usage("/"); err == nil {
 		info.DiskTotal = diskStat.Total
 		info.DiskUsed = diskStat.Used
@@ -119,7 +119,7 @@ func (c *Collector) CollectBasic() *protocol.SystemInfoPayload {
 		info.DiskUsagePercent = diskStat.UsedPercent
 	}
 
-	// 主机信息通常不变，可以在初始化时缓存
+	// host information usually does not change and can be cached during initialization
 	if hostInfo, err := host.Info(); err == nil {
 		info.OSName = hostInfo.OS
 		info.OSVersion = hostInfo.PlatformVersion
@@ -131,7 +131,7 @@ func (c *Collector) CollectBasic() *protocol.SystemInfoPayload {
 	return info
 }
 
-// GetRuntimeInfo 获取运行时信息
+// GetRuntimeInfo returns runtime information
 func GetRuntimeInfo() map[string]interface{} {
 	return map[string]interface{}{
 		"goVersion":  runtime.Version(),
@@ -142,17 +142,17 @@ func GetRuntimeInfo() map[string]interface{} {
 	}
 }
 
-// GetCPUInfo 获取详细 CPU 信息
+// GetCPUInfo returns detailed CPU information
 func GetCPUInfo() ([]cpu.InfoStat, error) {
 	return cpu.Info()
 }
 
-// GetDiskPartitions 获取磁盘分区信息
+// GetDiskPartitions returns disk partition information
 func GetDiskPartitions() ([]disk.PartitionStat, error) {
 	return disk.Partitions(true)
 }
 
-// GetNetInterfaces 获取网络接口信息
+// GetNetInterfaces returns network interface information
 func GetNetInterfaces() ([]net.InterfaceStat, error) {
 	return net.Interfaces()
 }

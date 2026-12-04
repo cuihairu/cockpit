@@ -12,7 +12,7 @@ const ConnectionPanel = ({
   protocol: 'ssh' | 'rdp' | 'vnc'
   service?: RemoteService
   onConnect: () => void
-  /** 兜底入口（SSH：guacd 不可用时经 agent 的 xterm.js 终端） */
+  /** Fallback entry (SSH: when guacd is unavailable, goes through the agent's xterm.js terminal) */
   onFallback?: () => void
   fallbackLabel?: string
 }) => {

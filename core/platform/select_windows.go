@@ -9,9 +9,9 @@ import (
 	"github.com/cuihairu/cockpit/core/platform/windows"
 )
 
-// 编译期装配：GOOS 决定装哪个实现，运行时零分支。Host 契约在此组装，
-// leaf 只出原始事实（基元返回值）——leaf 命名 root 的 Paths 类型会与
-// 本文件的 import 成环。
+// Compile-time assembly: GOOS decides which implementation gets wired in, zero runtime branches. The Host contract is
+// assembled here, leaves only emit raw facts (primitive return values) — a leaf naming the root's Paths
+// type would create an import cycle with this file.
 func init() { Register(host{}) }
 
 type host struct{ windows.Host }
@@ -23,8 +23,8 @@ func (host) Paths() Paths {
 
 func (host) Signals() []os.Signal { return windows.GracefulSignals() }
 
-// Services 服务挂约（P7b）：SCM 交互层（leaf 原始事实 windows.Service）到
-// 挂约实体的适配。
+// Services service contract (P7b): adapter from the SCM interaction layer (the leaf raw fact windows.Service)
+// to the contract entity.
 func (host) Services() ServiceManager { return svcMgr{} }
 
 type svcMgr struct{}

@@ -1,7 +1,7 @@
 import type { OobRedirectApplyResult, OobRedirectSpec, OobRedirectListResult, OobRedirectSweepResult } from '@/types'
 import type { ApiCtx } from './core'
 
-// oob 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// oob domain API methods (split from api.ts by resource boundary; reattached to ApiService via prototype augmentation)
 export interface OobMethods {
     oobRedirectApply(input: {
     agentId: string

@@ -1,4 +1,4 @@
-// REST 客户端、备份视图解析与配置/运行/恢复 API 封装（自 main.go 按职责拆分）。
+// REST client, backup view parsing and config/run/restore API wrappers (split out of main.go by responsibility).
 package main
 
 import (
@@ -18,7 +18,7 @@ var (
 	httpCli = &http.Client{Timeout: 10 * time.Minute}
 )
 
-// ---------- REST 层 ----------
+// ---------- REST layer ----------
 
 func u(path string) string { return *apiBase + path }
 
@@ -65,7 +65,7 @@ func loginAs(user, pass string) (string, error) {
 	return out.Token, nil
 }
 
-// ---------- 解析层 ----------
+// ---------- parsing layer ----------
 
 type backupConfig struct {
 	ID         uint     `json:"id"`
@@ -148,7 +148,7 @@ func parseTask(raw []byte) (taskView, error) {
 	return t, nil
 }
 
-// ---------- 配置/运行/恢复 API 封装 ----------
+// ---------- config/run/restore API wrappers ----------
 
 func newConfig(name string, sources []string, dest, schedule string, retention int) (*backupConfig, error) {
 	body := map[string]interface{}{
@@ -187,7 +187,7 @@ func runsOf(cfgID uint) ([]backupRun, error) {
 	return parseRuns(raw)
 }
 
-// waitTerminalRun 轮询该配置运行历史最新一条直到终态
+// waitTerminalRun polls the latest entry of this config's run history until it reaches a terminal state
 func waitTerminalRun(cfgID uint, deadline time.Time) (backupRun, error) {
 	var last string
 	for time.Now().Before(deadline) {
@@ -222,7 +222,7 @@ func filesOf(cfgID uint) ([]backupFile, error) {
 	return parseFiles(raw)
 }
 
-// downloadBackup 拉取备份文件：w 非 nil 时流式写入（K6 大包边读边哈希不驻留）
+// downloadBackup fetches a backup file: streams into w when non-nil (K6 large packages hash while reading, never held in memory)
 func downloadBackup(cfgID uint, name string, w io.Writer) (int, int64, string, error) {
 	r, err := http.NewRequest(http.MethodGet,
 		u(fmt.Sprintf("/api/backups/configs/%d/files/download?name=%s", cfgID, url.QueryEscape(name))), nil)

@@ -1,31 +1,31 @@
 //go:build windows
 
-// Windows SCM 服务管理真实环境验收探针（acceptance-checklist「服务管理（三后端）」
-// Windows SCM 行、cockpit todo.md「Windows SCM 服务管理」条目、checklist:253）。
-// 经 provider 入口 WindowsServiceProvider 走生产同一条链。按提权需求分两层：
+// Windows SCM service-management real-environment acceptance probe (acceptance-checklist service
+// management (three backends) Windows SCM row, cockpit todo.md Windows SCM service management
+// entry, checklist:253). Production chain via provider entry WindowsServiceProvider; two layers:
 //
-//	【校验层·无需提权】validateWindowsServiceUnit 在 mgr.Connect 之前
-//	  （service_windows_scm.go:104），故动词白名单/非法名/未知动词三类拒绝
-//	  在非管理员会话即可实测：
-//	  T1 reload 被白名单拒绝（checklist:249「reload 确认隐藏」后端半）
-//	  T2 非法 unit 名（../etc/passwd）在管理器前拒绝
-//	  T3 未知动词在管理器前拒绝
-//	  T4 无权限报错透传机制：对真实 SCM connect 的 Access is denied 原文
-//	     经 %w 透传到 provider（不被吞），即「报错透传」链路本身可证
+//	[validation layer, no elevation] validateWindowsServiceUnit runs before mgr.Connect
+//	  (service_windows_scm.go:104), so the verb-whitelist / illegal-name / unknown-verb
+//	  rejections are all testable in a non-admin session:
+//	  T1 reload rejected by the whitelist (backend half of checklist:249 reload-confirm hidden)
+//	  T2 illegal unit name (../etc/passwd) rejected before the manager
+//	  T3 unknown verb rejected before the manager
+//	  T4 no-permission error passthrough: the verbatim Access is denied from a real SCM connect
+//	     reaches the provider wrapped via %w (not swallowed), proving the error-passthrough chain
 //
-//	【SCM 连接层·需提权 admin】mgr.Connect() 申请 SC_MANAGER_ALL_ACCESS，
-//	  非管理员 token 直接 Access is denied（scm.go:61 mgr.Connect）。提权会话
-//	  下另建独占验收测试服务（镜像 systemd 侧 cockpit-acc-* 惯例）：
-//	    cockpit-acc-scm      正常 helper（stop 立即收敛）— 启停/自启/restart
-//	    cockpit-acc-scm-hang 挂死 helper（stop 报 StopPending 永不收敛）
-//	      — 确定性构造 restart 的 30s 等待超时路径（scmStopAndWait）
-//	  实测 list/启停/自启切换/restart 30s 超时路径 + 服务级 ACL 拒绝透传
-//	  （WinDefend）。不动业务服务；WinDefend stop 在 tamper protection
-//	  开启时预期被拒（若意外成功则立即启动还原并如实 FAIL）。
-//	  结束后 taskkill + sc delete 清理，provider list 复验服务已消失。
+//	[SCM connect layer, needs admin] mgr.Connect() requests SC_MANAGER_ALL_ACCESS; a non-admin
+//	  token gets Access is denied right away (scm.go:61 mgr.Connect). An elevated session also
+//	  creates dedicated acceptance-only services (mirroring the systemd-side cockpit-acc-* convention):
+//	    cockpit-acc-scm      normal helper (stop settles at once) - start/stop/autostart/restart
+//	    cockpit-acc-scm-hang hung helper (stop reports StopPending and never settles)
+//	      - deterministic construction of the restart 30s wait-timeout path (scmStopAndWait)
+//	  Exercises list/start-stop/autostart toggle/restart 30s timeout path + service-level ACL
+//	  rejection passthrough (WinDefend). Business services untouched; a WinDefend stop is expected
+//	  to be refused with tamper protection on (if it unexpectedly succeeds, restore at once, FAIL).
+//	  Afterwards taskkill + sc delete cleanup; provider list re-verifies the services are gone.
 //
-// 证据落 .acceptance/services/evidence/（stdout 重定向 + scm-acc.log +
-// scm-list-elevated.json）。不 create/delete 业务服务。
+// Evidence lands in .acceptance/services/evidence/ (stdout redirect + scm-acc.log +
+// scm-list-elevated.json). Never create/delete business services.
 package main
 
 import (
@@ -62,45 +62,45 @@ const (
 	accSvcName  = "cockpit-acc-scm"
 	accHangName = "cockpit-acc-scm-hang"
 	accImage    = "scm-acc-svc.exe"
-	// 服务进程以 LocalSystem 跑，用户 profile 目录 ACL 不保证可写——日志落
-	// ProgramData（SYSTEM/Administrators 可写）
+	// The service process runs as LocalSystem; user-profile dir ACLs are not guaranteed writable —
+	// the log lands in ProgramData (writable by SYSTEM/Administrators)
 	accLogPath = `C:\ProgramData\scm-acc.log`
 )
 
 func main() {
 	p := rpc.NewWindowsServiceProvider()
 
-	// ===== 校验层（无需提权，validate 在 connect 前）=====
+	// ===== validation layer (no elevation; validate runs before connect) =====
 
-	// T1 reload 被动词白名单拒绝
+	// T1 reload rejected by the verb whitelist
 	_, err := p.Call("action", map[string]interface{}{"name": "Spooler", "action": "reload"})
 	check("T1", "reload 被动词白名单拒绝（reload 隐藏后端半）",
 		err != nil && strings.Contains(err.Error(), "unsupported action"), errDetail(err))
 
-	// T2 非法 unit 名在管理器前拒绝
+	// T2 illegal unit name rejected before the manager
 	_, err = p.Call("action", map[string]interface{}{"name": "../etc/passwd", "action": "start"})
 	check("T2", "非法 unit 名被拒（路径穿越面）",
 		err != nil && strings.Contains(err.Error(), "invalid windows service name"), errDetail(err))
 
-	// T3 未知动词在管理器前拒绝
+	// T3 unknown verb rejected before the manager
 	_, err = p.Call("action", map[string]interface{}{"name": "Spooler", "action": "nuke"})
 	check("T3", "未知动词被拒",
 		err != nil && strings.Contains(err.Error(), "unsupported action"), errDetail(err))
 
-	// T4 无权限报错透传：真实 SCM connect 的 Access is denied 原文透传到 provider
+	// T4 no-permission error passthrough: verbatim Access is denied from a real SCM connect reaches the provider
 	_, err = p.Call("list", nil)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "access is denied") {
-		// 透传链路本身可证：SCM 原始错误未被吞、带 scm connect 上下文
+		// the passthrough chain itself is provable: the raw SCM error is not swallowed and carries scm connect context
 		check("T4", "SCM 无权限报错原文透传到 provider（Access is denied 未被吞）",
 			strings.Contains(err.Error(), "scm connect"), errDetail(err))
-		// SCM 连接层其余项需提权——如实标 BLOCKED，不伪造
+		// the rest of the SCM connect layer needs elevation — mark BLOCKED honestly, no faking
 		block("T5", "list/启停/自启/restart 30s 超时路径实测",
 			fmt.Sprintf("mgr.Connect 需 SC_MANAGER_ALL_ACCESS，本会话非提权（UAC），需 admin agent 复验；err=%s", errDetail(err)))
 	} else if err != nil {
-		// 连上了但别的错——不该发生于非提权，如实 FAIL
+		// connected but a different error — should not happen without elevation, FAIL honestly
 		check("T4", "SCM connect 结果符合预期", false, "意外错误: "+errDetail(err))
 	} else {
-		// 非提权却连上了（该会话实际有权限）——继续跑连接层实测
+		// connected without elevation (session actually has rights) — continue with the connect-layer tests
 		runElevated(p)
 	}
 
@@ -126,7 +126,7 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 	}
 	defer m.Disconnect()
 
-	// ===== setup：清残留 + 建两个 Manual 验收服务 =====
+	// ===== setup: clear leftovers + create the two Manual acceptance services =====
 	preClean()
 	defer postClean()
 
@@ -178,7 +178,7 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 	}
 	dumpList(units)
 
-	// ===== T6 status 概览 =====
+	// ===== T6 status overview =====
 	res, err = p.Call("status", nil)
 	if err != nil {
 		check("T6", "status 概览无错", false, errDetail(err))
@@ -190,7 +190,7 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 			fmt.Sprintf("total=%v active=%v enabled=%v", st["total"], st["active"], st["enabled"]))
 	}
 
-	// ===== T7 启动（含幂等）=====
+	// ===== T7 start (incl. idempotency) =====
 	if _, err := p.Call("action", map[string]interface{}{"name": accSvcName, "action": "start"}); err != nil {
 		check("T7a", "start 无错", false, errDetail(err))
 	} else {
@@ -204,7 +204,7 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 	check("T7c", "start 后 list=active(running)",
 		listState(p, accSvcName) == "active", "state="+listState(p, accSvcName))
 
-	// ===== T8 停止（含幂等）=====
+	// ===== T8 stop (incl. idempotency) =====
 	if _, err := p.Call("action", map[string]interface{}{"name": accSvcName, "action": "stop"}); err != nil {
 		check("T8a", "stop 无错", false, errDetail(err))
 	} else {
@@ -218,7 +218,7 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 	check("T8c", "stop 后 list=inactive(stopped)",
 		listState(p, accSvcName) == "inactive", "state="+listState(p, accSvcName))
 
-	// ===== T9 restart（停止态/运行态双路径 + PID 进程证明）=====
+	// ===== T9 restart (both stopped/running paths + PID process proof) =====
 	t0 := time.Now()
 	pidBefore := svcPid(m, accSvcName)
 	if _, err := p.Call("action", map[string]interface{}{"name": accSvcName, "action": "restart"}); err != nil {
@@ -243,7 +243,7 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 			fmt.Sprintf("等待 %v pid %d→%d", time.Since(t0).Round(time.Millisecond), pidBefore, pidAfter))
 	}
 
-	// ===== T10 hang 服务 restart → 30s 等待超时路径 =====
+	// ===== T10 hang service restart → 30s wait-timeout path =====
 	if _, err := p.Call("action", map[string]interface{}{"name": accHangName, "action": "start"}); err != nil {
 		check("T10", "hang 服务 start（构造超时前提）", false, errDetail(err))
 	} else if !waitState(p, accHangName, "active", 15*time.Second) {
@@ -263,13 +263,13 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 		killAccImage()
 	}
 
-	// ===== T11 自启切换（enable/disable 往返 + SCM 直读）=====
+	// ===== T11 autostart toggle (enable/disable round trip + direct SCM read) =====
 	_, err = p.Call("action", map[string]interface{}{"name": accSvcName, "action": "disable"})
 	ok1 := err == nil && listUnitFile(p, accSvcName) == "disabled" && scmStartType(m, accSvcName) == mgr.StartDisabled
 	_, err = p.Call("action", map[string]interface{}{"name": accSvcName, "action": "enable"})
 	ok2 := err == nil && listUnitFile(p, accSvcName) == "enabled" && scmStartType(m, accSvcName) == mgr.StartAutomatic
-	// 还原 Manual（安装初值），不残留 Automatic——与生产 scmSetStartType 同法：
-	// 先取全量 Config 只改 StartType 回写
+	// restore Manual (the install-time value), leave no Automatic behind — same approach as
+	// production scmSetStartType: fetch the full Config, change only StartType, write back
 	ok3 := false
 	if s, err := m.OpenService(accSvcName); err == nil {
 		if cfg, err := s.Config(); err == nil {
@@ -281,10 +281,10 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 	check("T11", "自启切换 disable/enable 往返（provider 字段 + SCM 直读）+ 还原 Manual",
 		ok1 && ok2 && ok3, fmt.Sprintf("disable=%v enable=%v restore=%v", ok1, ok2, ok3))
 
-	// ===== T12 无权限服务报错透传（服务级 ACL，elevated 下 connect 成功）=====
-	// 该机无 WinDefend（Server 2022 未装 Defender）——对 hang 服务 sdset 显式
-	// 拒绝 BA 组的 SERVICE_STOP（WP），构造确定性的服务级 ACL 拒绝；SD 写操作
-	// 是探针侧 setup 工具，被测链路仍是 provider→SCM 原文透传
+	// ===== T12 no-permission service error passthrough (service-level ACL; connect succeeds elevated) =====
+	// This host has no WinDefend (Server 2022 ships without Defender) — sdset on the hang service
+	// explicitly denies SERVICE_STOP (WP) to the BA group, constructing a deterministic service-level
+	// ACL denial; the SD write is probe-side setup, the chain under test stays provider→SCM passthrough
 	sdset := exec.Command("sc", "sdset", accHangName,
 		"D:(D;;WP;;;BA)(A;;CCLCSWRPDTLOCRRCSD;;;SY)(A;;CCLCSWRPDTLOCRRCSD;;;BA)")
 	if out, err := sdset.CombinedOutput(); err != nil {
@@ -301,12 +301,12 @@ func runElevated(p *rpc.WindowsServiceProvider) {
 		}
 	}
 
-	// ===== T13 清理核验 =====
+	// ===== T13 cleanup verification =====
 	postClean()
-	// Windows 对 marked-for-delete 是懒收敛（真机实测可达分钟级，属 SCM
-	// 数据库回收行为，不可压缩）：探针内可确定断言的是「删除已受理（exit
-	// 0 或 1072=已标记）+ 无残留进程」；1060 从 SCM 消失由证据侧事后轮询
-	// 复核（evidence post-check），不在探针内空转等待
+	// Windows converges marked-for-delete lazily (minutes on real machines; it is SCM database
+	// reclamation and cannot be compressed): what the probe can assert deterministically is
+	// "delete accepted (exit 0 or 1072=marked) + no leftover process"; 1060 (gone from SCM) is
+	// re-checked afterwards by the evidence post-check, no idle waiting inside the probe
 	markOK := true
 	for _, n := range []string{accSvcName, accHangName} {
 		if e := exitCode(exec.Command("sc", "delete", n).Run()); e != 0 && e != 1072 {
@@ -327,8 +327,8 @@ func preClean() {
 	os.Remove(accLogPath)
 	for _, n := range []string{accSvcName, accHangName} {
 		_ = exec.Command("sc", "delete", n).Run()
-		// Windows 对 marked-for-delete 是懒收敛（真机实测 >30s）：不等 1060
-		// 就 CreateService 会撞 ERROR_SERVICE_MARKED_FOR_DELETE（1072）
+		// Windows converges marked-for-delete lazily (>30s observed on real machines): creating
+		// without waiting for 1060 hits ERROR_SERVICE_MARKED_FOR_DELETE (1072)
 		for i := 0; i < 40 && exitCode(exec.Command("sc", "query", n).Run()) != 1060; i++ {
 			time.Sleep(3 * time.Second)
 		}
@@ -337,9 +337,9 @@ func preClean() {
 
 func postClean() {
 	killAccImage()
-	// sc delete 只需 DELETE 权，不受 T12 sdset 拒停 SDDL 影响（mgr.OpenService
-	// 恒申请 ALL_ACCESS，对 ACL 收紧的服务开不了句柄）；1072=已标记删除
-	//（重跑/defer 二次调用），属预期不告警
+	// sc delete only needs the DELETE right, unaffected by the T12 sdset stop-denial SDDL
+	// (mgr.OpenService always requests ALL_ACCESS and cannot open a handle to an ACL-tightened
+	// service); 1072=already marked for delete (rerun/second defer call), expected, no warning
 	for _, n := range []string{accSvcName, accHangName} {
 		if out, err := exec.Command("sc", "delete", n).CombinedOutput(); err != nil && exitCode(err) != 1072 {
 			fmt.Printf("CLEANUP-WARN sc delete %s: %v %s\n", n, err, strings.TrimSpace(string(out)))
@@ -347,7 +347,7 @@ func postClean() {
 	}
 }
 
-// exitCode 命令退出码（sc query 1060=服务未安装；无 ExitError 时 0/负）
+// exitCode command exit code (sc query 1060=service not installed; 0/negative without ExitError)
 func exitCode(err error) int {
 	if ee, ok := err.(*exec.ExitError); ok {
 		return ee.ExitCode()
@@ -359,10 +359,10 @@ func exitCode(err error) int {
 }
 
 func killAccImage() {
-	_ = exec.Command("taskkill", "/F", "/T", "/IM", accImage).Run() // 不在运行是正常情形
+	_ = exec.Command("taskkill", "/F", "/T", "/IM", accImage).Run() // not running is a normal case
 }
 
-// svcPid SCM Query 直读运行进程 PID（0=非 Running）
+// svcPid reads the running process PID directly via SCM Query (0=not Running)
 func svcPid(m *mgr.Mgr, name string) uint32 {
 	s, err := m.OpenService(name)
 	if err != nil {

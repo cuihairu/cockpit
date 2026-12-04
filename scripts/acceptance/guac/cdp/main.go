@@ -1,16 +1,16 @@
-// 远控三协议（Guacamole SSH/RDP/VNC）浏览器侧真机验收（CDP）。
+// Browser-side real-machine acceptance (CDP) for the three remote protocols (Guacamole SSH/RDP/VNC).
 //
-// 协议级探针（scripts/acceptance/guac/probe）已验 guacd 网关指令流；本脚本
-// 验 Web UI 全链路：真实 Chrome（chromedp/headless-shell 容器）经手写 CDP
-// 协议驱动（不引 chromedp 库，gorilla/websocket + 标准库）——
+// The protocol-level probe (scripts/acceptance/guac/probe) already covered the guacd gateway
+// command flow; this script verifies the full Web UI chain: a real Chrome (chromedp/headless-shell
+// container) driven by a hand-written CDP protocol client (no chromedp library; gorilla/websocket + stdlib) —
 //
-//	C1 登录 → C2 Workbench SSH Tab（detector remote-services 数据源）
-//	→ C3 GuacamoleModal SSH 私钥建连 + 终端打字 + top 全屏
-//	→ C4 .guac 录制 Web 回放（GuacPlayer）
-//	→ C5/C6 VNC/RDP 建连 → C7 内置终端（经 Agent）兜底入口。
+//	C1 login → C2 Workbench SSH Tab (detector remote-services data source)
+//	→ C3 GuacamoleModal SSH private-key connect + terminal typing + top fullscreen
+//	→ C4 .guac recording Web playback (GuacPlayer)
+//	→ C5/C6 VNC/RDP connect → C7 built-in terminal (via Agent) fallback entry.
 //
-// 截图 PNG + 断言日志落 .acceptance/guac/evidence/（cdp.log / cdp-*.png）。
-// 任何 FAIL → exit 1。
+// Screenshot PNGs + assertion logs land in .acceptance/guac/evidence/ (cdp.log / cdp-*.png).
+// Any FAIL → exit 1.
 package main
 
 import (
@@ -67,12 +67,12 @@ func check(name string, ok bool, detail string) {
 	ev("[%s] %s — %s", status, name, detail)
 }
 
-// 行为中性注入点（先例：guac/probe osExit、traefik/probe osExit、logs/probe
-// systemdRunCmd）——fatal 退出与 call 等待上限在单测注入桩覆盖分支，
-// 默认值即原行为
+// Behavior-neutral injection points (precedent: guac/probe osExit, traefik/probe osExit, logs/probe
+// systemdRunCmd) — fatal exit and the call wait cap cover their branches via injected stubs in unit
+// tests; defaults are the original behavior
 var (
 	osExit = os.Exit
-	// callWait 单请求等待上限（真机 30s；单测缩短以覆盖 timeout 分支）
+	// callWait per-request wait cap (30s on real machines; shortened in tests to cover the timeout branch)
 	callWait = 30 * time.Second
 )
 
@@ -81,7 +81,7 @@ func fatal(format string, args ...interface{}) {
 	osExit(2)
 }
 
-// ---------- CDP 客户端（手写，仅本验收用） ----------
+// ---------- CDP client (hand-written, for this acceptance only) ----------
 
 type cdpErr struct {
 	Code    int    `json:"code"`
@@ -103,8 +103,8 @@ type cdp struct {
 	pending map[int]chan cdpMsg
 }
 
-// newTab 经 HTTP /json/new 开一个 about:blank tab 并接其 WS 调试端点。
-// 注意必须 PUT（新版 Chrome 拒绝 GET /json/new）。返回 cdp 与 tab id（收尾关闭）。
+// newTab opens an about:blank tab via HTTP /json/new and attaches to its WS debug endpoint.
+// Must use PUT (newer Chrome rejects GET /json/new). Returns the cdp and tab id (closed at cleanup).
 func newTab(base string) (*cdp, string, error) {
 	resp, err := httpPutJSON(base + "/json/new?about:blank")
 	if err != nil {
@@ -121,14 +121,14 @@ func newTab(base string) (*cdp, string, error) {
 	if _, err := c.call("Page.enable", nil); err != nil {
 		return nil, tabID, err
 	}
-	// 清缓存 + 关掉 bounce（dist 重建后旧 bundle 命中 disk cache 会整个跑旧代码）
+	// clear cache + kill bounce (after a dist rebuild the stale bundle hits disk cache and old code runs wholesale)
 	_, _ = c.call("Network.enable", nil)
 	_, _ = c.call("Network.clearBrowserCache", nil)
 	_, _ = c.call("Network.setCacheDisabled", map[string]interface{}{"cacheDisabled": true})
 	return c, tabID, nil
 }
 
-// closeTab 关闭 tab（多轮运行防 tab 堆积拖垮 headless 渲染）
+// closeTab closes the tab (stops tab pileup across runs from dragging down headless rendering)
 func closeTab(base, tabID string) {
 	req, _ := http.NewRequest(http.MethodGet, base+"/json/close/"+tabID, nil)
 	resp, err := http.DefaultClient.Do(req)
@@ -137,8 +137,8 @@ func closeTab(base, tabID string) {
 	}
 }
 
-// closeAllTabs 清掉全部残留 tab（上轮 FAIL 走 os.Exit 跳过 defer 关闭，
-// headless-shell 多 tab 下渲染会僵死——空白页/截图超时的来源）
+// closeAllTabs clears all leftover tabs (a previous FAIL exits via os.Exit and skips deferred closes;
+// headless-shell rendering freezes with many tabs — the source of blank pages/screenshot timeouts)
 func closeAllTabs(base string) {
 	resp, err := http.Get(base + "/json/list")
 	if err != nil {
@@ -190,7 +190,7 @@ func (c *cdp) readLoop() {
 				ch <- m
 			}
 		}
-		// 事件（Page.loadEventFired 等）不订阅——加载就绪走 readyState 轮询
+		// events (Page.loadEventFired etc.) are not subscribed — load readiness polls readyState
 	}
 }
 
@@ -223,7 +223,7 @@ func raw(v map[string]interface{}) json.RawMessage {
 	return b
 }
 
-// eval 执行 JS 返回字符串值（returnByValue）；异常时返回错误
+// eval runs JS and returns the string value (returnByValue); returns an error on JS exception
 func (c *cdp) eval(expr string) (string, error) {
 	res, err := c.call("Runtime.evaluate", map[string]interface{}{
 		"expression":    expr,
@@ -250,11 +250,11 @@ func (c *cdp) eval(expr string) (string, error) {
 	if r.Result.Value == nil {
 		return "", nil
 	}
-	// bool → "true"/"false"（waitJS 判等）、string 原样、数字 Sprint
+	// bool → "true"/"false" (waitJS equality check), string as-is, numbers via Sprint
 	return fmt.Sprintf("%v", r.Result.Value), nil
 }
 
-// waitJS 轮询等待 JS 表达式为真
+// waitJS polls until the JS expression evaluates true
 func (c *cdp) waitJS(expr string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -271,7 +271,7 @@ func (c *cdp) navigate(url string) {
 		fatal("navigate %s: %v", url, err)
 	}
 	c.waitJS("document.readyState==='complete'", 15*time.Second)
-	time.Sleep(900 * time.Millisecond) // 等 React 挂载
+	time.Sleep(900 * time.Millisecond) // wait for React mount
 }
 
 func (c *cdp) screenshot(name string) {
@@ -300,7 +300,7 @@ func (c *cdp) screenshot(name string) {
 	ev("      证据截图: evidence/%s (%d bytes)", name, len(b))
 }
 
-// typeKey 单键：keyDown（可打印字符带 text，Chrome 派发 keypress）+ keyUp
+// typeKey single key: keyDown (printable chars carry text so Chrome dispatches keypress) + keyUp
 func (c *cdp) typeKey(key, text string, vk int) {
 	params := map[string]interface{}{"type": "keyDown", "key": key, "windowsVirtualKeyCode": vk}
 	if text != "" {
@@ -314,8 +314,8 @@ func (c *cdp) typeKey(key, text string, vk int) {
 	}
 }
 
-// typeText 逐字符真实键盘事件（guacamole-common-js keyboard 监听
-// keydown/keypress，CDP trusted 事件全走通；用于 Guacamole 终端与 xterm）
+// typeText per-character real keyboard events (guacamole-common-js keyboard listens on
+// keydown/keypress and CDP trusted events pass both; used for the Guacamole terminal and xterm)
 func (c *cdp) typeText(s string) {
 	for _, r := range s {
 		switch r {
@@ -332,10 +332,10 @@ func (c *cdp) typeText(s string) {
 
 func (c *cdp) pressEnter() { c.typeKey("Enter", "\r", 13) }
 
-// evalWrap 把一段 JS 片段包成立即执行返回字符串的形式（值 JSON 编码嵌入）
+// evalWrap wraps a JS snippet into an immediately-invoked form returning a string (value embedded JSON-encoded)
 func jsStr(s string) string { b, _ := json.Marshal(s); return string(b) }
 
-// fillReact 以原生 setter 写值并派发 input 事件（antd Form 受控组件路径）
+// fillReact sets the value via the native setter and dispatches an input event (antd Form controlled-component path)
 func (c *cdp) fill(selector, value string) bool {
 	expr := fmt.Sprintf(`(()=>{const el=document.querySelector(%s);if(!el)return 'NOEL';
 const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -354,8 +354,8 @@ el.dispatchEvent(new Event('input',{bubbles:true}));return 'OK'})()`,
 	return true
 }
 
-// clickBtnByText 找到文本匹配的 button 并点击。比较时两端都去所有空白——
-// JSX 文本与 antd 两字按钮空格（「连 接」）都会引入空白差异
+// clickBtnByText finds the button whose text matches and clicks it. All whitespace is stripped
+// from both sides before comparing (JSX text and antd two-char button spacing introduce diffs)
 func (c *cdp) clickBtnByText(text string) bool {
 	norm := strings.Map(func(r rune) rune {
 		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
@@ -372,7 +372,7 @@ func (c *cdp) clickBtnByText(text string) bool {
 	return true
 }
 
-// clickSel 点击选择器命中的首元素
+// clickSel clicks the first element matched by the selector
 func (c *cdp) clickSel(selector string) bool {
 	expr := fmt.Sprintf(`(()=>{const el=document.querySelector(%s);if(!el)return 'NOEL';el.click();return 'OK'})()`, jsStr(selector))
 	v, _ := c.eval(expr)
@@ -383,7 +383,7 @@ func (c *cdp) clickSel(selector string) bool {
 	return true
 }
 
-// closeModal 关 antd Modal（右上关闭钮）并等 DOM 摘除
+// closeModal closes the antd Modal (top-right close button) and waits for DOM removal
 func (c *cdp) closeModal() {
 	c.clickSel(".ant-modal-close")
 	c.waitJS("!document.querySelector('.ant-modal')", 5*time.Second)
@@ -397,7 +397,7 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// ---------- 场景 ----------
+// ---------- scenarios ----------
 
 func main() {
 	flag.Parse()
@@ -443,7 +443,7 @@ func main() {
 	markerPath := "/tmp/cdp_ui_ssh.txt"
 	_ = os.Remove(markerPath)
 
-	// ---- C1 登录 ----
+	// ---- C1 login ----
 	func() {
 		name := "C1 Web 登录（admin → Dashboard）"
 		c.navigate(*webBase + "/login")
@@ -471,16 +471,16 @@ func main() {
 		check(name, ok, "登录成功跳转 Dashboard（截图 cdp-01-login.png）")
 	}()
 
-	// ---- C2 Workbench SSH Tab：detector remote-services 数据进 UI ----
+	// ---- C2 Workbench SSH Tab: detector remote-services data reaching the UI ----
 	func() {
 		name := "C2 Workbench SSH Tab（remote-services 探测数据进 UI）"
 		c.navigate(*webBase + "/workbench")
-		// 等 agent 列表渲染（guac-acc-agent 在线）
+		// wait for the agent list to render (guac-acc-agent online)
 		if !c.waitJS(`document.body.innerText.includes('guac-acc-agent')`, 15*time.Second) {
 			check(name, false, "agent 列表未出现 guac-acc-agent")
 			return
 		}
-		// 切 SSH Tab（顶部按钮组点击会直接尝试建连，用 Tabs 页签看面板）
+		// switch to the SSH Tab (clicking the top button group attempts a connect right away; use the Tabs tab to inspect the panel)
 		c.eval(`[...document.querySelectorAll('.ant-tabs-tab')].find(t=>t.textContent.includes('SSH'))?.click()`)
 		if !c.waitJS(`document.body.innerText.includes('SSH 连接')`, 8*time.Second) {
 			check(name, false, "SSH Tab 面板（ConnectionPanel）未出现")
@@ -495,7 +495,7 @@ func main() {
 			fmt.Sprintf("面板=%q（host 127.0.0.1:22 来自 agent detector 端口探测；兜底入口按钮=%v）", truncate(txt, 200), hasFallback))
 	}()
 
-	// ---- C3 GuacamoleModal SSH：私钥建连 + 终端打字 + top 全屏 ----
+	// ---- C3 GuacamoleModal SSH: private-key connect + terminal typing + top fullscreen ----
 	func() {
 		name := "C3 SSH 私钥建连 + 终端打字（GuacamoleModal → guacd → 本机 sshd）"
 		c.eval(`[...document.querySelectorAll('.ant-tabs-tab')].find(t=>t.textContent.includes('SSH'))?.click()`)
@@ -519,14 +519,14 @@ func main() {
 			c.closeModal()
 			return
 		}
-		time.Sleep(4500 * time.Millisecond) // 本机 zsh 首登慢（同探针 S4 经验）
+		time.Sleep(4500 * time.Millisecond) // first login to local zsh is slow (same probe S4 finding)
 		c.screenshot("cdp-03b-guac-ssh-connected.png")
-		c.clickSel(".ant-modal canvas") // 聚焦 display（keyboard 绑定）
+		c.clickSel(".ant-modal canvas") // focus the display (keyboard binding)
 		time.Sleep(300 * time.Millisecond)
 		c.typeText("echo CDP-UI-SSH-OK > " + markerPath)
 		c.pressEnter()
 		got := ""
-		for i := 0; i < 5; i++ { // 慢 shell 兜底轮询
+		for i := 0; i < 5; i++ { // polling fallback for slow shells
 			time.Sleep(2 * time.Second)
 			b, err := os.ReadFile(markerPath)
 			if err == nil {
@@ -539,18 +539,18 @@ func main() {
 		check(name, got == "CDP-UI-SSH-OK",
 			fmt.Sprintf("终端打字 → 本机落盘回读=%q（UI→guacamole-common-js→guacd→sshd 全链）", got))
 
-		// top 全屏重绘（终端渲染证据）
+		// top fullscreen redraw (terminal rendering evidence)
 		c.typeText("top -d 1")
 		c.pressEnter()
 		time.Sleep(6 * time.Second)
 		c.screenshot("cdp-04-guac-ssh-top.png")
 		c.typeText("q")
 		time.Sleep(600 * time.Millisecond)
-		c.closeModal() // 触发断开 → guacd finalize 录制（C4 素材）
+		c.closeModal() // triggers disconnect → guacd recording finalize (C4 material)
 		time.Sleep(2500 * time.Millisecond)
 	}()
 
-	// ---- C4 .guac 录制 Web 回放（GuacPlayer） ----
+	// ---- C4 .guac recording Web playback (GuacPlayer) ----
 	func() {
 		name := "C4 .guac 录制 Web 回放（Recordings 页 GuacPlayer）"
 		c.navigate(*webBase + "/recordings")
@@ -559,9 +559,9 @@ func main() {
 			return
 		}
 		time.Sleep(800 * time.Millisecond)
-		// 找 format=guac 且非「进行中」的行（C3 刚结束的会话 collect/finalize
-		// 未收口前 blob 404，回放器停在「加载录制内容…」），点其「回放」。
-		// 轮询等 C3 会话收口（最多 ~20s）
+		// find the format=guac row that is not still in progress (right after C3 ends, before
+		// collect/finalize settles, the blob 404s and the player sticks on the loading-recording
+		// state); click its replay button. Poll until the C3 session settles (up to ~20s)
 		v := ""
 		for i := 0; i < 10; i++ {
 			v, _ = c.eval(`(()=>{const tr=[...document.querySelectorAll('.ant-table-tbody tr')].find(t=>t.textContent.includes('guac')&&!t.textContent.includes('进行中'));if(!tr)return 'NOROW';const b=[...tr.querySelectorAll('button')].find(x=>x.textContent.replace(/\s+/g,'')==='回放');if(!b)return 'NOBTN';b.click();return 'OK'})()`)
@@ -580,9 +580,9 @@ func main() {
 			check(name, false, fmt.Sprintf("回放 Modal 未出现 modals=%s body=%q", modals, truncate(body, 150)))
 			return
 		}
-		// Guacamole Display 在播放渲染首帧时才建 canvas（getElement() 初始是
-		// 空 div）。SessionRecording 分块异步解析 blob（262KB/块），解析未完
-		// 成时 play() 在 0 帧上立即 pause 且不自动重播——轮询重试点播放
+		// Guacamole Display only creates the canvas when the first frame renders (getElement()
+		// starts as an empty div). SessionRecording parses the blob asynchronously in chunks
+		// (262KB each); until parsing completes play() pauses at once on frame 0 without auto-resume — poll and retry play
 		time.Sleep(800 * time.Millisecond)
 		hasCanvas := false
 		for i := 0; i < 8; i++ {
@@ -591,13 +591,13 @@ func main() {
 				hasCanvas = true
 				break
 			}
-			// 解析中/已暂停：再等一轮重试（按钮回到「播放」态才可再点）
+			// parsing/paused: wait one more round before retrying (clickable again only once the button is back to the play state)
 			c.waitJS(`!![...document.querySelectorAll('.ant-modal button')].find(b=>b.textContent.includes('播放'))`, 2*time.Second)
 		}
 		if !hasCanvas {
 			mtxt, _ := c.eval(`document.querySelector('.ant-modal')?.innerText || '(no-modal)'`)
 			nc, _ := c.eval(`String(document.querySelectorAll('.ant-modal canvas').length)`)
-			// 页面侧 fetch 同一 URL 验证 blob 链路（状态/尺寸/内容头）
+			// page-side fetch of the same URL to verify the blob chain (status/size/content head)
 			sid, _ := c.eval(`(()=>{const tr=[...document.querySelectorAll('.ant-table-tbody tr')].find(t=>t.textContent.includes('guac')&&!t.textContent.includes('进行中'));return tr?tr.getAttribute('data-row-key')||'(no-key)':'(no-row)'})()`)
 			fetchDiag, _ := c.eval(fmt.Sprintf(`(async()=>{try{const t=localStorage.getItem('token');const r=await fetch('/api/recordings/%s/cast',{headers:{Authorization:'Bearer '+t}});const b=await r.blob();const head=await b.slice(0,40).text();return r.status+' size='+b.size+' type='+b.type+' head='+head}catch(e){return 'ERR '+e.message}})()`, func() string {
 				if sid == "(no-row)" || sid == "(no-key)" || sid == "" {
@@ -609,7 +609,7 @@ func main() {
 			c.closeModal()
 			return
 		}
-		time.Sleep(3000 * time.Millisecond) // 回放推进（渲染 C3 的终端画面）
+		time.Sleep(3000 * time.Millisecond) // let playback advance (renders the C3 terminal frame)
 		c.screenshot("cdp-05-recording-guac-playback.png")
 		canvasCount, _ := c.eval(`String(document.querySelectorAll('.ant-modal canvas').length)`)
 		check(name, true,
@@ -638,7 +638,7 @@ func main() {
 			c.closeModal()
 			return
 		}
-		time.Sleep(2500 * time.Millisecond) // 等桌面帧
+		time.Sleep(2500 * time.Millisecond) // wait for the desktop frame
 		c.screenshot("cdp-06-guac-vnc.png")
 		check(name, true, "VNC 桌面 canvas 渲染（Xvnc:5900 口令认证）")
 		c.closeModal()
@@ -662,14 +662,14 @@ func main() {
 			c.closeModal()
 			return
 		}
-		time.Sleep(3500 * time.Millisecond) // 登录屏帧
+		time.Sleep(3500 * time.Millisecond) // login screen frame
 		c.screenshot("cdp-07-guac-rdp.png")
 		check(name, true, "RDP 登录屏 canvas 渲染（xrdp:3389）")
 		c.closeModal()
 		time.Sleep(1500 * time.Millisecond)
 	}()
 
-	// ---- C7 内置终端（经 Agent）兜底入口 ----
+	// ---- C7 built-in terminal (via Agent) fallback entry ----
 	func() {
 		name := "C7 内置终端（经 Agent）兜底入口"
 		c.eval(`[...document.querySelectorAll('.ant-tabs-tab')].find(t=>t.textContent.includes('SSH'))?.click()`)
@@ -678,15 +678,15 @@ func main() {
 			return
 		}
 		c.clickBtnByText("内置终端（经 Agent）")
-		// TerminalModal 先渲染凭据表单（用户名/口令），连接后挂 xterm
+		// TerminalModal renders the credential form first (username/password); xterm mounts after connect
 		if !c.waitJS(`!!document.querySelector('input[placeholder="root"]') || !!document.querySelector('.xterm')`, 12*time.Second) {
 			check(name, false, "TerminalModal 未打开（凭据表单/xterm 均未出现）")
 			return
 		}
 		time.Sleep(1200 * time.Millisecond)
 		c.screenshot("cdp-08a-terminal-fallback-form.png")
-		// 填凭据并连接：入口走到 agent 直连 SSH 链路（协议级收口在探针 S15/S16，
-		// 此处证明 UI 入口 → 凭据表单 → 连接发起 → xterm 渲染）
+		// fill credentials and connect: the entry reaches the agent direct-SSH chain (protocol-level
+		// closure lives in probe S15/S16; this proves UI entry → credential form → connect start → xterm render)
 		c.fill(`input[placeholder="root"]`, *hostUser)
 		c.fill(`input[placeholder="登录口令"]`, "ui-acceptance-noop")
 		c.clickBtnByText("连接")

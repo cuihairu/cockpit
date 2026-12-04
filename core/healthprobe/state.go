@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// State 探测状态：Unknown 启动冷区（首轮未定性）、Healthy、Faulty。
+// State is the probe state: Unknown is the startup cold zone (first round not yet qualified), Healthy, Faulty.
 type State string
 
 const (
@@ -14,8 +14,8 @@ const (
 	StateFaulty  State = "faulty"
 )
 
-// Transition 状态迁移事件（仅 Faulty↔Healthy↔Unknown 间定性变化，窗口
-// 开合点）；上行与告警出口（Alerter）都挂它。
+// Transition is a state migration event (only qualitative changes between Faulty↔Healthy↔Unknown, i.e. window
+// open/close points); both the upstream outlet and the alerting outlet (Alerter) hook into it.
 type Transition struct {
 	Target    string
 	From, To  State
@@ -23,9 +23,9 @@ type Transition struct {
 	LastError string
 }
 
-// Snapshot 单目标当前观测面：语义、状态、状态起始时刻、最近一次探测结果
-// 与故障窗口（进行中 + 近期已关闭）；LastOK 即「最近活体时刻」（心跳语义
-// 的主读数，其余语义下也有用）。
+// Snapshot is one target's current observation surface: semantics, state, state start time, latest probe result
+// and fault windows (in progress + recently closed); LastOK is the "most recent live moment" (the primary reading under heartbeat semantics
+// but also useful under other semantics).
 type Snapshot struct {
 	Target      string    `json:"target"`
 	Semantics   Semantics `json:"semantics,omitempty"`
@@ -34,19 +34,19 @@ type Snapshot struct {
 	LastChecked time.Time `json:"lastChecked"`
 	LastOK      time.Time `json:"lastOk,omitempty"`
 	LastError   string    `json:"lastError,omitempty"`
-	// Fails 自上次成功以来的连续失败数：跨状态迁移持续累计（迁移只定性
-	// 不清零），故障持续期给上行「已连败几次」读数，成功即清零。心跳
-	// 语义不计数（恒 0）。
+	// Fails is the consecutive failure count since the last success: it keeps accumulating across state migrations (migrations only qualify
+	// and do not reset), giving upstream an "how many consecutive failures" reading during a persistent fault, and clears on success. Heartbeat
+	// semantics does not count (always 0).
 	Fails  int      `json:"fails,omitempty"`
 	Open   *Window  `json:"open,omitempty"`
 	Recent []Window `json:"recent,omitempty"`
 }
 
-// Guard 单目标防抖状态机：连续失败 ≥ faultThreshold 判故障、连续成功 ≥
-// recoverThreshold 判恢复（结果与倾向相异即清零重计）。窗口开合与事件
-// 回调只发生在状态定性迁移处。Record（单写者）与 Snapshot（report 面
-// 并发读）经 mu 互斥；onEvent 在锁内回调——出口实现须避免同步回锁
-// Guard。零业务零平台，可独立复用。
+// Guard is the per-target debounce state machine: consecutive failures ≥ faultThreshold qualify as fault, consecutive successes ≥
+// recoverThreshold qualify as recovery (a result differing from the tendency clears and restarts the count). Window open/close and event
+// callbacks only occur at qualitative state migrations. Record (single writer) and Snapshot (concurrent reads from the report surface)
+// are mutually excluded via mu; onEvent is invoked inside the lock—outlet implementations must avoid synchronously re-locking
+// Guard. Zero business, zero platform dependence, independently reusable.
 type Guard struct {
 	mu sync.Mutex
 
@@ -66,14 +66,14 @@ type Guard struct {
 	onEvent    func(Transition)
 }
 
-// NewGuard 建状态机（Liveness 语义：判定 + 窗口留痕）；阈值为 0/负按 1
-// （首轮即定性）。onEvent 可为 nil。
+// NewGuard builds the state machine (Liveness semantics: judgement + window trace); thresholds of 0/negative are treated as 1
+// (qualified on the first round). onEvent may be nil.
 func NewGuard(name string, faultThreshold, recoverThreshold int, onEvent func(Transition)) *Guard {
 	return NewGuardSem(name, SemLiveness, faultThreshold, recoverThreshold, onEvent)
 }
 
-// NewGuardSem 指定语义建状态机。Liveness/Readiness 判定一致（后果归调用方，
-// 区别只随窗口留痕）；Heartbeat 只打点（阈值不参与判定，仅钳位保留）。
+// NewGuardSem builds the state machine with an explicit semantics. Liveness/Readiness judgement is identical (consequences belong to callers;
+// the only difference travels with the window trace); Heartbeat only records points (thresholds do not participate in judgement, only clamped for retention).
 func NewGuardSem(name string, sem Semantics, faultThreshold, recoverThreshold int, onEvent func(Transition)) *Guard {
 	if faultThreshold < 1 {
 		faultThreshold = 1
@@ -91,9 +91,9 @@ func NewGuardSem(name string, sem Semantics, faultThreshold, recoverThreshold in
 	}
 }
 
-// Record 记一次探测结果：err==nil 成功。now 由调用方注入（测试确定性，
-// 生产传 time.Now()）。Heartbeat 语义只打点：成功刷新 LastOK、失败仅留
-// 最近原因，不进状态机（无迁移无窗口）。
+// Record records one probe result: err==nil means success. now is injected by the caller (deterministic in tests,
+// production passes time.Now()). Heartbeat semantics only records points: success refreshes LastOK, failure only keeps
+// the latest reason, and neither enters the state machine (no migration, no window).
 func (g *Guard) Record(err error, now time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -142,9 +142,9 @@ func (g *Guard) recordFailure(msg string, now time.Time) {
 	g.transition(StateFaulty, now, msg)
 }
 
-// transition 定性迁移：换态、刷新 since、发事件。计数不在迁移处清零——
-// recordSuccess/recordFailure 入口互斥清反侧计数，这里清会打断 Fails 的
-// 「跨迁移连续累计」读数语义。
+// transition is a qualitative migration: switch state, refresh since, emit event. Counts are not cleared at the migration—
+// recordSuccess/recordFailure entries mutually exclusively clear the opposite-side count; clearing here would break Fails'
+// "consecutive accumulation across migrations" reading semantics.
 func (g *Guard) transition(to State, now time.Time, lastErr string) {
 	from := g.state
 	g.state = to
@@ -154,7 +154,7 @@ func (g *Guard) transition(to State, now time.Time, lastErr string) {
 	}
 }
 
-// Snapshot 当前观测面（防御性拷贝，调用方改动不影响内部状态）。
+// Snapshot returns the current observation surface (defensive copy; caller mutations do not affect internal state).
 func (g *Guard) Snapshot() Snapshot {
 	g.mu.Lock()
 	defer g.mu.Unlock()

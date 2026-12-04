@@ -1,7 +1,7 @@
-// Package register 注册上线（agent-core ① 通用能力层）：ID 派生、注册
-// 报文组装、首包直写、等响应、放行回调。平台事实（machine-id/IP/虚拟化）
-// 与传输由装配方注入（这些探测在插件宿主侧，P4 平台层收编前由 Agent 供
-// 给），core 零业务、零平台分支。依赖 internal/protocol 为白名单例外。
+// Package register handles registration/onboarding (agent-core ① general capability layer): ID derivation,
+// registration payload assembly, first-packet direct write, waiting for the response, and the release callback. Platform facts (machine-id/IP/virtualization)
+// and transport are injected by the assembler (those probes live on the plugin host side, and before P4 platform-layer consolidation the Agent supplies
+// them); core has zero business logic and zero platform branching. Depending on internal/protocol is a whitelisted exception.
 package register
 
 import (
@@ -13,7 +13,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// Config 注册静态配置（Agent Config 的注册面投影）。
+// Config is the static registration configuration (the registration projection of Agent Config).
 type Config struct {
 	AgentID  string
 	Bias     int
@@ -25,8 +25,8 @@ type Config struct {
 	Version  string
 }
 
-// Facts 平台事实注入口：machine-id 派生 / IP / 虚拟化检测留在宿主侧，
-// 这里只消费结果。
+// Facts is the platform-facts injection port: machine-id derivation / IP / virtualization detection stay on the host side,
+// here only the results are consumed.
 type Facts struct {
 	MachineID      func() string
 	PublicIP       func() string
@@ -34,24 +34,24 @@ type Facts struct {
 	Virtualization func() interface{}
 }
 
-// Registrar 注册上线。
+// Registrar performs registration/onboarding.
 type Registrar struct {
 	cfg   Config
 	facts Facts
 
-	// write 注册首包直写（走统一上行 WriteNow：注册完成前放行门不放行）
+	// write is the registration first-packet direct write (goes through the unified upstream WriteNow: the release gate does not release until registration completes)
 	write func(*protocol.Message) error
-	// readResp 等注册响应（装配方锁内快照 conn 后读——Stop/reconnect 可
-	// 并发把 conn 置 nil，裸读会把 nil 传进 ReadMessage 导致 panic）
+	// readResp waits for the registration response (the assembler snapshots conn under lock before reading—Stop/reconnect can
+	// concurrently set conn to nil, and a bare read would pass nil into ReadMessage causing a panic)
 	readResp func() (*protocol.Message, error)
-	// onAccepted 注册被接受后的放行回调
+	// onAccepted is the release callback after registration is accepted
 	onAccepted func()
-	// onResp 注册响应载荷回调（nil 安全）：server 随响应下发引导配置
-	// （如 vault NAS 目标，vault-design.md V6）
+	// onResp is the registration response payload callback (nil safe): the server delivers bootstrap configuration
+	// with the response (e.g. vault NAS targets, vault-design.md V6)
 	onResp func(map[string]any)
 }
 
-// New 装配。
+// New assembles the registrar.
 func New(cfg Config, facts Facts,
 	write func(*protocol.Message) error,
 	readResp func() (*protocol.Message, error),
@@ -60,9 +60,9 @@ func New(cfg Config, facts Facts,
 	return &Registrar{cfg: cfg, facts: facts, write: write, readResp: readResp, onAccepted: onAccepted, onResp: onResp}
 }
 
-// DeriveID ID 派生：显式 ID 优先（bias 追加后缀）；否则 machine-id 前 8
-// 字符 + hostname（重启不变）；无 machine-id 回退 hostname+随机（每次重
-// 启变化）；bias 一律追加后缀。
+// DeriveID derives the ID: an explicit ID takes priority (bias appends a suffix); otherwise the first 8
+// characters of machine-id + hostname (unchanged across reboots); without machine-id it falls back to hostname+random (changes on every
+// restart); bias always appends a suffix.
 func DeriveID(cfg Config, machineID string, hostname string) string {
 	if cfg.AgentID != "" {
 		if cfg.Bias > 0 {
@@ -72,7 +72,7 @@ func DeriveID(cfg Config, machineID string, hostname string) string {
 	}
 	id := ""
 	if machineID != "" {
-		// 取 machine-id 前 8 字符，可读且足够区分
+		// take the first 8 characters of machine-id, readable enough and sufficiently distinctive
 		if len(machineID) > 8 {
 			machineID = machineID[:8]
 		}
@@ -86,8 +86,8 @@ func DeriveID(cfg Config, machineID string, hostname string) string {
 	return id
 }
 
-// DetectLocation 位置：cfg 指定优先，缺省回退环境变量
-// COCKPIT_REGION/COCKPIT_ZONE，最终 unknown/unknown。
+// DetectLocation resolves location: cfg values take priority, falling back to the environment variables
+// COCKPIT_REGION/COCKPIT_ZONE, and finally unknown/unknown.
 func DetectLocation(cfg Config) protocol.Location {
 	loc := protocol.Location{
 		Region: cfg.Region,
@@ -110,8 +110,8 @@ func DetectLocation(cfg Config) protocol.Location {
 	return loc
 }
 
-// Register 组装注册报文并直写首包，等待响应；被接受后回调 onAccepted。
-// 返回派生的 ID 与位置（装配方落自己的字段供心跳复用）。
+// Register assembles the registration payload, writes the first packet directly, and waits for the response; it invokes onAccepted once accepted.
+// It returns the derived ID and location (the assembler stores them in its own fields for heartbeat reuse).
 func (r *Registrar) Register(startedAt time.Time, caps []protocol.Capability,
 	services []protocol.RemoteServicePayload) (string, protocol.Location, error) {
 	hostname, _ := os.Hostname()
@@ -122,7 +122,7 @@ func (r *Registrar) Register(startedAt time.Time, caps []protocol.Capability,
 	id := DeriveID(r.cfg, mid, hostname)
 	loc := DetectLocation(r.cfg)
 
-	// 平台事实注入口可省（装配面宽容：最小装配只需 write/readResp）
+	// the platform-facts injection port is optional (a lenient assembly surface: minimal assembly only needs write/readResp)
 	var ip string
 	if r.facts.PublicIP != nil {
 		ip = r.facts.PublicIP()
@@ -147,16 +147,16 @@ func (r *Registrar) Register(startedAt time.Time, caps []protocol.Capability,
 		"virtualization": virt,
 		"labels":         r.cfg.Labels,
 		"metadata":       r.cfg.Metadata,
-		// 版本 / 进程启动时刻 / 服务面：主机列表的元信息列与协议入口
-		// 数据源（此前只在 capabilities 里带一份启动时快照，运行期开服务
-		// 不会反映）
+		// version / process start time / service surface: the metadata column of the host list and the data source of the protocol entry
+		// (previously only a start-time snapshot was carried inside capabilities, so services opened at runtime were
+		// not reflected)
 		"version":   r.cfg.Version,
 		"startedAt": startedAt.Unix(),
 		"services":  services,
 	}
 
-	// 派生结果随错误一并返回：原 agent.register 语义是 ID/位置在首包
-	// 直写前即落定（写失败后调用方仍可读到），保持一致
+	// derived results are returned alongside the error: the original agent.register semantics are that ID/location are settled before the first packet
+	// is written directly (callers can still read them after a write failure), so keep it consistent
 	if err := r.write(protocol.NewMessage(protocol.MessageTypeRegister, payload)); err != nil {
 		return id, loc, err
 	}

@@ -1,4 +1,4 @@
-// ========== 多云账号接入（cloud-provider.md 片2） ==========
+// ========== Multi-cloud account integration (cloud-provider.md part 2) ==========
 
 export interface CloudAccount {
   id: string

@@ -1,7 +1,7 @@
 import type { NasStatus, NasScanConfig } from '@/types'
 import type { ApiCtx } from './core'
 
-// nas 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// nas domain API methods (split from api.ts by resource boundary; reattached to ApiService via prototype augmentation)
 export interface NasMethods {
     getNASStatus(agentId: string): Promise<NasStatus>
     getNASConfig(): Promise<NasScanConfig>

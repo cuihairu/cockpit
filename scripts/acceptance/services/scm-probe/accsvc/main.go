@@ -1,17 +1,17 @@
 //go:build windows
 
-// Windows SCM 验收测试服务（cockpit-acc-scm / cockpit-acc-scm-hang 专用映像）。
+// Windows SCM acceptance test service (cockpit-acc-scm / cockpit-acc-scm-hang dedicated image).
 //
-// 一个映像两种行为，由 CreateService args 区分：
+// One image, two behaviors, distinguished by the CreateService args:
 //
-//	scm-acc-svc.exe cockpit-acc-scm       normal  <logpath>  — 正常服务：stop 立即 Stopped
-//	scm-acc-svc.exe cockpit-acc-scm-hang  hang    <logpath>  — 挂死服务：收到 stop 报 StopPending
-//	                                                            后永不退出 → 确定性构造
-//	                                                            scmStopAndWait 的 30s
-//	                                                            超时路径（checklist:253）
+//	scm-acc-svc.exe cockpit-acc-scm       normal  <logpath>  — normal service: stop reports Stopped immediately
+//	scm-acc-svc.exe cockpit-acc-scm-hang  hang    <logpath>  — hung service: reports StopPending on stop
+//	                                                            then never exits → deterministic construction
+//	                                                            of the scmStopAndWait 30s timeout path
+//	                                                            (checklist:253)
 //
-// 每次启动向 logpath 追加一行 START pid=...（探针据此证明 restart 换了进程）。
-// 仅用于验收，不承载业务。
+// Each startup appends one START pid=... line to logpath (the probe uses this to prove restart swapped the process).
+// Acceptance use only, carries no business logic.
 package main
 
 import (
@@ -57,7 +57,7 @@ func (h *accHandler) Execute(args []string, r <-chan svc.ChangeRequest, s chan<-
 			s <- c.CurrentStatus
 		case svc.Stop, svc.Shutdown:
 			if h.hang {
-				// 挂死路径：报 StopPending 后阻塞，SCM 停止流程永不收敛
+				// Hung path: report StopPending then block; the SCM stop flow never converges
 				h.appendLog("STOP-REQ pid=%d (hang, ignore)", pid)
 				s <- svc.Status{State: svc.StopPending, WaitHint: 120000}
 				select {}

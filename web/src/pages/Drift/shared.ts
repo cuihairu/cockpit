@@ -1,6 +1,6 @@
 import type { DriftCheckItem } from '@/types'
 
-// Drift 页共享呈现常量（index.tsx 清单列与 DiffModal 标题共用）
+// Shared presentation constants for the Drift page (used by the index.tsx list column and DiffModal titles)
 export const KIND_LABEL: Record<DriftCheckItem['kind'], string> = {
   nginx: '反代站点',
   traefik: 'Traefik 站点',

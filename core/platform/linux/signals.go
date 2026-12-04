@@ -7,8 +7,8 @@ import (
 	"syscall"
 )
 
-// GracefulSignals 优雅退出信号集：systemd stop 发 SIGTERM，容器/前台
-// Ctrl+C 发 SIGINT——两者都走 startcmd 的主动停路径（退出码 0）。
+// GracefulSignals graceful shutdown set: systemd stop sends SIGTERM; container or
+// foreground Ctrl+C sends SIGINT -- both take startcmd's active stop path (exit code 0).
 func GracefulSignals() []os.Signal {
 	return []os.Signal{syscall.SIGTERM, os.Interrupt}
 }

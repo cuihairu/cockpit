@@ -1,4 +1,4 @@
-// 审计日志域类型
+// Audit log domain types
 export interface AuditLog {
   id: number
   user_id: string

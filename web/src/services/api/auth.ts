@@ -2,7 +2,7 @@ import type { LoginResponse, UserInfo, TOTPGenerateResponse, TOTPVerifyResponse 
 import type { ApiCtx } from './core'
 import type { AxiosResponse } from 'axios'
 
-// auth 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// auth domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface AuthMethods {
     login(username: string, password: string): Promise<LoginResponse>
     logout(): Promise<void>

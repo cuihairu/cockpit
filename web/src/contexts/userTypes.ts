@@ -7,14 +7,14 @@ export interface User {
   phone?: string
   department?: string
   role: string
-  /** /api/me 展开的权限点清单；undefined = 尚未加载（判定一律 fail-closed） */
+  /** Permission list expanded from /api/me; undefined = not yet loaded (checks always fail-closed) */
   permissions?: string[]
 }
 
 export interface UserContextType {
   user: User | null
   token: string | null
-  /** /api/me 已完成（含失败）——菜单/路由守卫等它就绪再渲染，避免闪烁 */
+  /** /api/me finished (including failures) —— menus/route guards wait for it to be ready before rendering, avoiding flicker */
   permissionsReady: boolean
   login: (username: string, password: string) => Promise<LoginResponse>
   logout: () => void

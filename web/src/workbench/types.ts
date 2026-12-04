@@ -8,7 +8,7 @@ export type RemoteService = {
   port: number
   name: string
   running: boolean
-  /** SSH 服务器支持的认证方式（如 ["publickey","password"]；缺省视为都支持） */
+  /** Auth methods supported by the SSH server (e.g. ["publickey","password"]; missing means both supported) */
   authMethods?: string[]
 }
 

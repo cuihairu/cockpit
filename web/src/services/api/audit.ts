@@ -2,7 +2,7 @@ import type { AuditLogsPage, AuditLogStats } from '@/types'
 import type { UISettings } from '@/contexts/settingsTypes'
 import type { ApiCtx } from './core'
 
-// audit 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// audit domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface AuditMethods {
     getAuditLogs(filters: Record<string, string | undefined>, page: number, pageSize: number): Promise<AuditLogsPage>
     getAuditStats(): Promise<AuditLogStats>

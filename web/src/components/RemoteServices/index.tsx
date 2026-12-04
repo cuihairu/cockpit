@@ -23,7 +23,7 @@ interface RemoteServicesCardProps {
   onConnect?: (protocol: RemoteProtocol, host: string, port: number) => void;
 }
 
-// 协议配置
+// Protocol configuration
 const PROTOCOL_CONFIG: Record<RemoteProtocol, { name: string; icon: React.ReactNode; color: string; defaultPort: number }> = {
   ssh: { name: 'SSH', icon: <CodeOutlined />, color: 'blue', defaultPort: 22 },
   rdp: { name: 'RDP', icon: <DesktopOutlined />, color: 'green', defaultPort: 3389 },
@@ -43,7 +43,7 @@ const RemoteServicesCard: React.FC<RemoteServicesCardProps> = ({
   const previewHost = Form.useWatch('host', form);
   const previewPort = Form.useWatch('port', form);
 
-  // 过滤出运行中的服务
+  // Keep only the running services
   const activeServices = services.filter((s) => s.running);
 
   const handleConnect = (service: RemoteService) => {

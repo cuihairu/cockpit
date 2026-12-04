@@ -1,18 +1,18 @@
 //go:build windows
 
-// Package windows Windows 平台适配（agent-core ②）：机器标识/路径/SCM
-// 服务集成（SCM 全链收编见批次表）。平台分支只存在于本目录。
+// Package windows adapts the Windows platform (agent-core ②): machine identity, paths and
+// SCM service integration (see the batch table for the SCM full-chain adoption). Platform branches live only in this directory.
 package windows
 
 import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// Host Windows 平台事实实现。
+// Host is the Windows platform facts implementation.
 type Host struct{}
 
-// MachineID 读取 MachineGuid（HKLM\SOFTWARE\Microsoft\Cryptography，安装
-// 系统时生成，持久化不变）。读取失败返回空字符串。
+// MachineID reads MachineGuid (HKLM\SOFTWARE\Microsoft\Cryptography, generated
+// at OS install time, persists unchanged). Read failure returns an empty string.
 func (Host) MachineID() string {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
 		`SOFTWARE\Microsoft\Cryptography`, registry.READ)

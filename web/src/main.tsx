@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-// React 19 下 antd v5 静态方法（message/Modal.confirm 等）依赖此 patch 切到 createRoot
+// Under React 19, antd v5 static methods (message/Modal.confirm etc.) rely on this patch to switch to createRoot
 import '@ant-design/v5-patch-for-react-19'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'

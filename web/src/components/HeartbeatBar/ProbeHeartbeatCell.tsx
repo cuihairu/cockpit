@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { HeartbeatBar } from './index'
 import { api } from '@/services/api'
 
-// ProbeHeartbeatCell 拉取单个目标最近 N 轮探测历史并渲染心跳条
-// （per-row 拉取，表格行数量级可接受；staleTime 减少翻页/重渲染时的重复请求）
+// ProbeHeartbeatCell fetches the last N probe rounds for a single target and renders a heartbeat bar
+// (fetched per row, acceptable at table-row scale; staleTime cuts duplicate requests on paging/re-render)
 export const ProbeHeartbeatCell: React.FC<{
   resourceType: string
   resourceId: string

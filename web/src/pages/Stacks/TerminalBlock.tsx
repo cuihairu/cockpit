@@ -1,4 +1,4 @@
-// 深色终端风格文本块（对齐容器管理页日志弹窗样式）
+// Dark terminal-style text block (aligns with the container page log modal styling)
 const TerminalBlock = ({
   content,
   loading = false,

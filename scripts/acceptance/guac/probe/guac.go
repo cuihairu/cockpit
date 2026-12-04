@@ -1,5 +1,5 @@
-// Guacamole 指令协议层（自 main.go 按职责拆分）：指令编解码、隧道会话
-// （读循环/心跳/clipboard 流旁路/客户端义务）、等待原语、键盘输入。
+// Guacamole instruction protocol layer (split out of main.go by responsibility): instruction codec, tunnel session
+// (read loop/heartbeat/clipboard stream bypass/client obligations), wait primitives, keyboard input.
 package main
 
 import (
@@ -29,19 +29,19 @@ type instr struct {
 	Args   []string
 }
 
-// guacSession 一条 Guacamole 隧道（浏览器视角）
+// guacSession is one Guacamole tunnel (browser's perspective)
 type guacSession struct {
 	ws        *websocket.Conn
-	sessionID string // 网关首条内部指令里的会话 UUID
+	sessionID string // session UUID from the gateway's first internal instruction
 	instrCh   chan instr
 	errCh     chan error
 	opCounts  map[string]int
 	mu        sync.Mutex
 	closed    bool
 
-	// clipboard 流旁路：服务端 clipboard 流的 blob 指令高频（渲染 img 流
-	// 同为 blob），instrCh 的 <200 缓冲条件会把它挤掉——流数据在 readLoop
-	// 就地拼装，收完经 clipCh 投递
+	// clipboard stream bypass: the server's clipboard stream emits blob instructions at high frequency (rendering img streams
+	// are also blob), and instrCh's <200 buffered condition would squeeze them out—stream data is assembled in place inside readLoop
+	// and delivered via clipCh once complete
 	clipMu  sync.Mutex
 	clipIdx string
 	clipB64 strings.Builder
@@ -70,7 +70,7 @@ func dialGuac(ticket string) (*guacSession, error) {
 	}
 	go gs.readLoop()
 	go gs.pingLoop(pingInterval)
-	// 首条：网关内部 UUID 指令（单元素、空 opcode）
+	// first instruction: the gateway's internal UUID instruction (single element, empty opcode)
 	select {
 	case in := <-gs.instrCh:
 		if in.Opcode == "" && len(in.Args) == 1 {
@@ -88,9 +88,9 @@ func dialGuac(ticket string) (*guacSession, error) {
 
 func (gs *guacSession) readLoop() {
 	var buf []byte
-	// 阻塞读、不设 deadline：gorilla 在 read 出错（含超时）后进入 failed
-	// 态，再 read 直接 panic「repeated read on failed websocket
-	// connection」——ping 心跳由 pingLoop 独立 goroutine 承担
+	// blocking read, no deadline: after a read error (including timeout) gorilla enters the failed
+	// state, and a further read panics outright with "repeated read on failed websocket
+	// connection"—the ping heartbeat is handled by the independent pingLoop goroutine
 	for {
 		_, data, err := gs.ws.ReadMessage()
 		if err != nil {
@@ -120,10 +120,10 @@ func (gs *guacSession) readLoop() {
 	}
 }
 
-// pingLoop 心跳：common-js 的 WebSocketTunnel 每 ~1s 发内部 ping、网关原样
-// 回显；探针同款义务（guacd 15s 无指令判 "User is not responding"）。
-// 间隔走参数值捕获（driftScanLoop 同纪律）：goroutine 体内不读包级注入
-// var——泄漏实例醒来读与测试 cleanup 的注入恢复写不构成数据竞争
+// pingLoop heartbeat: common-js's WebSocketTunnel sends an internal ping every ~1s and the gateway
+// echoes it back verbatim; the probe performs the same obligation (guacd judges "User is not responding" after 15s without instructions).
+// The interval is captured from a parameter value (same discipline as driftScanLoop): the goroutine body does not read the package-level injected
+// var—a leaked instance waking up to read it and the test cleanup's injection-restore write would not form a data race otherwise
 func (gs *guacSession) pingLoop(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -137,8 +137,8 @@ func (gs *guacSession) pingLoop(interval time.Duration) {
 	}
 }
 
-// clipboardStream 服务端 clipboard 流就地拼装（clipboard,<idx>,<mime>; →
-// blob,<idx>,<b64>;* → end,<idx>;），收完解码投 clipCh
+// clipboardStream assembles the server's clipboard stream in place (clipboard,<idx>,<mime>; →
+// blob,<idx>,<b64>;* → end,<idx>;), decoding and delivering to clipCh once complete
 func (gs *guacSession) clipboardStream(in instr) {
 	gs.clipMu.Lock()
 	defer gs.clipMu.Unlock()
@@ -167,10 +167,10 @@ func (gs *guacSession) clipboardStream(in instr) {
 	}
 }
 
-// clientObligations 履行官方客户端义务（不做会导致 guacd 流控停滞/断连）：
-//   - blob/img/argv 等流式指令 → ack.<idx>,OK,0;（guacd 流控等 ack，VNC/RDP
-//     大量 img 流不 ack 会 "User is not responding" 断流）
-//   - sync → 回同时间戳 sync（帧级流控，common-js display.flush 后同款）
+// clientObligations fulfills the official client obligations (skipping them stalls guacd flow control / causes disconnects):
+//   - streaming instructions such as blob/img/argv → ack.<idx>,OK,0; (guacd flow control waits for acks; unacked heavy
+//     VNC/RDP img streams trigger "User is not responding" and the stream is cut)
+//   - sync → echo back a sync with the same timestamp (frame-level flow control, same as common-js display.flush)
 func (gs *guacSession) clientObligations(in instr) {
 	switch in.Opcode {
 	case "blob", "img", "argv", "audio", "file", "pipe", "end":
@@ -184,7 +184,7 @@ func (gs *guacSession) clientObligations(in instr) {
 	}
 }
 
-// parseInstr 解析一条分号结尾的 Guacamole 指令
+// parseInstr parses one semicolon-terminated Guacamole instruction
 func parseInstr(raw []byte) (instr, bool) {
 	s := strings.TrimSuffix(string(raw), ";")
 	if s == "" {
@@ -213,7 +213,7 @@ func (gs *guacSession) send(opcode string, args ...string) {
 	_ = gs.ws.WriteMessage(websocket.TextMessage, []byte(guacEncode(opcode, args...)))
 }
 
-// waitReady 等 guacd 的 ready 指令（连接成功的权威信号）
+// waitReady waits for guacd's ready instruction (the authoritative connection-success signal)
 func (gs *guacSession) waitReady(timeout time.Duration) error {
 	deadline := time.After(timeout)
 	for {
@@ -236,7 +236,7 @@ func (gs *guacSession) waitReady(timeout time.Duration) error {
 	}
 }
 
-// waitClipboardData 等待 readLoop 旁路拼装完的一条 clipboard 流载荷
+// waitClipboardData waits for one clipboard stream payload assembled by the readLoop bypass
 func (gs *guacSession) waitClipboardData(timeout time.Duration) (string, bool) {
 	select {
 	case got := <-gs.clipCh:
@@ -248,7 +248,7 @@ func (gs *guacSession) waitClipboardData(timeout time.Duration) (string, bool) {
 	}
 }
 
-// waitForOpcode 等待指定 opcode（消费其它指令）
+// waitForOpcode waits for a given opcode (consuming other instructions)
 func (gs *guacSession) waitForOpcode(op string, timeout time.Duration) (instr, bool) {
 	deadline := time.After(timeout)
 	for {
@@ -265,7 +265,7 @@ func (gs *guacSession) waitForOpcode(op string, timeout time.Duration) (instr, b
 	}
 }
 
-// keysym 常量（X11）
+// keysym constants (X11)
 const (
 	keyEnter  = 0xFF0D
 	keyEsc    = 0xFF1B
@@ -273,7 +273,7 @@ const (
 	keyShiftL = 0xFFE1
 )
 
-// typeText 逐字符 press/release
+// typeText sends press/release character by character
 func (gs *guacSession) typeText(s string) {
 	for _, r := range s {
 		gs.send("key", strconv.Itoa(int(r)), "1")

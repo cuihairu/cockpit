@@ -1,7 +1,7 @@
-// Workflow 验收视图/轮询层（自 main.go 按职责拆分）：Job/Workflow run/审计
-// 的视图类型、解析、轮询与步骤构造（jobView/stepTargetRun/stepRun/runView/
+// Workflow acceptance view/polling layer (split out of main.go by responsibility): view types, parsing, polling
+// and step construction for Job/Workflow run/audit (jobView/stepTargetRun/stepRun/runView/
 // auditEntry + parse*/is*Terminal/poll*/await*/getRun/jobsByRun/step/stepFan/
-// wfCreate/wfRun/wfRunsCount/countAuditByAction）。
+// wfCreate/wfRun/wfRunsCount/countAuditByAction).
 package main
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// ---------- Job 视图与轮询 ----------
+// ---------- Job view and polling ----------
 
 type jobView struct {
 	ID         string                 `json:"id"`
@@ -50,8 +50,8 @@ func isJobTerminal(status string) bool {
 	return status == "success" || status == "failed" || status == "cancelled"
 }
 
-// pollJob 轮询单条 Job 直至条件成立；W1 异步化后创建响应恒 pending，
-// 终态与在途态都经台账轮询取得
+// pollJob polls a single Job until the condition holds; after W1's async conversion the creation response is always pending,
+// and both terminal and in-flight states are obtained by polling the ledger
 func pollJob(id string, cond func(*jobView) bool, timeout time.Duration) (*jobView, error) {
 	deadline := time.Now().Add(timeout)
 	var last *jobView
@@ -75,12 +75,12 @@ func pollJob(id string, cond func(*jobView) bool, timeout time.Duration) (*jobVi
 	}
 }
 
-// awaitJob 轮询到终态
+// awaitJob polls until terminal state
 func awaitJob(id string, timeout time.Duration) (*jobView, error) {
 	return pollJob(id, func(v *jobView) bool { return isJobTerminal(v.Status) }, timeout)
 }
 
-// jobsByRun run 关联 Job 台账（步骤即 Job：编排器每步建真实 Job 行）
+// jobsByRun is the run's associated Job ledger (each step is a Job: the orchestrator creates a real Job row per step)
 func jobsByRun(runID string) ([]jobView, error) {
 	code, raw := reqJSON(http.MethodGet,
 		*apiBase+"/api/jobs?workflow_run_id="+runID, nil)
@@ -90,8 +90,8 @@ func jobsByRun(runID string) ([]jobView, error) {
 	return parseJobsList(raw)
 }
 
-// pollJobsByRun 轮询 run 关联 Job 台账直至条件成立（run 步骤快照只在步骤
-// 终态回写，在途态经 Job 台账观察）
+// pollJobsByRun polls the run's associated Job ledger until the condition holds (the run's step snapshot is only
+// written back on step terminal states; in-flight states are observed via the Job ledger)
 func pollJobsByRun(runID string, cond func([]jobView) bool, timeout time.Duration) ([]jobView, error) {
 	deadline := time.Now().Add(timeout)
 	var last []jobView
@@ -110,9 +110,9 @@ func pollJobsByRun(runID string, cond func([]jobView) bool, timeout time.Duratio
 	}
 }
 
-// ---------- Workflow 视图与轮询 ----------
+// ---------- Workflow view and polling ----------
 
-// stepTargetRun 扇出步逐台结果（M2b F6）：Status 同 JobStatus 词表
+// stepTargetRun is a fan-out step's per-target result (M2b F6): Status uses the JobStatus vocabulary
 type stepTargetRun struct {
 	AgentID    string `json:"agentId"`
 	Status     string `json:"status"`
@@ -125,7 +125,7 @@ type stepRun struct {
 	Name       string          `json:"name"`
 	Type       string          `json:"type"`
 	Target     string          `json:"target"`
-	Targets    []stepTargetRun `json:"targets"` // 扇出步逐台（单目标步恒空）
+	Targets    []stepTargetRun `json:"targets"` // fan-out step per target (always empty for single-target steps)
 	Status     string          `json:"status"`
 	JobID      string          `json:"jobId"`
 	Attempts   int             `json:"attempts"`
@@ -163,7 +163,7 @@ func getRun(runID string) (*runView, error) {
 	return parseRun(raw)
 }
 
-// pollRun 轮询 run 直至条件成立
+// pollRun polls a run until the condition holds
 func pollRun(runID string, cond func(*runView) bool, timeout time.Duration) (*runView, error) {
 	deadline := time.Now().Add(timeout)
 	var last *runView
@@ -185,9 +185,9 @@ func pollRun(runID string, cond func(*runView) bool, timeout time.Duration) (*ru
 	}
 }
 
-// step 一步定义（type/target 恒 agent.exec/在线目标；extra 带 retry/
-// timeout_s/continue_on_error，落 parameters——server 侧 stepOptionsFromParams
-// 只认 parameters 内的编排元参数）
+// step is a step definition (type/target are always agent.exec/online targets; extra carries retry/
+// timeout_s/continue_on_error into parameters—the server-side stepOptionsFromParams
+// only recognizes orchestration meta-parameters inside parameters)
 func step(name, target, command string, extra map[string]interface{}) map[string]interface{} {
 	params := map[string]interface{}{"name": name, "command": command}
 	for k, v := range extra {
@@ -198,7 +198,7 @@ func step(name, target, command string, extra map[string]interface{}) map[string
 	}
 }
 
-// stepFan 扇出步定义（M2b：targets 多目标，与 target 互斥；其余同 step）
+// stepFan is a fan-out step definition (M2b: targets carries multiple targets, mutually exclusive with target; the rest is the same as step)
 func stepFan(name string, targets []string, command string, extra map[string]interface{}) map[string]interface{} {
 	params := map[string]interface{}{"name": name, "command": command}
 	for k, v := range extra {
@@ -209,8 +209,8 @@ func stepFan(name string, targets []string, command string, extra map[string]int
 	}
 }
 
-// wfCreate 建定义并返回 id（非 201 视为环境故障走 fatal——定义建不出来
-// 后续场景全部失去基线）
+// wfCreate creates a definition and returns its id (non-201 is treated as an environment fault and goes fatal—without a
+// definition all subsequent scenarios lose their baseline)
 func wfCreate(name string, steps []map[string]interface{}) string {
 	code, raw := reqJSON(http.MethodPost, *apiBase+"/api/workflows", map[string]interface{}{
 		"name": name, "steps": steps})
@@ -226,7 +226,7 @@ func wfCreate(name string, steps []map[string]interface{}) string {
 	return v.ID
 }
 
-// wfRun 触发 run（非 201 fatal），返回 run 视图与原始响应（落证据）
+// wfRun triggers a run (non-201 is fatal) and returns the run view plus the raw response (kept as evidence)
 func wfRun(wfID string) (*runView, []byte) {
 	code, raw := reqJSON(http.MethodPost, *apiBase+"/api/workflows/"+wfID+"/run", nil)
 	if code != http.StatusCreated {
@@ -239,7 +239,7 @@ func wfRun(wfID string) (*runView, []byte) {
 	return rv, raw
 }
 
-// wfRunsCount 该定义的 run 台账条数（W7 断言 503 不建 run）
+// wfRunsCount returns the number of run ledger rows for this definition (W7 asserts 503 does not create a run)
 func wfRunsCount(wfID string) (int, error) {
 	code, raw := reqJSON(http.MethodGet, *apiBase+"/api/workflows/"+wfID+"/runs", nil)
 	if code != 200 {
@@ -254,7 +254,7 @@ func wfRunsCount(wfID string) (int, error) {
 	return len(r.Runs), nil
 }
 
-// ---------- 审计解析 ----------
+// ---------- audit parsing ----------
 
 type auditEntry struct {
 	Username   string `json:"username"`
@@ -274,7 +274,7 @@ func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	return r.Data, nil
 }
 
-// countAuditByAction 按动作计数
+// countAuditByAction counts entries by action
 func countAuditByAction(entries []auditEntry, action string) int {
 	n := 0
 	for _, e := range entries {

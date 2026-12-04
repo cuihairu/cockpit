@@ -3,8 +3,8 @@ import { BgColorsOutlined, CheckOutlined } from '@ant-design/icons'
 import { useSettingsContext } from '@/contexts/useSettingsContext'
 import { THEME_PRESETS, resolveThemePreset } from '@/theme/themePresets'
 
-// 顶栏主题色切换：色块九宫格，点选即全局换色（localStorage 持久化）。
-// 与设置页「显示设置 → 主题色」写同一份 UISettings，两处入口等效。
+// Top bar theme color switcher: grid of color swatches, clicking one switches the global color (persisted in localStorage).
+// Writes the same UISettings as the settings page "Display → theme color" section; both entry points are equivalent.
 export const ThemeColorSwatches = () => {
   const { settings, updateSettings } = useSettingsContext()
   const current = resolveThemePreset(settings.themeColor)

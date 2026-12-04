@@ -8,9 +8,9 @@ import (
 	"github.com/cuihairu/cockpit/core/platform/darwin"
 )
 
-// 编译期装配：GOOS 决定装哪个实现，运行时零分支。Host 契约在此组装，
-// leaf 只出原始事实（基元返回值）——leaf 命名 root 的 Paths 类型会与
-// 本文件的 import 成环。
+// Compile-time assembly: GOOS decides which implementation gets wired in, zero runtime branches. The Host contract is
+// assembled here, leaves only emit raw facts (primitive return values) — a leaf naming the root's Paths
+// type would create an import cycle with this file.
 func init() { Register(host{}) }
 
 type host struct{ darwin.Host }
@@ -20,9 +20,9 @@ func (host) Paths() Paths {
 	return Paths{ConfigDir: c, DataDir: d, LogDir: l}
 }
 
-// Services 服务挂约（P7b）：恒 nil——launchd 交互在 leaf 是 launchctl argv
-// + plist 目录原语，解析留业务层保 Linux CI 可测；launchctl 动词语义
-// （bootout/kickstart）与 SCM 五动词不同构，不硬套 ServiceManager。
+// Services service contract (P7b): always nil — launchd interaction in the leaf is launchctl argv
+// + plist directory primitives, parsing stays in the business layer to keep Linux CI testable; launchctl verb
+// semantics (bootout/kickstart) are not isomorphic to the SCM's five verbs, so ServiceManager is not force-fitted.
 func (host) Services() ServiceManager { return nil }
 
 func (host) Signals() []os.Signal { return darwin.GracefulSignals() }

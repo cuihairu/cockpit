@@ -2,14 +2,14 @@ package healthprobe
 
 import "time"
 
-// windowCapacity 每 target 已关闭故障窗口保留上限：防长跑内存膨胀；
-// 更久回查属存储层职责（server 侧），探针侧只保近期。
+// windowCapacity is the retention cap of closed fault windows per target: prevents memory bloat on long runs;
+// longer lookback is the storage layer's job (server side), the probe keeps only the recent ones.
 const windowCapacity = 64
 
-// Window 一次服务不可用区间（故障窗口，croupier system 角色探针口径）：
-// Healthy→Faulty 时开（StartedAt），Faulty→Healthy 时关（EndedAt）。
-// EndedAt 零值表示仍在故障中。序列 [StartedAt, EndedAt] 即「什么时间段
-// 服务不可用」的回查答案。
+// Window is one service-unavailability interval (fault window, croupier system role probe semantics):
+// opens on Healthy→Faulty (StartedAt), closes on Faulty→Healthy (EndedAt).
+// A zero EndedAt means still faulty. The [StartedAt, EndedAt] interval is the
+// lookback answer to "during what period was the service unavailable".
 type Window struct {
 	Target    string    `json:"target"`
 	Semantics Semantics `json:"semantics,omitempty"`
@@ -18,7 +18,7 @@ type Window struct {
 	LastError string    `json:"lastError"`
 }
 
-// pushClosed 追加已关窗口并维持环形容量（丢最旧）。
+// pushClosed appends a closed window and maintains the ring capacity (drops the oldest).
 func (g *Guard) pushClosed(w Window) {
 	g.closed = append(g.closed, w)
 	if len(g.closed) > windowCapacity {

@@ -1,36 +1,36 @@
-// 面板数据库备份（server 侧）真机验收探针（server-backup-design.md，
-// acceptance-checklist「面板数据库备份」节）。以面板用户身份走真实链路
-// （REST + 目录产物 + sqlite3 重开抽查），双实例并行：
+// Panel database backup (server side) real-machine acceptance probe
+// (server-backup-design.md, acceptance-checklist "Panel Database Backup").
+// As the panel user walks the real chain (REST + dir artifacts + sqlite3 reopen):
 //
-//	a  :19995  retention_days=1（按天清理实证）
-//	b  :19996  retention_days=0（0=永久 形态）
+//	a  :19995  retention_days=1 (daily cleanup proven)
+//	b  :19996  retention_days=0 (0=forever form)
 //
-//	B0  双实例登录；config GET 基线（新鲜 DB → 缺省 24h/7d）
-//	B1  config PUT：a=1h/1d，b=1h/0d；回读一致
-//	B2  植入「上轮遗留」老文件（合法文件名 + ModTime 2026-07-01），
-//	    列表 API 可见（严格文件名校验放行、进 latestServerBackupAt 解析）
-//	B3  定时触发等待：轮询列表直至两实例各出现非植入产物——探针全程未调
-//	    POST /run，新产物只能来自 serverBackupLoop 的 1h tick（最新文件名
-//	    为植入老件 → since≈96d ≥ 1h，首个 tick 必跑）
-//	B4  retention：a 的老文件被清（ModTime < cutoff=now-1d）；b 的老文件
-//	    仍在（0=永久，cleanup 首行 return）——同一次 tick 双形态
-//	B5  sqlite3 重开定时产物：integrity_check=ok；users/audit_logs/settings
-//	    核心表在；行数抽查 ≥1；体积对照线上 db（紧凑完整副本）
-//	B6  手动 POST /run（a）→ 产物落盘；download 与盘上文件 sha256 一致；
-//	    sqlite3 重开亦完整
-//	B7  手动 POST /run（b）→ 列表恰三件（老+定时+手动），0=永久 在手动
-//	    路径下同样成立
-//	B8  校验面：interval/retention 越界 400；未知名 download/delete 404
-//	B9  审计：POST /run（create）、config PUT（update）、download（export）
-//	    各落 server_backup 审计条目
+//	B0  Login on both instances; config GET baseline (fresh DB -> default 24h/7d)
+//	B1  config PUT: a=1h/1d, b=1h/0d; read-back matches
+//	B2  Plant a "leftover" old file (legal name + ModTime 2026-07-01), visible
+//	    via the list API (strict name check passes, feeds latestServerBackupAt)
+//	B3  Scheduled-trigger wait: poll until each instance shows a non-planted
+//	    artifact - probe never calls POST /run, so new items only come from
+//	    serverBackupLoop's 1h tick (newest=planted old -> since≈96d >= 1h)
+//	B4  retention: a's old file is cleaned (ModTime < cutoff=now-1d); b's old
+//	    file stays (0=forever, cleanup returns on first line) - one tick, both forms
+//	B5  sqlite3 reopen of the scheduled artifact: integrity_check=ok;
+//	    users/audit_logs/settings present; rows >=1; size vs live db (compact copy)
+//	B6  Manual POST /run (a) -> artifact on disk; download sha256 matches the
+//	    disk file; sqlite3 reopen also intact
+//	B7  Manual POST /run (b) -> list has exactly three (old+scheduled+manual),
+//	    0=forever holds on the manual path too
+//	B8  Validation: interval/retention out of range 400; unknown name 404
+//	B9  Audit: POST /run (create), config PUT (update), download (export) each
+//	    land a server_backup audit entry
 //
-// retention 两种形态都只能由 loop tick 之后的 cleanupServerBackups 观测
-// （手动 /run 只跑 runServerBackup 不清 retention），单实例串行要等两次
-// tick（2h+）；双实例并行则一次等待同证两行。
+// Both retention forms are observable only via cleanupServerBackups after a
+// loop tick (manual /run runs runServerBackup only, no retention pass); one
+// serial instance needs two ticks (2h+); dual instances prove both in one wait.
 //
-// 证据落 .acceptance/server-backup/evidence/（probe.log + config-*.json +
-// list-*.json + run-*.json + sqlite-*.txt + sha256-*.txt + audit.json）；
-// FAIL → exit 1。
+// Evidence goes to .acceptance/server-backup/evidence/ (probe.log +
+// config-*.json + list-*.json + run-*.json + sqlite-*.txt + sha256-*.txt +
+// audit.json); FAIL -> exit 1.
 package main
 
 import (
@@ -71,22 +71,22 @@ var (
 	httpC  = &http.Client{Timeout: 30 * time.Second}
 )
 
-// fakeOldName 植入老件的文件名：严格模式形态（能过服务端校验进列表），
-// 时间戳 2026-07-01 → latestServerBackupAt 解析出 since≈96d，首个 tick
-// 必触发；ModTime 同步到该日 → retention cutoff（now-1d）之外
+// fakeOldName is the planted old file's name: strict-mode shape (passes server
+// validation into the list); 2026-07-01 -> latestServerBackupAt parses
+// since≈96d so the first tick must fire; ModTime outside the retention cutoff
 const fakeOldName = "cockpit-20260701-000000.db"
 
-// 行为中性注入点（先例：jobs/probe pgrepCmd）——fatal 退出与真机 sqlite3
-// 命令面在单测注入桩覆盖分支，默认值即原行为
+// Behavior-neutral injection point (precedent: jobs/probe pgrepCmd) - fatal
+// exit and real sqlite3 command surface are stubbed in unit tests; defaults kept
 var (
 	osExit = os.Exit
-	// sqlite3Cmd 需真 sqlite3 二进制（checklist 要求产物重开抽查）
+	// sqlite3Cmd needs a real sqlite3 binary (checklist requires reopen checks)
 	sqlite3Cmd = func(db, sql string) *exec.Cmd {
 		return exec.Command("sqlite3", db, sql)
 	}
 )
 
-// ---------- 证据 ----------
+// ---------- evidence ----------
 
 func ev(format string, args ...interface{}) {
 	evMu.Lock()
@@ -121,7 +121,7 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// saveEV 场景原始响应落证据目录
+// saveEV saves raw scene responses into the evidence dir
 func saveEV(name string, raw []byte) {
 	if *evDir == "" {
 		return
@@ -131,7 +131,7 @@ func saveEV(name string, raw []byte) {
 
 // ---------- cockpit REST ----------
 
-// req 显式带 token（双实例各持一份，不设包级 token）
+// req carries the token explicitly (each instance keeps its own; no package-level token)
 func req(method, url string, body interface{}, tok string) (int, []byte) {
 	var rd io.Reader
 	if body != nil {
@@ -152,7 +152,7 @@ func req(method, url string, body interface{}, tok string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// loginAs 登录取 token
+// loginAs logs in and returns the token
 func loginAs(base, user, pass string) (string, error) {
 	code, raw := req(http.MethodPost, base+"/api/auth/login",
 		map[string]string{"username": user, "password": pass}, "")
@@ -168,9 +168,9 @@ func loginAs(base, user, pass string) (string, error) {
 	return r.Token, nil
 }
 
-// ---------- config 响应解析 ----------
+// ---------- config response parsing ----------
 
-// parseConfigResp config GET/PUT 响应 → 当前生效 interval/retention
+// parseConfigResp config GET/PUT response -> currently effective interval/retention
 func parseConfigResp(raw []byte) (int, int, error) {
 	var r struct {
 		IntervalHours int    `json:"interval_hours"`
@@ -183,7 +183,7 @@ func parseConfigResp(raw []byte) (int, int, error) {
 	return r.IntervalHours, r.RetentionDays, nil
 }
 
-// ---------- 备份列表解析 ----------
+// ---------- backup list parsing ----------
 
 type backupEntry struct {
 	Name    string    `json:"name"`
@@ -191,7 +191,7 @@ type backupEntry struct {
 	ModTime time.Time `json:"modTime"`
 }
 
-// parseBackups 列表响应 {data:[...]} → 条目切片（文件名倒序 = 最新在前）
+// parseBackups list response {data:[...]} -> entry slice (name desc = newest first)
 func parseBackups(raw []byte) ([]backupEntry, error) {
 	var r struct {
 		Data []backupEntry `json:"data"`
@@ -202,7 +202,7 @@ func parseBackups(raw []byte) ([]backupEntry, error) {
 	return r.Data, nil
 }
 
-// findBackup 按文件名查条目
+// findBackup finds an entry by file name
 func findBackup(list []backupEntry, name string) *backupEntry {
 	for i := range list {
 		if list[i].Name == name {
@@ -212,12 +212,12 @@ func findBackup(list []backupEntry, name string) *backupEntry {
 	return nil
 }
 
-// listHas 列表中是否存在指定文件名
+// listHas whether the given file name exists in the list
 func listHas(list []backupEntry, name string) bool {
 	return findBackup(list, name) != nil
 }
 
-// backupNames 文件名列表（证据行用）
+// backupNames file-name list (for evidence lines)
 func backupNames(list []backupEntry) []string {
 	names := make([]string, 0, len(list))
 	for _, b := range list {
@@ -226,8 +226,8 @@ func backupNames(list []backupEntry) []string {
 	return names
 }
 
-// firstOtherName 第一个非 exclude 的文件名（定时/手动产物识别：植入老件
-// 文件名固定，本轮新产物文件名必然不同）
+// firstOtherName the first name other than exclude (scheduled/manual artifact
+// detection: the planted old file's name is fixed, new items must differ)
 func firstOtherName(list []backupEntry, exclude string) string {
 	for _, b := range list {
 		if b.Name != exclude {
@@ -237,10 +237,10 @@ func firstOtherName(list []backupEntry, exclude string) string {
 	return ""
 }
 
-// ---------- 老文件植入 / 完整性对照 ----------
+// ---------- old-file planting / integrity comparison ----------
 
-// plantFakeOld 植入一份「上轮遗留」备份：合法文件名 + 久远 ModTime。
-// 内容为任意字节——列表/清理/定时判断只看文件名与 ModTime，不读内容。
+// plantFakeOld plants a "leftover" backup: legal name + old ModTime. Content
+// is arbitrary bytes - list/cleanup/scheduling only look at name and ModTime.
 func plantFakeOld(dir, name string, mod time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -252,7 +252,7 @@ func plantFakeOld(dir, name string, mod time.Time) error {
 	return os.Chtimes(path, mod, mod)
 }
 
-// fileSHA256 下载对照用（download 与盘上文件逐字节一致）
+// fileSHA256 for download comparison (download matches the disk file byte-for-byte)
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -266,9 +266,9 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ---------- sqlite3 产物抽查 ----------
+// ---------- sqlite3 artifact checks ----------
 
-// sqliteQuery sqlite3 CLI 查询（输出 TrimSpace；错误含 stderr 摘要）
+// sqliteQuery sqlite3 CLI query (output TrimSpace'd; errors carry stderr summary)
 func sqliteQuery(db, sql string) (string, error) {
 	out, err := sqlite3Cmd(db, sql).CombinedOutput()
 	if err != nil {
@@ -278,7 +278,7 @@ func sqliteQuery(db, sql string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// ---------- 审计解析 ----------
+// ---------- audit parsing ----------
 
 type auditEntry struct {
 	Username   string `json:"username"`
@@ -288,7 +288,7 @@ type auditEntry struct {
 	Details    string `json:"details"`
 }
 
-// parseAuditEntries 审计列表响应 {data:[...], pagination:...} → 条目切片
+// parseAuditEntries audit list response {data:[...], pagination:...} -> entries
 func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	var r struct {
 		Data []auditEntry `json:"data"`
@@ -299,7 +299,7 @@ func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	return r.Data, nil
 }
 
-// countAudit 满足 action+resource_id 的审计条目（B9 断言恰一条/≥1）
+// countAudit entries matching action+resource_id (B9 asserts exactly-one/>=1)
 func countAudit(entries []auditEntry, action, resourceID string) []auditEntry {
 	var out []auditEntry
 	for _, e := range entries {
@@ -310,7 +310,7 @@ func countAudit(entries []auditEntry, action, resourceID string) []auditEntry {
 	return out
 }
 
-// ---------- 场景编排 ----------
+// ---------- scene orchestration ----------
 
 func main() {
 	flag.Parse()
@@ -336,7 +336,7 @@ func main() {
 	tokA := mustLogin(*apiA)
 	tokB := mustLogin(*apiB)
 
-	// fetchListEV 拉当前备份列表（raw 可选落证据）
+	// fetchListEV pulls the current backup list (raw optionally saved as evidence)
 	fetchListEV := func(base, tok, evName string) ([]backupEntry, error) {
 		code, raw := req(http.MethodGet, base+"/api/server-backups", nil, tok)
 		if code != 200 {
@@ -348,7 +348,7 @@ func main() {
 		return parseBackups(raw)
 	}
 
-	// ---------- B0 config 基线 ----------
+	// ---------- B0 config baseline ----------
 	type instRef struct {
 		tag, base, tok string
 	}
@@ -388,7 +388,7 @@ func main() {
 	check("B1 config 生效（b: 1h/0d）", ivB == 1 && rtB == 0,
 		fmt.Sprintf("回读 interval=%d retention=%d", ivB, rtB))
 
-	// ---------- B2 植入老文件 ----------
+	// ---------- B2 plant old file ----------
 	oldMod := time.Date(2026, 7, 1, 0, 0, 0, 0, time.Local)
 	for _, inst := range instances {
 		dir := *dirA
@@ -407,10 +407,10 @@ func main() {
 			"names="+strings.Join(backupNames(list), ","))
 	}
 
-	// ---------- B3 定时触发等待 ----------
-	// 探针全程未调 POST /run——此间出现的新产物只能来自 serverBackupLoop
-	// tick（生产节奏 1h；最新文件名为植入老件 → since≈96d ≥ 1h，首 tick
-	// 必跑）。这一等待是 checklist「定时触发 VACUUM INTO」的证据本体。
+	// ---------- B3 scheduled-trigger wait ----------
+	// The probe never calls POST /run - new artifacts here can only come from
+	// a serverBackupLoop tick (cadence 1h; newest=planted old -> since≈96d >=
+	// 1h, first tick must run). This wait is the checklist VACUUM INTO evidence.
 	ev("B3 等待定时产物（每 %s 轮询，上限 %s；tick 预计 T+60min）…", *pollStep, *maxWait)
 	deadline := start.Add(*maxWait)
 	var gotA, gotB bool
@@ -441,9 +441,9 @@ func main() {
 	check("B3 定时触发产物（b，非手动）", sB != "",
 		fmt.Sprintf("等待 %.0fs 后出现 %s", waitSec, sB))
 
-	// ---------- B4 retention 两形态 ----------
-	// tick 循环体：runServerBackup → cleanupServerBackups，毫秒级窗口内
-	// 轮询可能看到「新件已落、老件未删」中间态——给 10s 收敛窗再断言
+	// ---------- B4 retention, both forms ----------
+	// tick loop body: runServerBackup -> cleanupServerBackups; the poll may see
+	// "new landed, old not deleted" - give a 10s settle window before asserting
 	settleA := time.Now().Add(10 * time.Second)
 	var listAAfter []backupEntry
 	for {
@@ -475,7 +475,7 @@ func main() {
 		listHas(listBAfter, fakeOldName) && statB == nil,
 		fmt.Sprintf("列表=%s", strings.Join(backupNames(listBAfter), ",")))
 
-	// ---------- B5 定时产物 sqlite3 抽查 ----------
+	// ---------- B5 sqlite3 checks on the scheduled artifact ----------
 	if sA == "" {
 		fatal("B5 实例 a 无定时产物可查")
 	}
@@ -509,7 +509,7 @@ func main() {
 		"integrity_check: %s\ntables: %s\nusers: %s\naudit_logs: %s\n%s\n",
 		integ, tables, userN, auditN, sizeLine)))
 
-	// ---------- B6 手动备份 + 下载对照（实例 a） ----------
+	// ---------- B6 manual backup + download comparison (instance a) ----------
 	code, raw := req(http.MethodPost, *apiA+"/api/server-backups/run", nil, tokA)
 	if code != 200 {
 		fatal("B6 run (a): HTTP %d %s", code, truncate(string(raw), 200))
@@ -539,7 +539,7 @@ func main() {
 	check("B6 手动产物 integrity_check=ok", errIntegM == nil && integM == "ok",
 		fmt.Sprintf("%s: %s", mA, truncate(integM, 40)))
 
-	// ---------- B7 手动备份（实例 b，0=永久 共存形态） ----------
+	// ---------- B7 manual backup (instance b, 0=forever coexistence) ----------
 	code, raw = req(http.MethodPost, *apiB+"/api/server-backups/run", nil, tokB)
 	if code != 200 {
 		fatal("B7 run (b): HTTP %d %s", code, truncate(string(raw), 200))
@@ -554,7 +554,7 @@ func main() {
 		len(listB3) == 3 && listHas(listB3, fakeOldName) && listHas(listB3, runResp.Name),
 		"names="+strings.Join(backupNames(listB3), ","))
 
-	// ---------- B8 校验面 ----------
+	// ---------- B8 validation surface ----------
 	code, _ = req(http.MethodPut, *apiA+"/api/server-backups/config",
 		map[string]int{"interval_hours": 200}, tokA)
 	check("B8 interval 越界 400", code == 400, fmt.Sprintf("HTTP %d", code))
@@ -566,7 +566,7 @@ func main() {
 	code, _ = req(http.MethodDelete, *apiA+"/api/server-backups/cockpit-20990101-000000.db", nil, tokA)
 	check("B8 未知名 delete 404", code == 404, fmt.Sprintf("HTTP %d", code))
 
-	// ---------- B9 审计 ----------
+	// ---------- B9 audit ----------
 	code, raw = req(http.MethodGet, *apiA+"/api/admin/audit/logs?resource=server_backup&page_size=50", nil, tokA)
 	if code != 200 {
 		fatal("B9 审计查询: HTTP %d", code)
@@ -596,7 +596,7 @@ func main() {
 	}
 }
 
-// mustLogin 登录失败即终止
+// mustLogin terminates on login failure
 func mustLogin(base string) string {
 	tk, err := loginAs(base, *adminUser, *adminPass)
 	if err != nil {

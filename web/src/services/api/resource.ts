@@ -1,7 +1,7 @@
 import type { ComputeInstance, PaginatedResponse, Domain, Certificate, Service, Gateway, Storage } from '@/types'
 import type { ApiCtx } from './core'
 
-// resource 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// resource domain API methods (split from api.ts by resource boundary; reattached to ApiService via prototype augmentation)
 export interface ResourceMethods {
     getComputeInstances(params?: {
     region?: string

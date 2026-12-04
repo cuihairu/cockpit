@@ -1,7 +1,7 @@
-// Package healthprobe 探活原语（agent-core ① 通用能力层）：HTTP/TCP 探针
-// Checker。只回答「这一次探活成没成」——阈值状态机/自愈策略/事件环留在
-// 调用方（core 不拥业务策略）。systemd 等平台型探针不在此（平台差异归
-// core/platform，执行原语归调用方）。
+// Package healthprobe probe primitives (agent-core ① common capability layer): HTTP/TCP probe
+// Checker. It answers only "did this probe succeed" -- threshold state machines / self-healing policy / event loop stay
+// with the caller (core owns no business policy). Platform-typed probes such as systemd are not here (platform differences
+// belong to core/platform, execution primitives belong to the caller).
 package healthprobe
 
 import (
@@ -12,23 +12,23 @@ import (
 	"net/http"
 )
 
-// bodyDrain http 探针读完少量 body 再关（连接复用 + 防 RST 噪音）
+// bodyDrain lets the http probe read a small amount of body before closing (connection reuse + avoids RST noise)
 const bodyDrain = 4 << 10
 
-// Checker 一次探活执行：err 非 nil 即失败（原因由调用方摘述）
+// Checker executes one probe: a non-nil err means failure (the caller summarizes the reason)
 type Checker interface {
 	Check(ctx context.Context) error
 }
 
-// HTTPChecker http 探针：GET target，状态码精确等于 expectStatus（僵死探测
-// 的关键——进程活着但隧道死时非 200）
+// HTTPChecker is the http probe: GET target, status code exactly equals expectStatus (the key
+// to hung-process detection -- when the process is alive but the tunnel is dead it is non-200)
 type HTTPChecker struct {
 	URL          string
-	ExpectStatus int          // 0 视为 200
-	Client       *http.Client // nil 用 http.DefaultClient（测试/装配注入点）
+	ExpectStatus int          // 0 is treated as 200
+	Client       *http.Client // nil uses http.DefaultClient (a test/assembly injection point)
 }
 
-// Check 执行一次 http 探活
+// Check performs one http probe
 func (c HTTPChecker) Check(ctx context.Context) error {
 	if c.ExpectStatus == 0 {
 		c.ExpectStatus = http.StatusOK
@@ -53,13 +53,13 @@ func (c HTTPChecker) Check(ctx context.Context) error {
 	return nil
 }
 
-// TCPChecker tcp 探针：DialContext 连通即活（「进程监听还在」类）
+// TCPChecker is the tcp probe: a successful DialContext means alive (the "the process is still listening" class)
 type TCPChecker struct {
 	Addr   string
-	Dialer *net.Dialer // nil 每次用零值（同既有每次新建 Dialer 语义）
+	Dialer *net.Dialer // nil uses a zero value each time (same as the existing semantics of building a new Dialer per call)
 }
 
-// Check 执行一次 tcp 探活
+// Check performs one tcp probe
 func (c TCPChecker) Check(ctx context.Context) error {
 	d := c.Dialer
 	if d == nil {

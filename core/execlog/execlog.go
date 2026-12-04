@@ -1,7 +1,7 @@
-// Package execlog agent 侧执行留痕（agent-core §2 能力 8）：每次执行动作
-// 进内存环，攒批随 exec_log 消息上行，server 归集落审计表。发送按尽力而
-// 为处置——该批失败即弃，绝不反压/阻塞业务执行路径；上游 core/report 自
-// 带队列与重连，此处不做二次缓冲。
+// Package execlog is agent-side execution trace logging (agent-core §2 capability 8): each execution action
+// enters an in-memory ring and is batched upstream with exec_log messages; the server aggregates them into the audit table. Sending is best-effort
+// by policy—a failed batch is dropped, never backpressuring/blocking business execution paths; upstream core/report has
+// its own queue and reconnect, so no secondary buffering is done here.
 package execlog
 
 import (
@@ -15,29 +15,29 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// DefaultCapacity 待上行缓冲上限：满丢最旧（留痕是观测面，不反压业务）。
+// DefaultCapacity is the upstream buffer limit: drop the oldest when full (trace logging is an observability surface, not backpressure on business).
 const DefaultCapacity = 256
 
-// errorClip 上行错误摘要截断（与 server 侧 detail 行宽同量级）。
+// errorClip truncates upstream error summaries (same order of magnitude as the server-side detail line width).
 const errorClip = 256
 
-// valueClip 入参标量值截断。
+// valueClip truncates input scalar values.
 const valueClip = 128
 
-// sensitiveKeyRe 入参键命中即整条剔除（凭据纪律：口令/私钥/令牌不进留痕，
-// 同 proxy 凭据「不落盘、不进日志/审计」口径）。env = stack.file.save 的
-// .env 明文凭据负载（2026-10-12 验收实锤泄漏：SECRET=... 原文进留痕上行
-// 落审计表），键名即凭据载体，整条剔除。
+// sensitiveKeyRe: a matching input key removes the whole entry (credential discipline: passwords/private keys/tokens never enter trace logs,
+// same policy as proxy credentials "never persisted, never in logs/audit"). env = stack.file.save's
+// .env plaintext credential payload (2026-10-12 acceptance confirmed leak: raw SECRET=... text entered trace upstream
+// and landed in the audit table); the key name is the credential carrier, so the whole entry is removed.
 var sensitiveKeyRe = regexp.MustCompile(`(?i)pass|secret|token|credential|private|env`)
 
-// Recorder 执行留痕记录器：并发安全，Record 任意 goroutine 可调。
+// Recorder is the execution trace recorder: concurrency-safe, Record can be called from any goroutine.
 type Recorder struct {
 	mu      sync.Mutex
 	pending []protocol.ExecLogEntry
 	send    func(*protocol.Message) error
 }
 
-// New 创建记录器；send 为上行出口（生产=core/report Enqueue 适配，测试=捕获桩）。
+// New creates a recorder; send is the upstream outlet (production = core/report Enqueue adapter, test = capture stub).
 func New(capacity int, send func(*protocol.Message) error) *Recorder {
 	if capacity <= 0 {
 		capacity = DefaultCapacity
@@ -48,7 +48,7 @@ func New(capacity int, send func(*protocol.Message) error) *Recorder {
 	}
 }
 
-// Record 追加一条留痕（ID/Time 缺省补齐）。
+// Record appends one trace entry (ID/Time defaults are filled in).
 func (r *Recorder) Record(e protocol.ExecLogEntry) {
 	if e.ID == "" {
 		e.ID = protocol.GenerateID()
@@ -64,8 +64,8 @@ func (r *Recorder) Record(e protocol.ExecLogEntry) {
 	r.pending = append(r.pending, e)
 }
 
-// RecordCall 记一次执行调用（router 埋点专用）：状态由 callErr 推导，
-// 入参过 Sanitize，error 摘要截断。
+// RecordCall records one execution call (dedicated router instrumentation): status is derived from callErr,
+// params go through Sanitize, and the error summary is truncated.
 func (r *Recorder) RecordCall(providerName, action string, d time.Duration, callErr error, params map[string]interface{}) {
 	e := protocol.ExecLogEntry{
 		Provider:   providerName,
@@ -81,8 +81,8 @@ func (r *Recorder) RecordCall(providerName, action string, d time.Duration, call
 	r.Record(e)
 }
 
-// Flush 把缓冲批量上行（空批 no-op）。发送失败丢弃该批：执行留痕是观测
-// 面，失败重试会在执行高峰放大队列压力，server 审计以「尽力而为」为契约。
+// Flush sends the buffer upstream in a batch (no-op on an empty batch). A failed send discards the batch: execution trace logging is an observability
+// surface; retrying on failure would amplify queue pressure during execution peaks, and server auditing contracts on "best effort".
 func (r *Recorder) Flush() error {
 	r.mu.Lock()
 	if len(r.pending) == 0 {
@@ -97,7 +97,7 @@ func (r *Recorder) Flush() error {
 	}))
 }
 
-// Run 周期攒批上行；ctx 取消后做最后一次 Flush（停机不丢已留痕未上行批）。
+// Run periodically batches upstream; after ctx cancellation it does a final Flush (shutdown does not lose recorded-but-unsent batches).
 func (r *Recorder) Run(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -116,8 +116,8 @@ func (r *Recorder) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Sanitize 入参摘要：敏感键整条剔除；标量取值截断；复合值只记形状不展开
-// （嵌套里可能藏凭据，展开等于绕过键名检查）。
+// Sanitize summarizes params: matching sensitive keys are removed entirely; scalar values are truncated; composite values record only their shape, unexpanded
+// (nested values may hide credentials, and expanding them would bypass the key-name check).
 func Sanitize(params map[string]interface{}) map[string]string {
 	if len(params) == 0 {
 		return nil
@@ -143,7 +143,7 @@ func Sanitize(params map[string]interface{}) map[string]string {
 	return out
 }
 
-// clip 摘要截断（超长加 … 尾标）。
+// clip truncates a summary (appends … when too long).
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s

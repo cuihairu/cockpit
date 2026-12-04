@@ -65,7 +65,7 @@ const buildCards = (stats: StatusResponse): StatCardItem[] => [
   },
 ]
 
-// 六枚资源概览卡（前四枚常驻，后两枚由设置 showResourceCount 控制）
+// Six resource overview cards (first four always shown, last two controlled by the showResourceCount setting)
 const StatCards = ({ stats, showAll }: StatCardsProps) => {
   const cards = showAll ? buildCards(stats) : buildCards(stats).slice(0, 4)
   return (

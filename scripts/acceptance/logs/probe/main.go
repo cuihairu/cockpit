@@ -1,25 +1,25 @@
-// 日志尾随与跨机联邦检索真机验收探针（logs-design.md M2/M3 真机项，
-// acceptance-checklist「日志检索」节）。以面板用户身份走真实链路：
+// Log tailing and cross-host federated search real-machine acceptance probe (logs-design.md M2/M3
+// real-machine items, acceptance-checklist "Log Search" section). Walks the real path as a panel user:
 //
-//	T0  前置：登录；三 agent 在线且 capability 口径正确
-//	    （a1 logs / a2 无 logs——空 PATH 探测不命中 / a4 logs——shim 遮蔽）
-//	T1  L141 journalctl 高频尾随：系统域 transient unit 预热 500 行 →
-//	    follow tail=2000 回填 → 600 行/s 实时突发 6000 行 → 断言序列
-//	    1..6500 严格递增不重不漏（client abort 收尾，server 补发 follow.stop）
-//	T2  L142 docker 容器停止：alpine 循环输出容器 follow ≥3 行后
-//	    docker stop → docker logs -f 退出 → eof reason=exited
-//	T3  L143 10 分钟超时兜底：空闲源（预热后无任何输出）follow 常驻——
-//	    journalctl -f 对已结束 unit 不自退（本机实测 exit=124），超时是
-//	    唯一出口；T3 最先启动，等待窗与 T1/T2/T4 并行，探针总时长 ≈10min
-//	T4  L144 跨机联邦检索：agents 指定扇出（a1 成功 / a4 失败降级 /
-//	    a2 no-logs / ghost offline）+ 全量扇出（结果按 agentId 排序分组），
-//	    单 agent 失败 HTTP 200 不整体报错
+//	T0  preconditions: login; three agents online with correct capability semantics
+//	    (a1 logs / a2 no logs — empty-PATH probe does not match / a4 logs — shim shadowing)
+//	T1  L141 journalctl high-frequency tailing: system-domain transient unit prewarmed with 500 lines →
+//	    follow tail=2000 backfill → 600 lines/s live burst of 6000 lines → assert the sequence
+//	    1..6500 strictly increasing with no dups and no gaps (client abort to finish, server sends follow.stop)
+//	T2  L142 docker container stop: alpine loop output, container follow reaches >=3 lines, then
+//	    docker stop → docker logs -f exits → eof reason=exited
+//	T3  L143 10-minute timeout fallback: idle source (no output at all after prewarm) follow stays resident —
+//	    journalctl -f does not self-exit for a finished unit (observed exit=124 locally), timeout is
+//	    the only exit; T3 starts first, its wait window overlaps T1/T2/T4, probe total ~=10min
+//	T4  L144 cross-host federated search: agents-listed fan-out (a1 success / a4 fail-degraded /
+//	    a2 no-logs / ghost offline) + full fan-out (results sorted and grouped by agentId);
+//	    a single agent failure keeps HTTP 200 with no overall error
 //
-// 归因口径注明：设计原稿 skipped 三因 offline/no-logs/not-found，实现将
-// not-found 合并为 offline（api_logs_search.go「缺席即离线」），ghost id
-// 即「路径不存在」的现实验证形态。
+// Attribution note: the original design had three skipped reasons offline/no-logs/not-found; the
+// implementation merged not-found into offline (api_logs_search.go "missing means offline"); the ghost id
+// is the realistic verification shape of "path does not exist".
 //
-// 证据落 .acceptance/logs/evidence/（probe.log + search-*.json）；FAIL → exit 1。
+// Evidence lands in .acceptance/logs/evidence/ (probe.log + search-*.json); FAIL → exit 1.
 package main
 
 import (
@@ -62,13 +62,13 @@ var (
 	fails  int
 	token  string
 	httpC  = &http.Client{Timeout: 15 * time.Second}
-	// followC 无总超时——尾随流要挂 10 分钟（各阶段有自己的等待窗）
+	// followC has no total timeout — tailing streams stay up for 10 minutes (each stage has its own wait window)
 	followC = &http.Client{}
 )
 
-// 行为中性注入点（先例：guac/probe osExit/dockerExecCmd、生产码
-// stdinPipeFn）——fatal 退出与真机 systemd-run/journalctl 命令面在单测
-// 注入桩覆盖分支，默认值即原行为
+// Behavior-neutral injection points (precedents: guac/probe osExit/dockerExecCmd, production
+// stdinPipeFn) — fatal exit and the real-machine systemd-run/journalctl command face get unit-test
+// injection stubs to cover branches; the defaults are the original behavior
 var (
 	osExit        = os.Exit
 	busyRetryWait = 500 * time.Millisecond
@@ -82,7 +82,7 @@ var (
 	}
 )
 
-// ---------- 证据 ----------
+// ---------- evidence ----------
 
 func ev(format string, args ...interface{}) {
 	evMu.Lock()
@@ -154,8 +154,8 @@ func login() {
 	token = r.Token
 }
 
-// agentHasLogsCapability /api/agents 为 DB 视图，capabilities 来自注册载荷
-// （裸数组与 {agents:[..]} 包装两形态兼容）
+// agentHasLogsCapability: /api/agents is a DB view; capabilities come from the registration payload
+// (both the bare array and the {agents:[..]} wrapper forms are accepted)
 func agentHasLogsCapability(id string) (bool, error) {
 	_, raw := reqJSON(http.MethodGet, *apiBase+"/api/agents", nil)
 	type agentEntry struct {
@@ -191,10 +191,10 @@ func agentHasLogsCapability(id string) (bool, error) {
 	return match(wrapper.Agents)
 }
 
-// ---------- systemd 系统域 transient unit（免密 sudo）----------
+// ---------- systemd system-domain transient unit (passwordless sudo) ----------
 
-// runUnit 系统域建 transient unit 跑一次性脚本（stdout 进 journal，
-// --collect 退出即自清；同名 unit 上一次尚未 collect 时重试）
+// runUnit creates a system-domain transient unit to run a one-shot script (stdout goes to the journal,
+// --collect self-cleans on exit; retry while a same-named unit from the previous run is not yet collected)
 func runUnit(unit, script string) error {
 	var last string
 	for i := 0; i < 20; i++ {
@@ -212,7 +212,7 @@ func runUnit(unit, script string) error {
 	return fmt.Errorf("systemd-run %s: unit name busy — %s", unit, last)
 }
 
-// waitJournal 轮询本机 journal（普通用户可读）直到出现 marker
+// waitJournal polls the local journal (readable by a normal user) until marker appears
 func waitJournal(unit, marker string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -225,7 +225,7 @@ func waitJournal(unit, marker string, timeout time.Duration) bool {
 	return false
 }
 
-// ---------- NDJSON 尾随流 ----------
+// ---------- NDJSON tailing stream ----------
 
 type followFrame struct {
 	Data   string `json:"data"`
@@ -233,14 +233,14 @@ type followFrame struct {
 	Reason string `json:"reason"`
 }
 
-// followStream 后台 goroutine 扫 NDJSON 帧入 chan（100k 帧缓冲足够 T1 全量）
+// followStream scans NDJSON frames into a chan from a background goroutine (a 100k frame buffer covers the full T1)
 type followStream struct {
 	resp *http.Response
 	ch   chan followFrame
 }
 
-// startFollow 发起尾随（响应头返回 = agent follow.start 已应答）；headerWait
-// 独立于流读取——CallAgent 起随是同步往返，卡死也要能报错
+// startFollow initiates tailing (response headers returned = agent follow.start answered); headerWait
+// is independent of stream reading — the CallAgent start is a synchronous round trip and must still report errors when stuck
 func startFollow(agentID string, body map[string]interface{}, headerWait time.Duration) (*followStream, error) {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost,
@@ -288,7 +288,7 @@ func startFollow(agentID string, body map[string]interface{}, headerWait time.Du
 	return fs, nil
 }
 
-// read 读一帧（timeout 内无帧返回 !ok）
+// read returns one frame (!ok when no frame arrives within the timeout)
 func (fs *followStream) read(timeout time.Duration) (followFrame, bool) {
 	select {
 	case f := <-fs.ch:
@@ -298,19 +298,19 @@ func (fs *followStream) read(timeout time.Duration) (followFrame, bool) {
 	}
 }
 
-// abort 客户端断开：server 感知 r.Context().Done() 补发 logs.follow.stop
+// abort: client disconnects; the server sees r.Context().Done() and sends logs.follow.stop
 func (fs *followStream) abort() { _ = fs.resp.Body.Close() }
 
-// ---------- 序列分析 ----------
+// ---------- sequence analysis ----------
 
 var (
 	hfRe  = regexp.MustCompile(`HF-(\d+)`)
 	docRe = regexp.MustCompile(`DOCLINE-(\d+)`)
 )
 
-// appendNums 提取行内序号；lo 之下丢弃——T1 序号带每轮唯一基址
-// （时间戳 ×10 万），前几轮探针留在同一 unit journal 里的同名旧行天然出局
-// （传输层本无重帧，旧帧是复跑累积的口径噪声）
+// appendNums extracts the in-line sequence number; discards anything below lo — T1 numbers carry a
+// per-round unique base (timestamp x100000), so same-named stale lines left in the same unit journal
+// by earlier probe rounds naturally fall out of range (no transport frame dups; stale frames are rerun-accumulation noise)
 func appendNums(nums *[]int, re *regexp.Regexp, data string, lo int) {
 	if m := re.FindStringSubmatch(data); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil && n >= lo {
@@ -319,7 +319,7 @@ func appendNums(nums *[]int, re *regexp.Regexp, data string, lo int) {
 	}
 }
 
-// analyzeSeq 有序性/重复/缺口计数（gaps 仅在有序无重复时有意义，否则 -1）
+// analyzeSeq counts order/dups/gaps (gaps only make sense when ordered and dup-free, otherwise -1)
 func analyzeSeq(nums []int) (dups, gaps int, ordered bool) {
 	ordered = true
 	seen := map[int]bool{}
@@ -348,7 +348,7 @@ func containsNum(nums []int, v int) bool {
 	return false
 }
 
-// ---------- T4 联邦检索 ----------
+// ---------- T4 federated search ----------
 
 type searchResult struct {
 	AgentID   string `json:"agentId"`
@@ -382,7 +382,7 @@ func runSearch(name string, body map[string]interface{}) (*searchResponse, []byt
 	return &resp, raw, nil
 }
 
-// skippedReason 找 (agentId, reason) 是否在 skipped 里
+// skippedReason looks for (agentId, reason) in skipped
 func (r *searchResponse) skippedReason(agentID string) (string, bool) {
 	for _, s := range r.Skipped {
 		if s.AgentID == agentID {
@@ -392,7 +392,7 @@ func (r *searchResponse) skippedReason(agentID string) (string, bool) {
 	return "", false
 }
 
-// ---------- 场景 ----------
+// ---------- scenarios ----------
 
 func main() {
 	flag.Parse()
@@ -414,14 +414,14 @@ func main() {
 	ev("=== 日志尾随与联邦检索真机验收 %s ===", time.Now().Format(time.RFC3339))
 	ev("api=%s hf=%s idle=%s docker=%s t3-wait=%s", *apiBase, *hfUnit, *idleUnit, *dockerSrc, *t3Wait)
 
-	// T1 序号基址：每轮唯一（同一 unit 的 journal 跨轮累积，旧行不得混入
-	// 本轮序列断言），base+n 保证旧帧序号永远小于本轮下界
+	// T1 sequence base: unique per round (the same unit's journal accumulates across rounds; stale lines
+	// must not leak into this round's sequence assertion), base+n keeps stale frame numbers below this round's lower bound
 	seqBase := int(time.Now().Unix()) * 100000
 
 	login()
 	ev("登录成功（%s）", *adminUser)
 
-	// ---- T0 前置：三 agent capability 口径 ----
+	// ---- T0 precondition: three-agent capability semantics ----
 	t0OK := func() bool {
 		c1, err1 := agentHasLogsCapability(*agentA1)
 		c2, err2 := agentHasLogsCapability(*agentA2)
@@ -441,7 +441,7 @@ func main() {
 		fatal("capability 口径不符，联邦检索归因断言将全部失真——先查 run-server 三 agent 日志")
 	}
 
-	// ---- T3 先启动（10 分钟计时器最早开跑，等待窗与后续场景并行）----
+	// ---- T3 starts first (its 10-minute timer opens earliest; the wait window overlaps the later scenarios) ----
 	var t3 *followStream
 	var t3Start time.Time
 	var t3Backfill int
@@ -462,9 +462,9 @@ func main() {
 			return false
 		}
 		t3, t3Start = fs, time.Now()
-		// 沉淀期：吃掉 tail 回填（含前几轮 prewarm 的旧行——journal 跨轮
-		// 累积，数量不定），连续 2s 无帧视为回填完毕；之后的 10min 等待窗
-		// 内必须完全静默，静默才证明「空闲不自退、超时是唯一出口」
+		// settling period: consume the tail backfill (including stale prewarm lines from earlier rounds
+		// — the journal accumulates across rounds with an unknown count); 2s with no frames means the backfill
+		// is done; the 10min wait window after it must be fully silent, since silence proves "an idle source does not self-exit and the timeout is the only exit"
 		for miss := 0; miss < 2; {
 			if f, ok := t3.read(2 * time.Second); ok {
 				if !f.EOF {
@@ -483,7 +483,7 @@ func main() {
 		defer t3.abort()
 	}
 
-	// ---- T1 journalctl 高频尾随不重不漏 ----
+	// ---- T1 journalctl high-frequency tailing: no dups, no gaps ----
 	func() {
 		name := "T1 journalctl 高频尾随不重不漏（回填 + 600 行/s × 10s）"
 		if err := runUnit(*hfUnit, fmt.Sprintf(
@@ -504,7 +504,7 @@ func main() {
 		}
 		defer fs.abort()
 
-		// 阶段1：tail=2000 回填本轮 base+1..base+500（前几轮旧行被 lo 过滤）
+		// phase 1: tail=2000 backfills this round's base+1..base+500 (earlier rounds' stale lines are filtered by lo)
 		var nums []int
 		p1 := time.Now().Add(25 * time.Second)
 		for !containsNum(nums, seqBase+500) && time.Now().Before(p1) {
@@ -521,8 +521,8 @@ func main() {
 		backfill := containsNum(nums, seqBase+500) && len(nums) >= 500
 		ev("      回填：收到 HF-%d 帧（含本轮 500 行=%v）", len(nums), backfill)
 
-		// 阶段2：实时突发 base+501..base+6500（60 行/100ms ≈ 600 行/s，
-		// 突发块 60 < server 256 帧缓冲）
+		// phase 2: live burst base+501..base+6500 (60 lines/100ms ~= 600 lines/s,
+		// burst chunk 60 < the server's 256-frame buffer)
 		liveStart := time.Now()
 		if err := runUnit(*hfUnit, fmt.Sprintf(
 			`i=%d; while [ "$i" -lt %d ]; do for j in $(seq 1 60); do i=$((i+1)); [ "$i" -gt %d ] && break; echo "HF-$i"; done; sleep 0.1; done`,
@@ -557,7 +557,7 @@ func main() {
 			len(nums), first, last, seqBase, ordered, dups, gaps, rate))
 	}()
 
-	// ---- T2 docker 容器停止 → eof reason=exited ----
+	// ---- T2 docker container stop → eof reason=exited ----
 	func() {
 		name := "T2 docker 容器停止后尾随 reason=exited 正常终止"
 		if out, err := exec.Command("docker", "rm", "-f", *dockerSrc).CombinedOutput(); err != nil {
@@ -578,7 +578,7 @@ func main() {
 		}
 		defer fs.abort()
 
-		// 收 ≥3 行再停（回填 + 每秒 1 行实时）
+		// collect at least 3 lines before stopping (backfill + 1 live line/s)
 		var nums []int
 		p1 := time.Now().Add(30 * time.Second)
 		for len(nums) < 3 && time.Now().Before(p1) {
@@ -600,7 +600,7 @@ func main() {
 			check(name, false, "docker stop: "+truncate(string(out), 200))
 			return
 		}
-		// docker logs -f 随容器退出 → agent closeFn("exited") → eof 帧
+		// docker logs -f exits with the container → agent closeFn("exited") → eof frame
 		eofReason, gotEOF := "", false
 		p2 := time.Now().Add(30 * time.Second)
 		for !gotEOF && time.Now().Before(p2) {
@@ -620,7 +620,7 @@ func main() {
 				gotEOF, eofReason, len(nums), ordered, dups))
 	}()
 
-	// ---- T4 跨机联邦检索 ----
+	// ---- T4 cross-host federated search ----
 	func() {
 		name1 := "T4a agents 指定扇出（成功/失败降级/no-logs/offline 四样本齐）"
 		resp, _, err := runSearch("filtered", map[string]interface{}{
@@ -669,7 +669,7 @@ func main() {
 			}
 		}
 		skA2b, a2SkippedB := resp2.skippedReason(*agentA2)
-		// 全量模式 skipped 只列在线但无 capability 的（离线 agent 不在注册表，天然缺席）
+		// full-mode skipped lists only online agents lacking the capability (offline agents are absent from the registry by nature)
 		sorted2 := len(resp2.Results) == 2 && a1r != nil && a4r != nil &&
 			resp2.Results[0].AgentID < resp2.Results[1].AgentID
 		ok2 := sorted2 && a1r != nil && a1r.OK && a4r != nil && !a4r.OK &&
@@ -680,7 +680,7 @@ func main() {
 			len(resp2.Results), sorted2, a1r != nil && a1r.OK, a4r != nil && a4r.OK, skA2b))
 	}()
 
-	// ---- T3 收官：等待 10min 超时 eof ----
+	// ---- T3 wrap-up: wait for the 10min timeout eof ----
 	if t3Ready {
 		name := "T3 10 分钟超时兜底（空闲源 follow 到点 eof reason=exited）"
 		dataAfter, gotEOF, eofReason := 0, false, ""
@@ -697,8 +697,8 @@ func main() {
 			dataAfter++
 		}
 		elapsed := time.Since(t3Start)
-		// 期望 ~600s（10min 超时 + kill/EOF/传输余量）；沉淀期后到 eof 前必须
-		// 完全静默（dataAfter==0 证明空闲源不自退、超时是唯一出口）
+		// expected ~600s (10min timeout + kill/EOF/transport slack); after the settling period and before
+		// the eof the stream must be fully silent (dataAfter==0 proves an idle source does not self-exit and the timeout is the only exit)
 		check(name, gotEOF && eofReason == "exited" && dataAfter == 0 &&
 			elapsed >= 540*time.Second && elapsed <= 700*time.Second,
 			fmt.Sprintf("eof=%v reason=%q 耗时=%s 回填=%d 帧 沉淀后新增=%d（want 0）",

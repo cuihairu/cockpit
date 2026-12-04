@@ -1,22 +1,22 @@
-// Agent 文件备份真机探针（acceptance-checklist「备份与恢复（agent 侧）」
-// K0-K11，对应 backup-design.md D1-D29）。
+// Agent file backup real-machine probe (acceptance-checklist "backup and
+// restore (agent side)" K0-K11, per backup-design.md D1-D29). Depends on the
+// local instance started by run-server.sh (server :19998 + agent abk-acc-a1 +
+// webhook receiver :9701); every scenario walks the real REST path /
+// scheduler loop / agent pack-and-restore / chunked download; fixtures land
+// in .acceptance/agent-backup/work/, evidence lands in evidence/.
 //
-// 依赖 run-server.sh 起的本地实例（server :19998 + agent abk-acc-a1 +
-// webhook 接收器 :9701），全部场景走真实 REST/调度循环/agent 打包恢复/分块
-// 下载；夹具与产物落 .acceptance/agent-backup/work/，证据落 evidence/。
-//
-//	K0 基线（登录/agent 在线/夹具树）
-//	K1 创建合法配置（manual/retention=2）
-//	K2 校验面（命名/源/目标/调度/retention/ghost agent/rclone 门/恢复双确认）
-//	K3 手动运行 → tar.gz 完整（下载与盘上 sha256 对照 + 逐条目比对源树）
-//	K4 符号链接不跟随（归档内 symlink 条目 + Linkname 保留）
-//	K5 retention 自动清理（retention=2 跑三次 → 产物两件、最旧被清）
-//	K6 分块下载（256MB 样本 Content-Length/sha256 对照 + server VmHWM 不炸）
-//	K7 恢复双阶段（独立空目录、源树零改动、非空目录拒绝、任务日志可读）
-//	K8 Zip Slip 构造样例被拒（越界条目跳过且不落盘）
-//	K9 backup.failed 通知送达（webhook 接收器实收 + 运行历史 failed 透传）
-//	K10 定时调度到点执行一次（daily@HH:mm，探针全程未调 /run）
-//	K11 停机补跑只补一次（停机跨过到点时刻 → 恢复后恰一次，下一窗不重放）
+//	K0 Baseline (login/agent online/fixture tree)
+//	K1 Create a valid config (manual/retention=2)
+//	K2 Validation surface (naming/source/dest/schedule/retention/ghost agent/rclone gate/restore double confirm)
+//	K3 Manual run -> tar.gz complete (download vs on-disk sha256 + per-entry diff against the source tree)
+//	K4 Symlinks not followed (symlink entries in the archive + Linkname preserved)
+//	K5 retention auto-prune (retention=2 run three times -> two artifacts, oldest pruned)
+//	K6 Chunked download (256MB sample Content-Length/sha256 vs server VmHWM stable)
+//	K7 Restore two-phase (independent empty dir, source tree untouched, non-empty dir rejected, task log readable)
+//	K8 Zip Slip crafted sample rejected (out-of-bound entries skipped, never written)
+//	K9 backup.failed notification delivered (webhook receiver receives it + run history failed passthrough)
+//	K10 Scheduled run fires once on time (daily@HH:mm, probe never calls /run)
+//	K11 Downtime catch-up runs exactly once (downtime crosses the due time -> exactly one after recovery, no replay in the next window)
 package main
 
 import (
@@ -49,21 +49,21 @@ var (
 	maxWait   = flag.Duration("max-wait", 5*time.Minute, "单条件等待上限")
 )
 
-// bigFileSize 分块下载样本（随机内容不可压缩，归档体积≈256MB → 千级分块）
+// bigFileSize chunked-download sample (random content is incompressible, archive ~=256MB -> thousands of chunks)
 const bigFileSize = 256 << 20
 
-// hwmLimitKB server VmHWM 上限（256MB 缓冲整文件必然越过，正常流式基线远低）
+// hwmLimitKB server VmHWM cap (buffering the whole 256MB file would surely exceed it; the normal streaming baseline is far lower)
 const hwmLimitKB = 300 * 1024
 
 const (
 	evFileEvidence = "summary.json"
 )
 
-// ---------- 场景编排 ----------
+// ---------- scenario orchestration ----------
 
 func main() {
 	flag.Parse()
-	// work 目录进配置的 sources/dest_dir，必须是绝对路径（server/agent 双端校验）
+	// work dir feeds the config sources/dest_dir, so it must be absolute (validated on both server and agent)
 	if !filepath.IsAbs(*workDir) {
 		if abs, aerr := filepath.Abs(*workDir); aerr == nil {
 			*workDir = abs
@@ -84,7 +84,7 @@ func main() {
 	defer f.Close()
 	ev("== Agent 文件备份真机验收 %s ==", time.Now().Format(time.RFC3339))
 
-	// ---------- K0 基线 ----------
+	// ---------- K0 baseline ----------
 	deadline := time.Now().Add(*maxWait)
 	for {
 		code, _ := req(http.MethodGet, "/health", nil, "")
@@ -123,7 +123,7 @@ func main() {
 	check("K0 配置列表基线为空", code == http.StatusOK && len(mustList(raw)) == 0,
 		fmt.Sprintf("HTTP %d", code))
 
-	// 夹具树：普通文件 + 嵌套 + 两个符号链接（相对 + 绝对）
+	// Fixture tree: regular files + nesting + two symlinks (relative + absolute)
 	if err := os.RemoveAll(*workDir); err != nil {
 		fatal(2, "清 work 目录: %v", err)
 	}
@@ -159,7 +159,7 @@ func main() {
 
 	destDir := filepath.Join(*workDir, "dest")
 
-	// ---------- K1 创建合法配置 ----------
+	// ---------- K1 create a valid config ----------
 	cfgOK, err := newConfig("okset", []string{src}, destDir, "manual", 2)
 	if err != nil {
 		fatal(2, "K1 创建配置: %v", err)
@@ -167,7 +167,7 @@ func main() {
 	check("K1 创建配置（manual/retention=2）", cfgOK.ID > 0 && cfgOK.NextRunAt == 0 && cfgOK.Enabled,
 		fmt.Sprintf("id=%d next_run_at=%d retention=%d", cfgOK.ID, cfgOK.NextRunAt, cfgOK.Retention))
 
-	// ---------- K2 校验面 ----------
+	// ---------- K2 validation surface ----------
 	type badReq struct {
 		label string
 		body  map[string]interface{}
@@ -204,7 +204,7 @@ func main() {
 	}
 	check("K2 配置校验矩阵 12/12", k2ok == len(matrix), fmt.Sprintf("%d/%d", k2ok, len(matrix)))
 
-	// 恢复/删除/下载的参数校验（先于 agent 调用）
+	// Parameter validation for restore/delete/download (before any agent call)
 	code, _ = req(http.MethodPost, fmt.Sprintf("/api/backups/configs/%d/restore", cfgOK.ID),
 		map[string]string{"file": "x.tar.gz", "dest_dir": filepath.Join(*workDir, "r1"), "confirm_name": "y.tar.gz"}, token)
 	check("K2 恢复 confirm 不匹配 400", code == http.StatusBadRequest, fmt.Sprintf("HTTP %d", code))
@@ -221,7 +221,7 @@ func main() {
 		fmt.Sprintf("/api/backups/configs/%d/files/download?name=%s", cfgOK.ID, url.QueryEscape("../evil.tar.gz")), nil, token)
 	check("K2 下载穿越名 400", code == http.StatusBadRequest, fmt.Sprintf("HTTP %d", code))
 
-	// ---------- K3 手动运行 + tar.gz 完整 ----------
+	// ---------- K3 manual run + tar.gz integrity ----------
 	if err := runConfig(cfgOK.ID); err != nil {
 		fatal(2, "K3 运行: %v", err)
 	}
@@ -264,7 +264,7 @@ func main() {
 			return fmt.Sprintf("%d entries", len(srcSnap))
 		}())
 
-	// ---------- K4 符号链接不跟随 ----------
+	// ---------- K4 symlinks not followed ----------
 	if arc == nil {
 		check("K4 符号链接条目", false, "归档解析失败")
 	} else {
@@ -279,7 +279,7 @@ func main() {
 			"readme 唯一 reg 条目且内容一致")
 	}
 
-	// ---------- K5 retention 自动清理 ----------
+	// ---------- K5 retention auto-prune ----------
 	if err := runConfig(cfgOK.ID); err != nil {
 		fatal(2, "K5 运行 #2: %v", err)
 	}
@@ -310,7 +310,7 @@ func main() {
 	check("K5 最旧一件被清、最新保留", err == nil && inList(run3.File) && !inList(run1.File) && prunedGone,
 		fmt.Sprintf("run1在盘=%v run3在列表=%v", !prunedGone, inList(run3.File)))
 
-	// ---------- K6 分块下载（256MB 样本） ----------
+	// ---------- K6 chunked download (256MB sample) ----------
 	bigPath := filepath.Join(*workDir, "big.bin")
 	bf, err := os.Create(bigPath)
 	if err != nil {
@@ -343,8 +343,8 @@ func main() {
 		fmt.Sprintf("before=%dkB after=%dkB limit=%dkB chunks=%d",
 			hwmBefore, hwmAfter, hwmLimitKB, (runBig.Size+262143)/262144))
 
-	// ---------- K7 恢复双阶段 ----------
-	// 用最新产物（run1 已被 K5 retention 清掉——恢复对象必须在盘上）
+	// ---------- K7 restore two-phase ----------
+	// Uses the newest artifact (run1 was already pruned by K5 retention -- the restore source must be on disk)
 	restoreDir := filepath.Join(*workDir, "restore-7")
 	taskID, err := startRestore(cfgOK.ID, run3.File, restoreDir, run3.File)
 	check("K7 恢复任务受理", err == nil, truncate(taskID, 24))
@@ -405,7 +405,7 @@ func main() {
 		fmt.Sprintf("t1=%s t2=%s", truncate(esc1, 60), truncate(esc2, 60)))
 	_ = os.Remove(evilPath)
 
-	// ---------- K9 backup.failed 通知 ----------
+	// ---------- K9 backup.failed notification ----------
 	cfgBad, err := newConfig("badset", []string{"/nonexistent-agent-backup-src-xyz"},
 		filepath.Join(*workDir, "dest-bad"), "manual", 0)
 	if err != nil {
@@ -441,7 +441,7 @@ func main() {
 	}
 	check("K9 webhook 实收 backup.failed", gotHook, truncate(hookDetail, 200))
 
-	// ---------- K10 定时调度到点执行一次 ----------
+	// ---------- K10 scheduled run fires once on time ----------
 	tCreate := time.Now()
 	due := dueOf(tCreate, 2)
 	cfgSched, err := newConfig("sched", []string{src}, destDir, dailyAt(tCreate, 2), 1)
@@ -455,7 +455,7 @@ func main() {
 	check("K10 daily@ 到点自动执行一次", err == nil && runSched.Status == "success" &&
 		runSched.StartedAt >= due.Unix(),
 		fmt.Sprintf("status=%s startedAt=%d due=%d", runSched.Status, runSched.StartedAt, due.Unix()))
-	// 探针全程未对该配置调 /run（代码路径保证），触发来源=调度循环
+	// The probe never calls /run on this config (guaranteed by the code path); the trigger source is the scheduler loop
 	cfgAfter, err := configByID(cfgSched.ID)
 	wantNext := due.Add(24 * time.Hour).Unix()
 	check("K10 next_run_at 推进到次日同点", err == nil && cfgAfter != nil &&
@@ -467,16 +467,16 @@ func main() {
 			return fmt.Sprintf("next=%d want≈%d", cfgAfter.NextRunAt, wantNext)
 		}())
 
-	// ---------- K11 停机补跑只补一次 ----------
+	// ---------- K11 downtime catch-up runs exactly once ----------
 	tCreate2 := time.Now()
 	due2 := dueOf(tCreate2, 2)
 	cfgCatch, err := newConfig("catchup", []string{src}, destDir, dailyAt(tCreate2, 2), 1)
 	if err != nil {
 		fatal(2, "K11 创建补跑配置: %v", err)
 	}
-	// 到点前 90s 重启 server，停机窗（110s+启动）跨过 due2
+	// Restart the server 90s before the due time; the downtime window (110s + startup) crosses due2
 	time.Sleep(30 * time.Second)
-	// 重启期间 token 不变（JWT secret 固定），健康与在线由探针重新确认
+	// The token survives the restart (JWT secret is fixed); health and online status are re-confirmed by the probe
 	cmd := exec.Command("sh", "-c", *restartCm)
 	out, err := cmd.CombinedOutput()
 	check("K11 server 停机重启完成", err == nil, truncate(strings.TrimSpace(string(out)), 120))
@@ -522,12 +522,12 @@ func main() {
 			}
 			return fmt.Sprintf("next=%d want≈%d", cfgCatchAfter.NextRunAt, wantNext2)
 		}())
-	// 再观察一个完整扫描周期：补跑不得重放
+	// Observe one full scan cycle more: the catch-up must not replay
 	time.Sleep(75 * time.Second)
 	runsAfter, _ = runsOf(cfgCatch.ID)
 	check("K11 下一扫描窗不重放", len(runsAfter) == 1, fmt.Sprintf("runs=%d", len(runsAfter)))
 
-	// ---------- 汇总 ----------
+	// ---------- summary ----------
 	raw, _ = json.Marshal(map[string]int{"passes": passes, "fails": fails})
 	saveEV(evFileEvidence, raw)
 	ev("== 汇总：PASS %d / FAIL %d ==", passes, fails)
@@ -537,7 +537,7 @@ func main() {
 	osExit(0)
 }
 
-// ---------- 小工具 ----------
+// ---------- helpers ----------
 
 func mustList(raw []byte) []backupConfig {
 	list, _ := parseConfigList(raw)

@@ -1,7 +1,7 @@
 import type { Agent, AgentTagRef, AgentCleanupResult, ContainerInfo, ImageInfo } from '@/types'
 import type { ApiCtx } from './core'
 
-// agent 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// agent domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface AgentMethods {
     getAgents(): Promise<Agent[]>
     getAgent(id: string): Promise<Agent>

@@ -1,22 +1,22 @@
 //go:build acceptance
 
-// fake-docker-daemon 在 unix socket 上模拟 Docker Engine API 的最小子集，
-// 供 Cockpit Compose Stack 本地验收使用（scripts/local-acceptance/README.md）。
+// fake-docker-daemon simulates a minimal subset of the Docker Engine API over a
+// unix socket, for use by the Cockpit Compose Stack local acceptance runs (scripts/local-acceptance/README.md).
 //
-// 仅实现 stack provider / docker provider 需要的端点：
+// It only implements the endpoints the stack provider / docker provider need:
 //
-//	GET /_ping                 存活探测（返回 API-Version 头）
-//	GET /version               版本协商
-//	GET /containers/json       容器列表（汇总状态目录里的 *.json）
+//	GET /_ping                 liveness probe (returns an API-Version header)
+//	GET /version               version negotiation
+//	GET /containers/json       container list (aggregates the *.json files in the state dir)
 //
-// 容器状态由 fake-docker CLI 在 up/down 时写入状态目录（每个 compose
-// project 一个 <project>.json，内容为容器数组），使「compose up 之后
-// stack.status 能看到容器」的联动真实走通。
+// Container state is written to the state dir by the fake-docker CLI on up/down (one
+// <project>.json per compose project, whose content is a container array), so the
+// "after compose up, stack.status can see the containers" linkage runs for real.
 //
-// 环境变量：
+// Environment variables:
 //
-//	FAKE_DOCKER_SOCK         unix socket 路径（必填）
-//	FAKE_COMPOSE_STATE_DIR   容器状态目录（必填）
+//	FAKE_DOCKER_SOCK         unix socket path (required)
+//	FAKE_COMPOSE_STATE_DIR   container state dir (required)
 package main
 
 import (
@@ -53,7 +53,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fake-docker-daemon: listen: %v\n", err)
 		os.Exit(1)
 	}
-	// docker 客户端以当前用户连接，socket 需可读写
+	// the docker client connects as the current user, so the socket must be readable/writable
 	if err := os.Chmod(sock, 0o666); err != nil {
 		fmt.Fprintf(os.Stderr, "fake-docker-daemon: chmod socket: %v\n", err)
 		os.Exit(1)
@@ -100,7 +100,7 @@ func main() {
 	}
 }
 
-// stripAPIVersion 去掉 moby 客户端版本协商产生的 /v1.xx 前缀
+// stripAPIVersion strips the /v1.xx prefix produced by moby client version negotiation
 func stripAPIVersion(p string) string {
 	if strings.HasPrefix(p, "/v") {
 		if i := strings.Index(p[1:], "/"); i >= 0 {
@@ -115,8 +115,8 @@ func writeJSON(w http.ResponseWriter, v interface{}) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// listContainers 汇总状态目录里的 <project>.json（每个文件是容器数组）。
-// all=false 时只返回 State=running 的容器。
+// listContainers aggregates the <project>.json files in the state dir (each file is a container array).
+// When all=false it returns only containers with State=running.
 func listContainers(w http.ResponseWriter, stateDir string, all bool) {
 	files, err := filepath.Glob(filepath.Join(stateDir, "*.json"))
 	if err != nil {

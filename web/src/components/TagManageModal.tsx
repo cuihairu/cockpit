@@ -6,7 +6,7 @@ import type { AgentTagRef } from '@/types'
 
 type TagRow = AgentTagRef & { agentCount?: number }
 
-/** 标签管理弹窗：新建/重命名/改色/删除（删除只摘关联，不动服务器） */
+/** Tag management modal: create/rename/recolor/delete (delete only detaches associations, leaves servers untouched) */
 const TagManageModal = ({
   visible,
   onClose,

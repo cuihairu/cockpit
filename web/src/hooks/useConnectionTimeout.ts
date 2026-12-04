@@ -1,7 +1,7 @@
 import { useRef, useCallback, useEffect } from 'react';
 
 interface UseConnectionTimeoutOptions {
-  timeout: number; // 超时时间（毫秒）
+  timeout: number; // Timeout in milliseconds
   onTimeout: () => void;
   enabled: boolean;
 }

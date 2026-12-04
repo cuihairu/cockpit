@@ -33,7 +33,7 @@ const EMPTY_RESOURCES: ResourcesData = {
   storages: [],
 }
 
-// 统一管理资源获取与状态，复用全局 QueryClient 缓存与刷新能力
+// Centralizes resource fetching and state, reusing the global QueryClient cache and refresh capability
 export const useResources = (): ResourceState => {
   const { settings } = useSettingsContext()
   const { data = EMPTY_RESOURCES, isFetching, refetch } = useQuery({

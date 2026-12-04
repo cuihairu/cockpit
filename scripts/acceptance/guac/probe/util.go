@@ -1,5 +1,5 @@
-// 侧信道：容器/本机命令（自 main.go 按职责拆分）；失败返回 ""（错误另行
-// 记证据，不混进断言文本——错误串里若含标记词会造成假阳性）。
+// Side channels: container/host commands (split out of main.go by responsibility); on failure returns "" (errors are
+// recorded as separate evidence, not mixed into assertion text — a marker word inside an error string would cause false positives).
 package main
 
 import (
@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// dockerExec 容器侧信道读文件/执行命令；失败返回 ""（错误另行记证据，
-// 不混进断言文本——错误串里若含标记词会造成假阳性）
+// dockerExec container side channel to read files/run commands; on failure returns "" (errors are
+// recorded as separate evidence, not mixed into assertion text — a marker word inside an error string would cause false positives)
 func dockerExec(args ...string) string {
 	out, err := dockerExecCmd(args...)
 	if err != nil {
@@ -18,7 +18,7 @@ func dockerExec(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// hostReadFile 本机侧信道（S4 本机 sshd 场景）；失败同上返回 ""
+// hostReadFile host side channel (S4 host sshd scenario); on failure returns "" just like above
 func hostReadFile(path string) string {
 	b, err := os.ReadFile(path)
 	if err != nil {

@@ -1,7 +1,7 @@
 import type { BackupConfig, BackupConfigInput, BackupRun, BackupFile, BackupTask } from '@/types'
 import type { ApiCtx } from './core'
 
-// backup 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// backup domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface BackupMethods {
     getBackupConfigs(): Promise<{ configs: BackupConfig[] }>
     createBackupConfig(input: BackupConfigInput): Promise<BackupConfig>

@@ -20,7 +20,7 @@ const formatUptime = (startedAt: number | undefined): string => {
   return `${sec}秒`
 }
 
-// 构建 Agent 表格列定义
+// Build the Agent table column definitions
 export const buildAgentColumns = ({ onShowDetail }: ColumnOptions): ColumnsType<Agent> => [
   {
     title: 'Agent ID',

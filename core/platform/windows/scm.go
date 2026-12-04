@@ -1,7 +1,7 @@
 //go:build windows
 
-// Package windows Windows 平台适配（agent-core ②）：机器标识/SCM 服务交互。
-// 平台分支只存在于本目录。
+// Package windows Windows platform adaptation (agent-core ②): machine identity/SCM service interaction.
+// Platform branching exists only in this directory.
 package windows
 
 import (
@@ -14,22 +14,22 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// ============ Windows SCM 交互层（service-design.md D9，P4 平台收编）============
+// ============ Windows SCM interaction layer (service-design.md D9, P4 platform consolidation)============
 //
-// golang.org/x/sys/windows/svc/mgr 直连服务控制管理器（本地 RPC）。本文件
-// 只做 SCM 原生交互（枚举/动词/幂等/等待），DTO 全字符串化；ServiceUnit
-// 映射与 unit 名/动词校验留在 rpc 层（无 build tag，Linux CI 可测）。权限
-// 边界由 Windows ACL 决定，cockpit 不提权。
+// golang.org/x/sys/windows/svc/mgr talks directly to the service control manager (local RPC). This file
+// only does native SCM interaction (enumeration/verbs/idempotency/waiting); DTOs are fully stringified; ServiceUnit
+// mapping and unit name/verb validation stay in the rpc layer (no build tag, testable on Linux CI). Permission
+// boundaries are decided by Windows ACLs; cockpit does not elevate privileges.
 
-// Service SCM 采集层的一条服务观测（字符串化，映射函数不感知枚举）
+// Service is one service observation in the SCM collection layer (stringified; mapping functions do not see enumeration)
 type Service struct {
-	Name        string // SCM 服务名（操作一律按它，如 wuauserv）
-	DisplayName string // 显示名
-	Status      string // SCM 状态原词：Running / Stopped / Start Pending / ...
+	Name        string // SCM service name (always used for actions, e.g. wuauserv)
+	DisplayName string // display name
+	Status      string // raw SCM status word: Running / Stopped / Start Pending / ...
 	StartType   string // Automatic / Automatic (Delayed) / Manual / Disabled
 }
 
-// svcStateName SCM 状态枚举 → 原词字符串（WinService.Status 口径）
+// svcStateName maps the SCM state enum → raw-word string (WinService.Status vocabulary)
 var svcStateName = map[svc.State]string{
 	svc.Stopped:         "Stopped",
 	svc.StartPending:    "Start Pending",
@@ -40,7 +40,7 @@ var svcStateName = map[svc.State]string{
 	svc.Paused:          "Paused",
 }
 
-// svcStartTypeName StartType + DelayedAutoStart → 字符串（Service.StartType 口径）
+// svcStartTypeName maps StartType + DelayedAutoStart → string (Service.StartType vocabulary)
 func svcStartTypeName(cfg mgr.Config) string {
 	switch cfg.StartType {
 	case mgr.StartAutomatic:
@@ -57,8 +57,8 @@ func svcStartTypeName(cfg mgr.Config) string {
 	}
 }
 
-// List 全量枚举服务：逐个开句柄取 Query + Config（数百服务本地 RPC 毫秒级）。
-// 单个服务读取失败降级跳过（如驱动服务权限受限），全失败才报错
+// List enumerates all services: open a handle per service for Query + Config (hundreds of services are millisecond-scale over local RPC).
+// A single unreadable service degrades to a skip (e.g. driver services with restricted permissions); only a total failure returns an error
 func List() ([]Service, error) {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -103,13 +103,13 @@ func List() ([]Service, error) {
 	return units, nil
 }
 
-// Action 执行 SCM 动作（unit 名/动词校验由调用方先行）。SCM 启停是异步请求，
-// start/stop 即发即返，状态收敛靠前端 30s 轮询；restart 等待停止完成再拉起。
-// start/stop 先查询做幂等：Running/Stopped 终态与 StartPending/StopPending
-// 过渡态都视为已满足——SCM 对运行中实例再 start 报 already running、对
-// pending 中服务再发控制码报 cannot accept control messages（真机验收
-// checklist:253 实测抓到，systemd 侧两动词均幂等，语义对齐）。
-// reload 不支持由调用方拒绝（白名单无此动词）
+// Action executes an SCM action (unit name/verb validation done by the caller first). SCM start/stop is an asynchronous request,
+// start/stop return as soon as issued, state convergence relies on the frontend 30s polling; restart waits for the stop to finish before starting up again.
+// start/stop query first for idempotency: terminal Running/Stopped states and transitional StartPending/StopPending
+// are both treated as satisfied—SCM reports already running when starting a running instance and cannot accept control messages when
+// sending a control code to a pending service (caught by real-machine acceptance
+// checklist:253; both verbs are idempotent on the systemd side, semantics aligned).
+// reload is rejected by the caller (no such verb in the whitelist)
 func Action(name, action string, timeout time.Duration) error {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -128,8 +128,8 @@ func Action(name, action string, timeout time.Duration) error {
 			return nil
 		}
 		if err := s.Start(); err != nil {
-			// 查询与受理间有竞窗：他方已发起启动时 SCM 报 already running
-			//（1056），语义等价「已在启动」——幂等返回
+			// race window between query and accept: when another party has already started the service, SCM reports already running
+			//(1056), which semantically means "already starting"—idempotent return
 			if errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 				return nil
 			}
@@ -140,8 +140,8 @@ func Action(name, action string, timeout time.Duration) error {
 			return nil
 		}
 		if _, err := s.Control(svc.Stop); err != nil {
-			// 同竞窗：服务停止流程进行中时 SCM 拒收控制码（1061），语义
-			// 等价「已在停止」——幂等返回，收敛靠前端轮询
+			// same race window: while the service stop flow is in progress SCM rejects control codes (1061), semantically
+			// equivalent to "already stopping"—idempotent return, convergence relies on frontend polling
 			if errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) {
 				return nil
 			}
@@ -176,15 +176,15 @@ func scmStopped(s *mgr.Service) bool {
 	return err == nil && st.State == svc.Stopped
 }
 
-// scmInState 服务处于指定状态（Query 失败按 false 走，让上游把 SCM 原错透传）
+// scmInState reports whether the service is in the given state (a Query failure is treated as false, letting the caller pass through the raw SCM error)
 func scmInState(s *mgr.Service, want svc.State) bool {
 	st, err := s.Query()
 	return err == nil && st.State == want
 }
 
-// scmStopAndWait 发起停止并轮询至 Stopped（SCM 无原生 restart）。已在
-// StopPending（上一停止请求未收敛）时不再重复发控制码——SCM 对 pending 中
-// 服务拒收控制码——只等 deadline
+// scmStopAndWait issues a stop and polls until Stopped (SCM has no native restart). When already in
+// StopPending (the previous stop request has not converged) do not send the control code again—SCM rejects control codes for
+// pending services—just wait for the deadline
 func scmStopAndWait(s *mgr.Service, name string, timeout time.Duration) error {
 	if scmStopped(s) {
 		return nil
@@ -208,8 +208,8 @@ func scmStopAndWait(s *mgr.Service, name string, timeout time.Duration) error {
 	return fmt.Errorf("service %s did not stop within %s", name, timeout)
 }
 
-// scmSetStartType 修改自启类型：UpdateConfig 覆盖全字段，先取现有配置
-// 再只改 StartType（其余字段原值回写，mgr 对空值参数不改动）
+// scmSetStartType changes the start type: UpdateConfig overwrites all fields, so fetch the existing config first
+// then change only StartType (the other fields are written back with their original values; mgr leaves empty-value parameters untouched)
 func scmSetStartType(s *mgr.Service, startType uint32) error {
 	cfg, err := s.Config()
 	if err != nil {

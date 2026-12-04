@@ -10,7 +10,7 @@ type Props = {
   onQueryChange: (value: string) => void
   onRefresh: () => void
   onSelect: (agentId: string) => void
-  /** 全部标签名（去重），作筛选 chips */
+  /** All tag names (deduplicated), used as filter chips */
   availableTags?: string[]
   activeTag?: string | null
   onTagFilter?: (name: string | null) => void

@@ -20,8 +20,8 @@ import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 import dayjs from 'dayjs'
 
-// 审批门（docs/guide/workflow-design.md M2d）：高危 Job 提交先落审批，批准
-// 后才派发。等待态在 server 库里（重启不丢待批）；过期未决只能重新提交。
+// Approval gate (docs/guide/workflow-design.md M2d): high-risk Job submissions land in approval first and are
+// dispatched only after approval. The waiting state lives in the server DB (restarts keep pending items); expired undecided ones can only be resubmitted.
 
 const STATUS_META: Record<ApprovalStatus, { color: string; label: string }> = {
   pending: { color: 'gold', label: '待批' },

@@ -1,6 +1,6 @@
 import { Card, Descriptions, Space, Statistic, Tabs } from 'antd'
 
-// 系统信息：版本/构建信息 + 资源统计
+// System info: version/build details plus resource statistics
 export const SystemInfo: React.FC = () => {
   const items = [
     {

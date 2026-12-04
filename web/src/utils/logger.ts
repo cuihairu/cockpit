@@ -1,6 +1,6 @@
 /**
- * 统一的日志工具
- * 生产环境只记录错误，开发环境可记录更多信息
+ * Unified logging utility
+ * Production logs errors only; development can log more
  */
 
 const isDev = import.meta.env.MODE === 'development'
@@ -36,7 +36,7 @@ class Logger {
   }
 
   error(...args: unknown[]): void {
-    // 错误始终记录
+    // Errors are always logged
     console.error(this.formatMessage('error', ...args))
   }
 

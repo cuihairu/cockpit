@@ -1,6 +1,6 @@
-// Package logx slog 装配（agent-core ① 通用能力层，标准库零三方依赖）。
-// 落底选型：新代码用 logx，存量 log.Printf 不强迁（架构文档 §8，随批次
-// 渐进）。零业务、零平台分支。
+// Package logx slog assembly (agent-core ① common capability layer, stdlib only, zero third-party dependencies).
+// Bottom-line selection: new code uses logx; existing log.Printf calls are not forcibly migrated
+// (architecture doc §8, progressing in batches). Zero business, zero platform branching.
 package logx
 
 import (
@@ -10,16 +10,16 @@ import (
 	"strings"
 )
 
-// Options 装配参数。Level 缺省 info（非法值回退 info）；Format 缺省
-// text（json 供采集器对接）；Writer 缺省 os.Stderr（与 stdlib log 默认
-// 去向一致）。
+// Options are the assembly parameters. Level defaults to info (invalid values fall back to info); Format defaults to
+// text (json for collector integration); Writer defaults to os.Stderr (consistent with where stdlib log
+// goes by default).
 type Options struct {
 	Level  string
 	Format string
 	Writer io.Writer
 }
 
-// Setup 按参数装配 *slog.Logger。
+// Setup assembles a *slog.Logger from the parameters.
 func Setup(o Options) *slog.Logger {
 	w := o.Writer
 	if w == nil {
@@ -35,16 +35,16 @@ func Setup(o Options) *slog.Logger {
 	return slog.New(h)
 }
 
-// SetupDefault 装配并切换 slog 默认 logger（log/slog 顶层便捷函数与
-// slog.Default() 的消费方一并生效）。
+// SetupDefault assembles and switches the slog default logger (consumers of the log/slog top-level
+// convenience functions and of slog.Default() all take effect together).
 func SetupDefault(o Options) *slog.Logger {
 	l := Setup(o)
 	slog.SetDefault(l)
 	return l
 }
 
-// ParseLevel 解析日志级别串（大小写不敏感；debug/info/warn/error，
-// 空串与非法值回退 info——装配面宁降不崩）。
+// ParseLevel parses the log level string (case-insensitive; debug/info/warn/error,
+// empty and invalid values fall back to info -- the assembly surface prefers degradation over crashing).
 func ParseLevel(s string) slog.Level {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "debug":

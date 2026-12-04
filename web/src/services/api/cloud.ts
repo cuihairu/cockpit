@@ -1,7 +1,7 @@
 import type { CloudAccount, CloudAccountInput, CloudInstance, CloudOperation, CloudInstanceSpecInput } from '@/types'
 import type { ApiCtx } from './core'
 
-// cloud 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// cloud domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface CloudMethods {
     getCloudAccounts(): Promise<CloudAccount[]>
     saveCloudAccount(input: CloudAccountInput & { confirmKey: string }): Promise<CloudAccount>

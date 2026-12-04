@@ -1,4 +1,4 @@
-// 通知收包、server 进程观测与调度时刻辅助（自 main.go 按职责拆分）。
+// Notification ingestion, server process observation and schedule-time helpers (split out of main.go by responsibility).
 package main
 
 import (
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ---------- 通知收包 ----------
+// ---------- notification ingestion ----------
 
 type hookEntry struct {
 	TS       string `json:"ts"`
@@ -40,9 +40,9 @@ func readJSONL(path string) ([]hookEntry, error) {
 	return out, nil
 }
 
-// ---------- server 进程观测 ----------
+// ---------- server process observation ----------
 
-// hwmKB 解析 /proc/<pid>/status 文本的 VmHWM（峰值 RSS，kB）
+// hwmKB parses VmHWM (peak RSS in kB) from /proc/<pid>/status text
 func hwmKB(status string) (int, error) {
 	for _, line := range strings.Split(status, "\n") {
 		if strings.HasPrefix(line, "VmHWM:") {
@@ -72,15 +72,15 @@ func readHWM(serverPidFile string) (int, error) {
 	return hwmKB(string(st))
 }
 
-// ---------- 调度 ----------
+// ---------- scheduling ----------
 
-// dailyAt 生成 now+offset 分钟落点的 daily@HH:mm 调度串（分钟粒度跨小时翻转安全）
+// dailyAt generates a daily@HH:mm schedule string for the now+offset minute landing point (minute-granularity rollover across hours is safe)
 func dailyAt(now time.Time, offsetMin int) string {
 	t := now.Truncate(time.Minute).Add(time.Duration(offsetMin) * time.Minute)
 	return fmt.Sprintf("daily@%02d:%02d", t.Hour(), t.Minute())
 }
 
-// dueOf daily@ 调度串的本轮到点时刻（与 NextBackupRunAt 同语义）
+// dueOf the due time of the current round for a daily@ schedule string (same semantics as NextBackupRunAt)
 func dueOf(now time.Time, offsetMin int) time.Time {
 	return now.Truncate(time.Minute).Add(time.Duration(offsetMin) * time.Minute)
 }

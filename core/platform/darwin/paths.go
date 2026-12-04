@@ -4,9 +4,9 @@ package darwin
 
 import "os"
 
-// PathDirs macOS 标准目录三元组：launchd 用户态服务挂 ~/Library 家族
-// （Application Support 数据面 / Preferences 配置面 / Logs 日志面）。
-// 取 home 失败返回空串字段，调用方自行兜底。
+// PathDirs macOS standard directory triple: launchd user services use the
+// ~/Library family (Application Support data face / Preferences config face /
+// Logs face). Home lookup failure returns empty fields; callers must fall back.
 func PathDirs() (configDir, dataDir, logDir string) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

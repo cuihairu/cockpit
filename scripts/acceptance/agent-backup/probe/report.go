@@ -1,5 +1,5 @@
-// 证据层（自 main.go 按职责拆分）：事件流 ev/check/fatal、证据落盘 saveEV
-// 与退出注入点 osExit。
+// Evidence layer (split out of main.go by responsibility): event stream
+// ev/check/fatal, evidence persistence saveEV, and the osExit exit injection point.
 package main
 
 import (
@@ -17,7 +17,7 @@ var (
 	osExit = os.Exit
 )
 
-// ---------- 证据层 ----------
+// ---------- evidence layer ----------
 
 func ev(format string, args ...interface{}) {
 	evMu.Lock()

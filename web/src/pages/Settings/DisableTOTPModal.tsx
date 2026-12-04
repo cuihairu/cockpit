@@ -9,7 +9,7 @@ interface DisableTOTPModalProps {
   onConfirm: () => void
 }
 
-// 禁用 TOTP 二次验证模态框
+// Modal for disabling TOTP two-factor verification
 export const DisableTOTPModal: React.FC<DisableTOTPModalProps> = ({
   open,
   verifyCode,

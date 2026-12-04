@@ -1,7 +1,7 @@
-// Package backoff 统一重试退避旋钮（agent-core ① 通用能力层，~60 行）。
-// 收敛散落的重试计时写法：固定间隔起步、逐次加倍封顶；Initial>=Max
-// 即退化为恒定间隔（与既有「两段固定计时」同语义）。等待经 Wait 可被
-// ctx 中断。零业务、零平台分支、零三方依赖。
+// Package backoff holds the unified retry backoff knobs (agent-core layer ①, ~60 lines).
+// It consolidates the scattered retry timing code: a fixed interval to start, doubling each attempt
+// with a cap; Initial>=Max degenerates to a constant interval like the existing two-stage timing.
+// The wait is interruptible by ctx. Zero business logic, zero platform branching, zero third-party deps.
 package backoff
 
 import (
@@ -11,21 +11,21 @@ import (
 
 const defaultInitial = time.Second
 
-// Policy 退避参数：Initial 首次等待，Max 封顶间隔。Max<=Initial 时
-// 序列恒为 Initial（恒定间隔）。零值 Initial 回退 defaultInitial。
+// Policy holds the backoff parameters: Initial is the first wait, Max the capped interval.
+// With Max<=Initial the sequence is always Initial (constant interval); a zero Initial falls back to defaultInitial.
 type Policy struct {
 	Initial time.Duration
 	Max     time.Duration
 }
 
-// Iterator 退避序列发生器：Next 依次返回 Initial、2*Initial、
-// 4*Initial…封顶 Max，其后恒为 Max。
+// Iterator is the backoff sequence generator: Next returns Initial, 2*Initial,
+// 4*Initial, capped at Max, and stays at Max afterwards.
 type Iterator struct {
 	policy  Policy
 	current time.Duration
 }
 
-// Start 生成退避序列发生器。
+// Start creates the backoff sequence generator.
 func Start(p Policy) *Iterator {
 	it := &Iterator{policy: p, current: p.Initial}
 	if it.current <= 0 {
@@ -34,7 +34,7 @@ func Start(p Policy) *Iterator {
 	return it
 }
 
-// Next 返回下一次等待时长，并把序列推进一档（封顶后不再变化）。
+// Next returns the next wait duration and advances the sequence by one step (unchanged once capped).
 func (it *Iterator) Next() time.Duration {
 	d := it.current
 	if max := it.policy.Max; max > d {
@@ -47,7 +47,7 @@ func (it *Iterator) Next() time.Duration {
 	return d
 }
 
-// Wait 阻塞 d 或 ctx 取消；返回 false 表示 ctx 已取消（未等满）。
+// Wait blocks for d or until ctx is cancelled; returning false means ctx was cancelled (not fully waited).
 func Wait(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
 		return ctx.Err() == nil

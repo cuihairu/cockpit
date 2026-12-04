@@ -10,7 +10,7 @@ import './index.less'
 
 const { Title, Text } = Typography
 
-// 总览：资源六卡 + 基础设施健康度 + Agent 概览表（完整管理在 /agents）
+// Overview: six resource cards + infrastructure health + Agent summary table (full management at /agents)
 const Dashboard = () => {
   const { settings } = useSettingsContext()
   const { data: status, refetch } = useQuery({

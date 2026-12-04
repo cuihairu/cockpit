@@ -1,6 +1,6 @@
-// Workflow 验收 cockpit REST 客户端（自 main.go 按职责拆分）：请求发送、
-// 登录取 token、agent 在线查询与多用户身份切换（reqJSON/loginAs/login/
-// agentOnline/setToken + token/httpC 状态）。
+// Workflow acceptance cockpit REST client (split out of main.go by responsibility): request sending,
+// login for token, agent online lookup and multi-user identity switching (reqJSON/loginAs/login/
+// agentOnline/setToken + token/httpC state).
 package main
 
 import (
@@ -42,7 +42,7 @@ func reqJSON(method, url string, body interface{}) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// loginAs 登录取 token（不改包级 token——W8 多用户场景用）
+// loginAs logs in to obtain a token (does not modify the package-level token — used by the W8 multi-user scenarios)
 func loginAs(user, pass string) (string, error) {
 	code, raw := reqJSON(http.MethodPost, *apiBase+"/api/auth/login",
 		map[string]string{"username": user, "password": pass})
@@ -68,8 +68,8 @@ func login() {
 	evMu.Unlock()
 }
 
-// agentOnline /api/agents 为 DB 视图（裸数组与 {agents:[..]} 包装两形态
-// 兼容），按 id 找 status=online
+// agentOnline /api/agents is a DB view (compatible with both the bare array
+// and the {agents:[..]} wrapper shapes); finds status=online by id
 func agentOnline(id string) (bool, error) {
 	_, raw := reqJSON(http.MethodGet, *apiBase+"/api/agents", nil)
 	type agentEntry struct {
@@ -97,7 +97,7 @@ func agentOnline(id string) (bool, error) {
 	return match(wrapper.Agents)
 }
 
-// setToken 切换请求身份（场景内多用户切换的统一口子）
+// setToken switches the request identity (the single entry point for multi-user switching within a scenario)
 func setToken(tk string) {
 	evMu.Lock()
 	token = tk

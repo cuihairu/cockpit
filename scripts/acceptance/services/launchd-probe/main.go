@@ -1,30 +1,30 @@
 //go:build darwin
 
-// macOS launchd 服务管理真实环境验收探针（acceptance-checklist「服务管理（三后端）」
-// macOS launchd 行、cockpit todo.md「macOS launchd 服务管理」条目、checklist:251）。
-// 经 provider 入口 LaunchdServiceProvider 走生产同一条链。按提权需求分两层：
+// macOS launchd service-management real-environment acceptance probe (the acceptance-checklist
+// "service management (three backends)" macOS launchd row, the cockpit todo.md "macOS launchd service management" entry, checklist:251).
+// It goes through the provider entry LaunchdServiceProvider down the same chain as production. Two layers by privilege need:
 //
-//	【校验层·无需提权】validateLaunchdUnit 在任何 launchctl 执行之前
-//	  （service_launchd_darwin.go:125），故 label 白名单/动词白名单两类拒绝
-//	  在非管理员会话即可实测：
-//	  T1 非法 label（../etc/passwd 含 /）被拒（路径穿越面，label 正则
-//	     service_launchd_model.go:35 不含 / 与空格）
-//	  T2 未知动词 nuke 被白名单拒
-//	  T3 reload 被白名单拒（launchd 无 reload，D10.3；
-//	     前端半：Services/index.tsx 仅 isSystemd 渲染重载按钮）
-//	  T4 报错透传机制：合法动词打到不存在的 label → launchctl 错误原文
-//	     带 `launchctl <args>` 上下文返回不被吞（kickstart 失败后
-//	     findLaunchdPlist 找不到 plist 时保留 kickstart 原错误，
-//	     service_launchd_darwin.go:149）——非 root 即可证透传链
+//	[validation layer / no privilege required] validateLaunchdUnit runs before any launchctl execution
+//	  (service_launchd_darwin.go:125), so both label-whitelist and verb-whitelist rejections
+//	  can be exercised in a non-admin session:
+//	  T1 an illegal label (../etc/passwd contains /) is rejected (path-traversal surface; the label regex
+//	     in service_launchd_model.go:35 excludes / and spaces)
+//	  T2 the unknown verb nuke is rejected by the whitelist
+//	  T3 reload is rejected by the whitelist (launchd has no reload, D10.3;
+//	     frontend half: Services/index.tsx only renders the reload button when isSystemd)
+//	  T4 the error pass-through mechanism: a legal verb aimed at a nonexistent label → the raw launchctl error text
+//	     comes back with `launchctl <args>` context and is not swallowed (after a kickstart failure
+//	     findLaunchdPlist cannot locate the plist and keeps the original kickstart error,
+//	     service_launchd_darwin.go:149)—non-root can already prove the pass-through chain
 //
-//	【launchctl 执行层·需 root + 专用测试 daemon】kickstart/bootout/enable/
-//	  disable 作用 system 域需 root；真机启停/自启切换/kickstart 失败回退
-//	  bootstrap 路径（D10.3）需临时 LaunchDaemon（不碰系统服务）——本探针
-//	  如实标 BLOCKED 待 root 会话 + 测试 daemon 复验，不伪造通过。
-//	  root 会话（euid==0）下另跑 list 观测层（launchctl list + plist 扫描
-//	  合并、ActiveState 值域），仍不执行动作动词。
+//	[launchctl execution layer / needs root + a dedicated test daemon] kickstart/bootout/enable/
+//	  disable acting on the system domain requires root; real-machine start/stop, auto-start switching and the kickstart-failure fallback
+//	  to the bootstrap path (D10.3) need a temporary LaunchDaemon (system services untouched)—this probe
+//	  marks it honestly as BLOCKED pending re-verification in a root session with a test daemon, never faking a pass.
+//	  Under a root session (euid==0) it additionally runs the list observation layer (launchctl list + plist scan
+//	  merged, ActiveState value domain), still without executing action verbs.
 //
-// 证据落 .acceptance/services/evidence/。不安装/删除 LaunchDaemon、不碰系统服务。
+// Evidence lands in .acceptance/services/evidence/. No LaunchDaemon is installed/removed and system services are untouched.
 package main
 
 import (
@@ -62,29 +62,29 @@ func errDetail(err error) string {
 func main() {
 	p := rpc.NewLaunchdServiceProvider()
 
-	// ===== 校验层（无需提权，validate 在 launchctl 前）=====
+	// ===== validation layer (no privilege required, validate runs before launchctl) =====
 
-	// T1 非法 label（路径穿越面）在 launchctl 前被拒
+	// T1 illegal label (path-traversal surface) is rejected before launchctl
 	_, err := p.Call("action", map[string]interface{}{"name": "../etc/passwd", "action": "start"})
 	check("T1", "非法 label 被拒（路径穿越面，label 正则不含 /）",
 		err != nil && strings.Contains(err.Error(), "invalid launchd label"), errDetail(err))
 
-	// T2 未知动词在 launchctl 前被拒
+	// T2 unknown verb is rejected before launchctl
 	_, err = p.Call("action", map[string]interface{}{"name": "com.example.probe", "action": "nuke"})
 	check("T2", "未知动词被拒",
 		err != nil && strings.Contains(err.Error(), "unsupported action"), errDetail(err))
 
-	// T3 reload 被白名单拒（launchd 无 reload，D10.3）
+	// T3 reload is rejected by the whitelist (launchd has no reload, D10.3)
 	_, err = p.Call("action", map[string]interface{}{"name": "com.example.probe", "action": "reload"})
 	check("T3", "reload 被动词白名单拒（launchd 后端无 reload）",
 		err != nil && strings.Contains(err.Error(), "unsupported action"), errDetail(err))
 
-	// T4 报错透传：合法动词打到不存在的 label，launchctl 错误原文带上下文透传
+	// T4 error pass-through: a legal verb aimed at a nonexistent label, raw launchctl error text passed through with context
 	_, err = p.Call("action", map[string]interface{}{"name": "com.cockpit.probe.nonexistent", "action": "start"})
 	check("T4", "launchctl 错误原文带上下文透传到 provider（不被吞）",
 		err != nil && strings.Contains(err.Error(), "launchctl kickstart"), errDetail(err))
 
-	// ===== launchctl 执行层（需 root + 专用测试 daemon）=====
+	// ===== launchctl execution layer (needs root + a dedicated test daemon) =====
 
 	if os.Geteuid() == 0 {
 		runListLayer(p)
@@ -101,7 +101,7 @@ func main() {
 	}
 }
 
-// runListLayer 仅 root 会话跑：list 观测全链，仍不执行动作动词
+// runListLayer runs only in a root session: the full list-observation chain, still without executing action verbs
 func runListLayer(p *rpc.LaunchdServiceProvider) {
 	res, err := p.Call("list", nil)
 	if err != nil {

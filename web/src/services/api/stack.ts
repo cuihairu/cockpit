@@ -1,7 +1,7 @@
 import type { StackView, StackInfo, StackDetail, StackCompose, StackComposeSaveResponse, StackTaskStartResponse, StackDeployment, StackTask, StackGitStatus, StackGitPullResponse } from '@/types'
 import type { ApiCtx } from './core'
 
-// stack 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// stack domain API methods (split from api.ts by resource boundary; reattached to ApiService via prototype augmentation)
 export interface StackMethods {
     getStacks(): Promise<{ stacks: StackView[]; agentInfo?: Record<string, StackInfo> }>
     getStackDetail(agentId: string, name: string): Promise<StackDetail>

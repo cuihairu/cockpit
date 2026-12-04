@@ -1,5 +1,5 @@
-// 证据与断言（自 main.go 按职责拆分）：事件流 ev/check/fatal 与输出聚合
-// truncate/marshalShort/auditSample。
+// Evidence and assertions (split out of main.go by responsibility): event stream ev/check/fatal
+// and output helpers truncate/marshalShort/auditSample.
 package main
 
 import (

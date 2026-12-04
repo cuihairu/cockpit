@@ -13,7 +13,7 @@ interface AgentDetailModalProps {
   onConnect: (protocol: RemoteProtocol, host: string, port: number) => void
 }
 
-// Agent 详情弹窗
+// Agent detail modal
 export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
   open,
   agent,

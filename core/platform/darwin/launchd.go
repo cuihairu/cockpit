@@ -1,7 +1,7 @@
 //go:build darwin
 
-// Package darwin macOS 平台适配（agent-core ②）：机器标识/launchd 服务交互。
-// 平台分支只存在于本目录。
+// Package darwin macOS platform adaptation (agent-core ②): machine identity / launchd service interaction.
+// Platform branching lives only in this directory.
 package darwin
 
 import (
@@ -14,21 +14,21 @@ import (
 	"strings"
 )
 
-// ============ macOS launchd 交互层（service-design.md D10，P4 平台收编）============
+// ============ macOS launchd interaction layer (service-design.md D10, P4 platform consolidation) ============
 //
-// 本文件只做 OS 交互（launchctl argv 直调、LaunchDaemons 目录枚举读取）；
-// plist/launchctl list 解析、ServiceUnit 映射与 label/动词校验留在 rpc 层
-// （无 build tag，Linux CI 可测）。只管 system 域（agent 以 root 运行前提
-// 与 systemd 侧同）。
+// This file only does OS interaction (direct launchctl argv calls, enumerating and reading the LaunchDaemons dirs);
+// plist / launchctl list parsing, ServiceUnit mapping and label/verb validation stay in the rpc layer
+// (no build tag, testable in Linux CI). Only the system domain is handled (same premise as the systemd side
+// that the agent runs as root).
 
-// DaemonDirs 扫描的 LaunchDaemons 目录（D10.1：不含用户域 LaunchAgents）
+// DaemonDirs are the LaunchDaemons directories scanned (D10.1: excludes the user-domain LaunchAgents)
 var DaemonDirs = []string{
 	"/Library/LaunchDaemons",
 	"/System/Library/LaunchDaemons",
 }
 
-// Run launchctl argv 直调（超时由调用方 ctx 控制），返回原始 stdout/stderr
-// 三元组与 Commander 同形，错误摘要组装交给调用方
+// Run calls launchctl argv directly (timeout governed by the caller's ctx) and returns the raw
+// stdout/stderr triple in the same shape as Commander; assembling the error summary is left to the caller
 func Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, "launchctl", args...)
 	var stdout, stderr bytes.Buffer
@@ -38,14 +38,14 @@ func Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
-// Plist 一个已读取的 LaunchDaemons plist 文件
+// Plist is one already-read LaunchDaemons plist file
 type Plist struct {
-	Path string // 文件路径（→ ServiceUnit.Description）
-	Data []byte // 原始内容（解析在调用方）
+	Path string // file path (→ ServiceUnit.Description)
+	Data []byte // raw content (parsed by the caller)
 }
 
-// DaemonPlists 枚举 DaemonDirs 下 *.plist 并读取内容：目录不存在忽略
-// （防御 /System 缺失的非常规环境），单文件读取失败跳过（log）
+// DaemonPlists enumerates the *.plist files under DaemonDirs and reads their content: a missing directory is ignored
+// (defending against unusual environments where /System is absent), and a single file read failure is skipped (logged)
 func DaemonPlists() []Plist {
 	var out []Plist
 	for _, dir := range DaemonDirs {

@@ -1,7 +1,7 @@
 import type { DNSStatus, DNSZone, DNSOrphan, DNSRecordsPage, DNSRecord, DNSRecordInput, DNSExport, DNSImportResult } from '@/types'
 import type { ApiCtx } from './core'
 
-// dns 域 API 方法（自 api.ts 按资源边界拆分；经原型增强挂回 ApiService）
+// dns domain API methods (split from api.ts along resource boundaries; attached back to ApiService via prototype augmentation)
 export interface DnsMethods {
     getDNSStatus(): Promise<DNSStatus>
     getDNSZones(): Promise<{ zones: DNSZone[]; orphans: DNSOrphan[] }>

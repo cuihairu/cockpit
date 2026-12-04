@@ -1,30 +1,30 @@
-// 执行 Job 真机验收探针（jobs-design.md，acceptance-checklist「统一 Job
-// 执行」节）。以面板用户身份走真实链路（REST + agent RPC + 审计/权限面）：
+// Job execution acceptance probe (jobs-design.md, acceptance-checklist
+// "unified Job execution" section). Walks the real path as a panel user
 //
-//	J0  前置：登录；目标 agent 在线；台账可读（基线计数）
-//	J1  创建执行（uptime）→ 201 pending（W1 异步化契约）→ 轮询
-//	    success/exit 0/输出非空；台账新增（倒序首位）与单条详情一致；
-//	    parameters 往返；startedAt/finishedAt 落定
-//	J2  非零退出（exit 3）→ failed、exit_code=3、输出仍带回（D4）、error 空
-//	J3  超时（sleep 297，timeout_s=1）→ failed、exit_code=-1、error 含
-//	    "timed out after 1s"、墙钟 <10s；pgrep 复核无孤儿 sleep（进程组
-//	    SIGKILL，D5 杀整组不留孙进程）
-//	J4  输出截断（seq 1 20000 ≈108KB）→ success、output ≤64KB 且尾部保留
-//	    （20000 在、首行 1 不在；agent jobExecMaxOutput 与 server
-//	    storage.JobMaxOutput 双端同限，jobView 不另暴露 truncated 标记）
-//	J5  离线/ghost（registry 缺席即 503，与掉线同一 registry.Get 分支，
-//	    logs T4 同口径注明）→ 503 agent offline、台账计数不变、无 ghost
-//	    目标记录（D7 不落幽灵）
-//	J6  校验面：type/target/command/长度/timeout 各 400 分支 + 404/405
-//	J7  审计：每个创建过的 Job 恰一条 job_run（resource=job、
-//	    resource_id=Job ID、details 含 type/target/status/params、
-//	    username=admin）；503/400 不产审计
-//	J8  权限（RBAC 路由层）：viewer（jobs:read）台账可读、创建 403；
-//	    自定义无 jobs 权限角色 GET/POST 全 403（首轮真机验收逮过 /api/jobs
-//	    未登记 resourceRule 整体放行的缺陷，修复后此处为回归位）
+//	J0  Prereq: login; target agent online; ledger readable (baseline count)
+//	J1  Create execution (uptime) -> 201 pending (W1 async contract) -> poll
+//	    success/exit 0/output non-empty; ledger gains one entry (top in
+//	    reverse order) equal to the single-record detail; parameters round-trip;
+//	J2  Non-zero exit (exit 3) -> failed, exit_code=3, output still carried back
+//	J3  Timeout (sleep 297, timeout_s=1) -> failed, exit_code=-1, error contains
+//	    "timed out after 1s", wall clock <10s; pgrep confirms no orphan sleep
+//	    (process-group SIGKILL, D5 kills the whole group, no grandchild left)
+//	J4  Output truncation (seq 1 20000 ~=108KB) -> success, output <=64KB, tail
+//	    preserved (20000 present, first line 1 absent; agent jobExecMaxOutput
+//	    and server storage.JobMaxOutput same limit both ends, no truncated flag)
+//	J5  Offline/ghost (registry absence -> 503, same registry.Get branch as
+//	    going offline, per logs T4) -> 503 agent offline, ledger count
+//	    unchanged, no ghost target record (D7, no phantom record)
+//	J6  Validation: type/target/command/length/timeout each a 400 branch + 404/405
+//	J7  Audit: exactly one job_run per created Job (resource=job,
+//	    resource_id=Job ID, details contains type/target/status/params,
+//	    username=admin); 503/400 produce no audit
+//	J8  Permissions (RBAC route layer): viewer (jobs:read) can read ledger,
+//	    create 403; custom role without jobs permission gets 403 on GET/POST
+//	    (first run caught /api/jobs passing all through; regression spot after fix)
 //
-// 证据落 .acceptance/jobs/evidence/（probe.log + create-*.json + audit.json）；
-// FAIL → exit 1。
+// Evidence lands in .acceptance/jobs/evidence/ (probe.log + create-*.json +
+// audit.json); FAIL -> exit 1.
 package main
 
 import (
@@ -60,8 +60,8 @@ var (
 	httpC  = &http.Client{Timeout: 30 * time.Second}
 )
 
-// 行为中性注入点（先例：logs/probe osExit/systemdRunCmd）——fatal 退出与
-// 真机 pgrep 命令面在单测注入桩覆盖分支，默认值即原行为
+// Behavior-neutral injection point (precedent: logs/probe osExit/systemdRunCmd)
+// -- fatal exit and the real-machine pgrep command surface are covered by unit-test injection stubs; the default values preserve the original behavior
 var (
 	osExit   = os.Exit
 	pgrepCmd = func(pattern string) ([]byte, error) {
@@ -69,7 +69,7 @@ var (
 	}
 )
 
-// ---------- 证据 ----------
+// ---------- evidence ----------
 
 func ev(format string, args ...interface{}) {
 	evMu.Lock()
@@ -104,7 +104,7 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// saveEV 场景原始响应落证据目录
+// saveEV writes the raw scenario response into the evidence dir
 func saveEV(name string, raw []byte) {
 	if *evDir == "" {
 		return
@@ -137,7 +137,7 @@ func reqJSON(method, url string, body interface{}) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// loginAs 登录取 token（不改包级 token——J8 多用户场景用）
+// loginAs logs in for a token (does not touch the package-level token -- used by the J8 multi-user scenario)
 func loginAs(user, pass string) (string, error) {
 	code, raw := reqJSON(http.MethodPost, *apiBase+"/api/auth/login",
 		map[string]string{"username": user, "password": pass})
@@ -163,8 +163,8 @@ func login() {
 	evMu.Unlock()
 }
 
-// agentOnline /api/agents 为 DB 视图（裸数组与 {agents:[..]} 包装两形态
-// 兼容），按 id 找 status=online
+// agentOnline /api/agents is a DB view (both the bare array and the
+// {agents:[..]} wrapper shapes are accepted); finds status=online by id
 func agentOnline(id string) (bool, error) {
 	_, raw := reqJSON(http.MethodGet, *apiBase+"/api/agents", nil)
 	type agentEntry struct {
@@ -192,7 +192,7 @@ func agentOnline(id string) (bool, error) {
 	return match(wrapper.Agents)
 }
 
-// ---------- Job 视图解析 ----------
+// ---------- Job view parsing ----------
 
 type jobView struct {
 	ID         string                 `json:"id"`
@@ -208,7 +208,7 @@ type jobView struct {
 	FinishedAt *string                `json:"finishedAt"`
 }
 
-// parseJobsList 台账响应 {jobs:[...]} → 视图切片
+// parseJobsList ledger response {jobs:[...]} -> view slice
 func parseJobsList(raw []byte) ([]jobView, error) {
 	var r struct {
 		Jobs []jobView `json:"jobs"`
@@ -219,7 +219,7 @@ func parseJobsList(raw []byte) ([]jobView, error) {
 	return r.Jobs, nil
 }
 
-// parseJob 单条详情
+// parseJob single detail record
 func parseJob(raw []byte) (*jobView, error) {
 	var v jobView
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -228,7 +228,7 @@ func parseJob(raw []byte) (*jobView, error) {
 	return &v, nil
 }
 
-// pendingStatus 错误信息里安全取创建响应状态（parseJob 失败时回退占位）
+// pendingStatus safely extracts the creation response status from the error message (falls back to a placeholder when parseJob fails)
 func pendingStatus(v *jobView, err error) string {
 	if err != nil || v == nil {
 		return "<unparsed>"
@@ -240,8 +240,8 @@ func isJobTerminal(status string) bool {
 	return status == "success" || status == "failed" || status == "cancelled"
 }
 
-// awaitJob 轮询单条 Job 到终态（workflow-design W1 异步化后创建响应恒
-// pending，终态经台账轮询取得；300ms 间隔）
+// awaitJob polls a single Job to a terminal state (after workflow-design W1
+// async-ification the creation response is always pending; 300ms interval)
 func awaitJob(id string, timeout time.Duration) (*jobView, error) {
 	deadline := time.Now().Add(timeout)
 	var last *jobView
@@ -265,7 +265,7 @@ func awaitJob(id string, timeout time.Duration) (*jobView, error) {
 	}
 }
 
-// countJobsByTarget 台账中目标为指定 agent 的条数（J5 幽灵记录对照）
+// countJobsByTarget counts ledger entries whose target is the given agent (J5 ghost-record comparison)
 func countJobsByTarget(jobs []jobView, target string) int {
 	n := 0
 	for _, j := range jobs {
@@ -276,7 +276,7 @@ func countJobsByTarget(jobs []jobView, target string) int {
 	return n
 }
 
-// findJobByID 台账中按 id 找单条（J1 倒序首位对照）
+// findJobByID finds a single record by id in the ledger (J1 top-in-reverse-order comparison)
 func findJobByID(jobs []jobView, id string) *jobView {
 	for i := range jobs {
 		if jobs[i].ID == id {
@@ -286,7 +286,7 @@ func findJobByID(jobs []jobView, id string) *jobView {
 	return nil
 }
 
-// ---------- 审计解析 ----------
+// ---------- audit parsing ----------
 
 type auditEntry struct {
 	Username   string `json:"username"`
@@ -296,7 +296,7 @@ type auditEntry struct {
 	Details    string `json:"details"`
 }
 
-// parseAuditEntries 审计列表响应 {data:[...], pagination:...} → 条目切片
+// parseAuditEntries audit-list response {data:[...], pagination:...} -> entry slice
 func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	var r struct {
 		Data []auditEntry `json:"data"`
@@ -307,7 +307,7 @@ func parseAuditEntries(raw []byte) ([]auditEntry, error) {
 	return r.Data, nil
 }
 
-// auditEntriesForResourceID 取 resource_id 匹配的全部条目（J7 断言恰一条）
+// auditEntriesForResourceID collects all entries whose resource_id matches (J7 asserts exactly one)
 func auditEntriesForResourceID(entries []auditEntry, id string) []auditEntry {
 	var out []auditEntry
 	for _, e := range entries {
@@ -318,7 +318,7 @@ func auditEntriesForResourceID(entries []auditEntry, id string) []auditEntry {
 	return out
 }
 
-// detailsHas 审计 details（JSON 串）是否含全部子串
+// detailsHas whether the audit details (JSON string) contains all the substrings
 func detailsHas(e auditEntry, subs ...string) bool {
 	for _, s := range subs {
 		if !strings.Contains(e.Details, s) {
@@ -328,9 +328,9 @@ func detailsHas(e auditEntry, subs ...string) bool {
 	return true
 }
 
-// ---------- 孤儿进程复核 ----------
+// ---------- orphan process recheck ----------
 
-// orphanAlive pgrep 是否命中（exit 0 = 进程组残留）
+// orphanAlive whether pgrep hits (exit 0 = process-group residue)
 func orphanAlive(pattern string) bool {
 	out, err := pgrepCmd(pattern)
 	if err != nil {
@@ -339,7 +339,7 @@ func orphanAlive(pattern string) bool {
 	return len(strings.TrimSpace(string(out))) > 0
 }
 
-// ---------- 场景 ----------
+// ---------- scenarios ----------
 
 func main() {
 	flag.Parse()
@@ -361,7 +361,7 @@ func main() {
 	ev("=== 执行 Job 真机验收 %s ===", time.Now().Format(time.RFC3339))
 	ev("api=%s a1=%s ghost=%s", *apiBase, *agentA1, *ghostID)
 
-	// ---- J0 前置 ----
+	// ---- J0 prereq ----
 	baseline := 0
 	func() {
 		name := "J0 前置：登录 + 目标 agent 在线 + 台账可读"
@@ -383,7 +383,7 @@ func main() {
 
 	created := map[string]*jobView{}
 
-	// ---- J1 创建执行成功链路 ----
+	// ---- J1 create-exec success path ----
 	func() {
 		name := "J1 创建执行 uptime → 201 pending→success/exit 0/输出非空/台账新增"
 		cmd := "echo J1-OUTPUT-MARK && uptime"
@@ -402,7 +402,7 @@ func main() {
 			check(name, false, err.Error())
 			return
 		}
-		// W1 异步化契约：创建即返回 pending 视图，终态经台账轮询
+		// W1 async contract: creation returns the pending view immediately; the terminal state is obtained via ledger polling
 		if pending.Status != "pending" {
 			check(name, false, fmt.Sprintf("创建契约: status=%q（want pending）", pending.Status))
 			return
@@ -419,7 +419,7 @@ func main() {
 			cmdBack == cmd && v.StartedAt != nil && v.FinishedAt != nil
 		ev("      id=%s status=%s exit=%d output=%dB 耗时=%s", truncate(v.ID, 12), v.Status, v.ExitCode, len(v.Output), time.Since(start).Round(time.Millisecond))
 
-		// 台账：新增一条且倒序首位；单条详情一致（含输出）
+		// Ledger: one new entry at the top in reverse order; the single-record detail matches (including output)
 		_, lraw := reqJSON(http.MethodGet, *apiBase+"/api/jobs", nil)
 		jobs, err := parseJobsList(lraw)
 		if err != nil {
@@ -436,7 +436,7 @@ func main() {
 				ok, len(jobs), baseline, top != nil, detailOK))
 	}()
 
-	// ---- J2 非零退出 ----
+	// ---- J2 non-zero exit ----
 	func() {
 		name := "J2 非零退出 exit 3 → failed/exit_code=3/输出仍带回（D4）"
 		code, raw := reqJSON(http.MethodPost, *apiBase+"/api/jobs", map[string]interface{}{
@@ -459,15 +459,15 @@ func main() {
 			return
 		}
 		created["J2"] = v
-		// error 契约：非零退出经 trimExecErr 归一为 "exit status N"（与超时
-		// 的 "timed out after Ns" 并列），输出仍带回展示（D4）
+		// error contract: a non-zero exit is normalized via trimExecErr to "exit status N"
+		// (alongside the timeout "timed out after Ns"); the output is still carried back for display (D4)
 		check(name, v.Status == "failed" && v.ExitCode == 3 &&
 			strings.Contains(v.Output, "J2-BEFORE-OUT") && strings.Contains(v.Error, "exit status 3"),
 			fmt.Sprintf("status=%s exit=%d output 含标记=%v error=%q（命令失败是业务字段非传输错误）",
 				v.Status, v.ExitCode, strings.Contains(v.Output, "J2-BEFORE-OUT"), v.Error))
 	}()
 
-	// ---- J3 超时与进程组 ----
+	// ---- J3 timeout and process group ----
 	func() {
 		name := "J3 超时 sleep 297 timeout_s=1 → failed/timed out/无孤儿（进程组 SIGKILL）"
 		start := time.Now()
@@ -492,7 +492,7 @@ func main() {
 			return
 		}
 		created["J3"] = v
-		time.Sleep(1500 * time.Millisecond) // 等 agent 侧杀组收尾
+		time.Sleep(1500 * time.Millisecond) // wait for the agent-side group kill to settle
 		orphan := orphanAlive("sleep 297")
 		check(name, v.Status == "failed" && v.ExitCode == -1 &&
 			strings.Contains(v.Error, "timed out after 1s") && elapsed < 10*time.Second && !orphan,
@@ -500,7 +500,7 @@ func main() {
 				v.Status, v.ExitCode, v.Error, elapsed.Round(time.Millisecond), orphan))
 	}()
 
-	// ---- J4 输出截断 ----
+	// ---- J4 output truncation ----
 	func() {
 		name := "J4 大输出截尾 seq 1 20000 → success/output ≤64KB/尾部保留"
 		code, raw := reqJSON(http.MethodPost, *apiBase+"/api/jobs", map[string]interface{}{
@@ -523,8 +523,8 @@ func main() {
 			return
 		}
 		created["J4"] = v
-		// 双端同限：agent jobExecMaxOutput 截尾保留末 64KB，server 落库同限；
-		// 尾部保留 = 末行 20000 在，首行 1 不在（全量 108KB > 64KB）
+		// Same limit on both ends: the agent jobExecMaxOutput keeps the last 64KB, and the server stores with the same limit;
+		// tail preserved = last line 20000 present, first line 1 absent (full 108KB > 64KB)
 		tailOK := strings.HasSuffix(v.Output, "20000\n") || strings.HasSuffix(v.Output, "20000")
 		headDropped := !strings.HasPrefix(v.Output, "1\n")
 		check(name, v.Status == "success" && len(v.Output) <= 64*1024 && tailOK && headDropped,
@@ -532,7 +532,7 @@ func main() {
 				v.Status, len(v.Output), 64*1024, tailOK, headDropped))
 	}()
 
-	// ---- J5 离线/ghost 不落幽灵 ----
+	// ---- J5 offline/ghost, no phantom record ----
 	func() {
 		name := "J5 离线目标 → 503 agent offline/不落幽灵记录（D7）"
 		_, lraw := reqJSON(http.MethodGet, *apiBase+"/api/jobs", nil)
@@ -558,7 +558,7 @@ func main() {
 				code, len(jobsBefore), len(jobsAfter), countJobsByTarget(jobsAfter, *ghostID)))
 	}()
 
-	// ---- J6 校验面 ----
+	// ---- J6 validation surface ----
 	func() {
 		name := "J6 校验面：type/target/command/长度/timeout 各 400 + 404/405"
 		if created["J1"] == nil {
@@ -590,7 +590,7 @@ func main() {
 			}
 		}
 		code404, _ := reqJSON(http.MethodGet, *apiBase+"/api/jobs/no-such-job", nil)
-		// 405 只挂在 /jobs/{id} 的非 GET（列表级未登记方法走 handler default 404）
+		// 405 is only attached to non-GET on /jobs/{id} (unregistered methods at the list level go through the handler default 404)
 		code405, _ := reqJSON(http.MethodPut, *apiBase+"/api/jobs/"+created["J1"].ID, nil)
 		codeList404, _ := reqJSON(http.MethodDelete, *apiBase+"/api/jobs", nil)
 		if code404 != 404 {
@@ -608,7 +608,7 @@ func main() {
 		check(name, allOK, strings.Join(detail, " "))
 	}()
 
-	// ---- J7 审计 ----
+	// ---- J7 audit ----
 	func() {
 		name := "J7 审计 job_run：每 Job 恰一条（details 含 type/target/status/params）"
 		code, raw := reqJSON(http.MethodGet,
@@ -642,7 +642,7 @@ func main() {
 		check(name, allOK, strings.Join(detail, "；"))
 	}()
 
-	// ---- J8 权限 ----
+	// ---- J8 permissions ----
 	func() {
 		name := "J8 权限（RBAC 路由层）：viewer 可读不可执行；无 jobs 权限角色全拒"
 		if created["J1"] == nil {
@@ -656,7 +656,7 @@ func main() {
 		allOK := true
 		var detail []string
 
-		// viewer：jobs:read 台账可读，jobs:write 创建 403
+		// viewer: jobs:read can read the ledger, jobs:write create is 403
 		code, raw := reqJSON(http.MethodPost, *apiBase+"/api/users", map[string]interface{}{
 			"username": "jobs-acc-viewer", "password": "acc-viewer-pass-1", "role": "viewer"})
 		if code != http.StatusCreated {
@@ -683,13 +683,13 @@ func main() {
 			detail = append(detail, truncate(string(wraw), 120))
 		}
 
-		// 建角色/用户是 roles:admin/users:admin 面——还原管理员身份再做
-		// （首轮真机跑用 viewer token 建角色 403，角色/用户都没落库，登录 401）
+		// creating roles/users is the roles:admin/users:admin surface -- restore the admin identity first
+		// (the first real-machine run creates a role with the viewer token and gets 403; neither the role nor the user lands in the DB, and login is 401)
 		evMu.Lock()
 		token = adminTok
 		evMu.Unlock()
 
-		// 自定义角色：仅 dns:read（无 jobs 权限点）→ GET/POST 全 403
+		// custom role: only dns:read (no jobs permission point) -> GET/POST all 403
 		code, raw = reqJSON(http.MethodPost, *apiBase+"/api/roles", map[string]interface{}{
 			"name": "jobs-acc-noread", "permissions": []string{"dns:read"}})
 		if code != http.StatusCreated {
@@ -721,7 +721,7 @@ func main() {
 			detail = append(detail, truncate(string(wraw2), 120))
 		}
 
-		// 还原管理员 token（后续场景/汇总不再发请求，防御性还原）
+		// restore the admin token (subsequent scenarios/summary issue no requests; defensive restore)
 		evMu.Lock()
 		token = adminTok
 		evMu.Unlock()

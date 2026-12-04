@@ -8,9 +8,9 @@ import (
 	"github.com/cuihairu/cockpit/core/platform/linux"
 )
 
-// 编译期装配：GOOS 决定装哪个实现，运行时零分支。Host 契约在此组装，
-// leaf 只出原始事实（基元返回值）——leaf 命名 root 的 Paths 类型会与
-// 本文件的 import 成环。
+// Compile-time assembly: GOOS decides which implementation gets wired in, zero runtime branches. The Host contract is
+// assembled here, leaves only emit raw facts (primitive return values) — a leaf naming the root's Paths
+// type would create an import cycle with this file.
 func init() { Register(host{}) }
 
 type host struct{ linux.Host }
@@ -20,8 +20,8 @@ func (host) Paths() Paths {
 	return Paths{ConfigDir: c, DataDir: d, LogDir: l}
 }
 
-// Services 服务挂约（P7b）：恒 nil——systemd 服务管理是 systemctl argv
-// 业务插件通道（Commander 注入 Linux CI 可测），非平台事实。
+// Services service contract (P7b): always nil — systemd service management is the systemctl argv
+// business plugin channel (Commander injection keeps Linux CI testable), not a platform fact.
 func (host) Services() ServiceManager { return nil }
 
 func (host) Signals() []os.Signal { return linux.GracefulSignals() }
