@@ -1,6 +1,6 @@
-// ========== NAS 存储观测（见 nas-design.md） ==========
+// ========== NAS storage observation (see nas-design.md) ==========
 
-// 存储池：mdadm（/proc/mdstat）、ZFS（zpool）、LVM（vgs）、DSM/TrueNAS 厂商池
+// Storage pools: mdadm (/proc/mdstat), ZFS (zpool), LVM (vgs), DSM/TrueNAS vendor pools
 export interface NasPool {
   name: string
   kind: 'mdadm' | 'zfs' | 'lvm' | 'dsm' | 'truenas' | 'omv'
@@ -9,10 +9,10 @@ export interface NasPool {
   usedGB?: number
   devices?: string[]
   detail?: string
-  host?: string // 来源设备：网络 NAS（M2）填 target 名，本地观测为空
+  host?: string // source device: network NAS (M2) fills the target name, empty for local observation
 }
 
-// 挂载点容量（df 白名单：真实块设备且 ≥1GB；DSM 卷来自 load_info）
+// Mount point capacity (df allowlist: real block devices ≥1GB; DSM volumes come from load_info)
 export interface NasMount {
   device: string
   mountPath: string
@@ -22,7 +22,7 @@ export interface NasMount {
   host?: string
 }
 
-// 网络共享（SMB testparm / NFS exportfs / DSM 共享文件夹标 smb）
+// Network shares (SMB testparm / NFS exportfs / DSM shared folders marked smb)
 export interface NasShare {
   protocol: 'smb' | 'nfs'
   name: string
@@ -32,7 +32,7 @@ export interface NasShare {
   host?: string
 }
 
-// nas.status 返回（agent 本机只读观测，M1 源 = linux）
+// nas.status response (agent-local read-only observation, M1 source = linux)
 export interface NasStatus {
   available: boolean
   source: string
@@ -41,7 +41,7 @@ export interface NasStatus {
   shares: NasShare[]
 }
 
-// 巡检配置（server 定时 nas.status + 池/容量告警；间隔 0 = 关闭）
+// Scan config (server-scheduled nas.status + pool/capacity alerts; interval 0 = disabled)
 export interface NasScanConfig {
   scan_interval_seconds: number
   min: number

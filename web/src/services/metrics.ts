@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { logger } from '@/utils/logger';
 
-// 系统信息快照
+// System info snapshot
 export interface SystemInfoSnapshot {
   id: number;
   agentId: string;
@@ -29,7 +29,7 @@ export interface SystemInfoSnapshot {
   updatedAt: string;
 }
 
-// 系统指标历史记录
+// System metric history record
 export interface SystemMetric {
   id: number;
   agentId: string;
@@ -57,7 +57,7 @@ export interface SystemMetric {
   createdAt: string;
 }
 
-// 历史指标响应
+// Metrics history response
 export interface MetricsHistoryResponse {
   data: SystemMetric[];
   start: number;
@@ -65,7 +65,7 @@ export interface MetricsHistoryResponse {
   count: number;
 }
 
-// 创建 axios 实例
+// Create the axios instance
 const metricsClient = axios.create({
   baseURL: '/api',
   timeout: 30000,
@@ -74,7 +74,7 @@ const metricsClient = axios.create({
   },
 });
 
-// 请求拦截器 - 添加 token
+// Request interceptor - attach token
 metricsClient.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
@@ -86,7 +86,7 @@ metricsClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// 响应拦截器
+// Response interceptor
 metricsClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
@@ -100,18 +100,18 @@ metricsClient.interceptors.response.use(
   }
 );
 
-// 获取所有系统信息快照
+// Fetch all system info snapshots
 export async function getSystemSnapshots(): Promise<SystemInfoSnapshot[]> {
   const response = await metricsClient.get<unknown, { data: SystemInfoSnapshot[] }>('/metrics/snapshots');
   return response?.data || [];
 }
 
-// 获取单个 Agent 的系统信息
+// Fetch system info of a single agent
 export async function getSystemSnapshot(agentId: string): Promise<SystemInfoSnapshot> {
   return metricsClient.get<unknown, SystemInfoSnapshot>(`/metrics/snapshot?agent_id=${agentId}`);
 }
 
-// 获取历史指标
+// Fetch metrics history
 export async function getMetricsHistory(
   agentId: string,
   params?: {
@@ -132,8 +132,8 @@ export async function getMetricsHistory(
   };
 }
 
-// 格式化字节数
+// Format byte counts
 
-// 格式化百分比
+// Format percentages
 
-// 格式化运行时间
+// Format uptime

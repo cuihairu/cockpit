@@ -54,16 +54,16 @@ import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 import dayjs from 'dayjs'
 
-// Workflow 编排（docs/guide/workflow-design.md）：线性步骤链，步骤即真实
-// Job。定义 CRUD + 触发 run；run 详情为步骤时间线（进行中 5s 轮询），
-// running 可取消（W3：停止推进后续步骤）。
+// Workflow orchestration (docs/guide/workflow-design.md): a linear step chain, each step being a real
+// Job. Definition CRUD + trigger run; run detail is a step timeline (5s polling while in progress);
+// running is cancellable (W3: stop advancing subsequent steps).
 
 const RUN_STATUS_META: Record<string, { color: string; label: string }> = {
   running: { color: 'processing', label: '运行中' },
   success: { color: 'success', label: '成功' },
   failed: { color: 'error', label: '失败' },
   cancelled: { color: 'warning', label: '已取消' },
-  // 步级词表新态（M2e G4）：依赖非 success 时整步未跑
+  // New step-level vocabulary state (M2e G4): the whole step never runs when a dependency is not success
   skipped: { color: 'default', label: '已跳过' },
 }
 
@@ -74,8 +74,8 @@ const StatusTag = ({ status }: { status: string }) => {
 
 const MAX_STEPS = 20
 
-/** 编辑态步骤（表单字段平铺，提交时折回 API 形态）；目标统一多选形态，
- * 单台折回 target、多台折成 targets（M2b F1）；依赖折成 depends_on（M2e G1） */
+/** Edit-mode step (form fields flattened, folded back into the API shape on submit); targets use a uniform multi-select shape,
+ * one folds back to target, several become targets (M2b F1); dependencies fold into depends_on (M2e G1) */
 interface StepFormValue {
   name: string
   targets: string[]
@@ -132,7 +132,7 @@ const Workflows = () => {
 
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 目标下拉：仅在线 agent（离线 run 会被 server 503 拦截）
+  // Target dropdown: online agents only (an offline run would be blocked with 503 by the server)
   const agentOptions = useMemo(
     () =>
       (agents ?? []).map((a) => ({
@@ -143,7 +143,7 @@ const Workflows = () => {
     [agents],
   )
 
-  // run 详情（进行中 5s 轮询、终态停轮询）
+  // Run detail (5s polling while in progress, polling stops on a terminal state)
   const { data: run } = useQuery({
     queryKey: ['workflow-run', runDetail],
     queryFn: () => getWorkflowRun(runDetail as string),
@@ -154,7 +154,7 @@ const Workflows = () => {
     },
   })
 
-  // 各定义最近一次 run 状态（列表列；个人规模定义少，逐个拉台账可接受）
+  // Most recent run status per definition (list column; personal-scale means few definitions, so per-definition ledger pulls are acceptable)
   const runLists = useQueries({
     queries: (workflows ?? []).map((wf) => ({
       queryKey: ['workflow-runs', wf.id],
@@ -277,7 +277,7 @@ const Workflows = () => {
 
   const formatTime = (v?: string) => (v ? dayjs(v).format('MM-DD HH:mm:ss') : '-')
 
-  // 步骤编辑器行内变更
+  // Inline step-editor mutation
   const updateStep = (idx: number, patch: Partial<StepFormValue>) =>
     setSteps((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)))
 
@@ -365,7 +365,7 @@ const Workflows = () => {
         )}
       </Card>
 
-      {/* 定义编辑抽屉：步骤编辑器（逐行 name/target/命令/超时/继续开关/重试，上下移） */}
+      {/* Definition edit drawer: step editor (per-row name/target/command/timeout/continue switch/retries, move up/down) */}
       <Drawer
         title={editing ? `编辑 Workflow：${editing.name}` : '新建 Workflow'}
         open={editorOpen}
@@ -516,7 +516,7 @@ const Workflows = () => {
         </Button>
       </Drawer>
 
-      {/* run 详情：步骤时间线（每步状态 + 尝试数 + Job 输出入口） */}
+      {/* Run detail: step timeline (per-step status + attempt count + Job output entry) */}
       <Modal
         title={run ? `Run：${run.workflowName}` : 'Run'}
         open={!!runDetail}
@@ -619,7 +619,7 @@ const Workflows = () => {
         )}
       </Modal>
 
-      {/* 步骤 Job 详情：复用台账 Job 视角（状态/退出码/输出） */}
+      {/* Step Job detail: reuses the ledger Job view (status/exit code/output) */}
       <Modal
         title={jobDetail ? `Job ${jobDetail.id}` : ''}
         open={!!jobDetail}

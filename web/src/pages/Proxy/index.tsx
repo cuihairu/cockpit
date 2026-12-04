@@ -39,22 +39,22 @@ const UPSTREAM_PATTERN = /^[A-Za-z0-9.:\-]{1,253}$/
 const schemeTag = (scheme: string) =>
   scheme === 'https' ? <Tag color="green">HTTPS</Tag> : <Tag color="blue">HTTP</Tag>
 
-// 反向代理管理：cockpit 只下发自己名下的片段（nginx conf.d 的
-// cockpit-site-*.conf / traefik 动态目录的 cockpit-site-*.yml，M2），
-// 用户已有配置零接触（见 docs/guide/proxy-design.md）。
-// 状态以 Agent 侧片段文件为唯一事实源，server 纯转发不落库。
+// Reverse proxy management: cockpit only pushes fragments it owns (cockpit-site-*.conf under
+// nginx conf.d / cockpit-site-*.yml in the traefik dynamic dir, M2), leaving the user's existing
+// config untouched (see docs/guide/proxy-design.md).
+// Agent-side fragment files are the single source of truth for state; the server only relays and stores nothing.
 const Proxy = () => {
   const queryClient = useQueryClient()
   const [selectedAgent, setSelectedAgent] = useState<string>()
   const [editorOpen, setEditorOpen] = useState(false)
-  const [editing, setEditing] = useState<ProxySite | null>(null) // null = 新建
+  const [editing, setEditing] = useState<ProxySite | null>(null) // null = create new
   const [saving, setSaving] = useState(false)
-  const [applyError, setApplyError] = useState<string>() // nginx -t 失败摘要等
+  const [applyError, setApplyError] = useState<string>() // nginx -t failure summary etc.
   const [configView, setConfigView] = useState<{ name: string; content: string } | null>(null)
 
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 带 nginx-proxy 或 traefik-proxy capability 的 agent 可选（M2 扩 Traefik）
+  // Agents with an nginx-proxy or traefik-proxy capability are selectable (Traefik added in M2)
   const agentOptions = useMemo(
     () =>
       (agents ?? []).map((a) => {
@@ -101,8 +101,8 @@ const Proxy = () => {
   const [form] = Form.useForm()
   const formScheme = Form.useWatch('scheme', form)
 
-  // 后端差异（M2 D16）：status.backend 缺省按 nginx（旧 agent 兼容）；
-  // traefik 热加载无 reload 命令，extra 直通口不支持
+  // Backend differences (M2 D16): status.backend defaults to nginx (compat with old agents);
+  // traefik hot reload has no reload command, so the extra passthrough is unsupported
   const isTraefik = status?.backend === 'traefik'
   const backendName = isTraefik ? 'Traefik' : 'Nginx'
   const fragmentGlob = isTraefik ? 'cockpit-site-*.yml' : 'cockpit-site-*.conf'
@@ -113,7 +113,7 @@ const Proxy = () => {
         ? '热加载（file provider）'
         : 'nginx -s reload'
 
-  // ---- 编辑 Modal ----
+  // ---- Edit modal ----
 
   const openCreate = () => {
     setEditing(null)
@@ -129,7 +129,7 @@ const Proxy = () => {
 
   const saveSite = async () => {
     if (!selectedAgent) return
-    // 校验失败的 reject 在表单层已呈现，这里吞掉避免 unhandled rejection
+    // The validation-failed reject is already surfaced at the form level; swallow it here to avoid an unhandled rejection
     const raw = await form.validateFields().catch(() => undefined)
     if (!raw) return
     const site: ProxySite = {
@@ -156,7 +156,7 @@ const Proxy = () => {
       setEditorOpen(false)
       refresh()
     } catch (e) {
-      // agent 侧 nginx -t / reload 失败摘要原样展示——这是修正输入的关键信息
+      // Show the agent-side nginx -t / reload failure summary verbatim - key information for fixing the input
       setApplyError(getApiErrorMessage(e, '应用失败'))
     } finally {
       setSaving(false)
@@ -322,7 +322,7 @@ const Proxy = () => {
         )}
       </Card>
 
-      {/* 新建/编辑 Modal */}
+      {/* Create/edit modal */}
       <Modal
         title={editing ? `编辑站点 ${editing.name}` : '新建站点'}
         open={editorOpen}
@@ -450,7 +450,7 @@ const Proxy = () => {
         </Form>
       </Modal>
 
-      {/* 配置查看 Modal */}
+      {/* Config view modal */}
       <Modal
         title={`配置预览：${configView?.name ?? ''}`}
         open={!!configView}

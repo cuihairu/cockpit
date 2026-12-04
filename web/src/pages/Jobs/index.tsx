@@ -39,9 +39,9 @@ const JobStatusTag = ({ status }: { status: JobStatus }) => {
   return <Tag color={meta.color}>{meta.label}</Tag>
 }
 
-// Job 执行（docs/guide/jobs-design.md + workflow-design.md W1）：统一执行
-// 台账。创建异步——提交即返回 pending，后台派发，台账轮询见终态；pending
-// 行可取消（W3），列表支持状态过滤。
+// Job execution (docs/guide/jobs-design.md + workflow-design.md W1): a unified execution
+// ledger. Creation is async -- submit returns pending immediately, dispatch happens in the background, ledger polling reaches a terminal state; pending
+// rows can be cancelled (W3), and the list supports status filtering.
 const Jobs = () => {
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
@@ -52,7 +52,7 @@ const Jobs = () => {
   const { data: jobs, isLoading } = useQuery({
     queryKey: ['jobs', statusFilter],
     queryFn: () => listJobs(statusFilter ? { status: statusFilter } : undefined),
-    // 异步派发：pending/running 行需较快刷新见终态
+    // Async dispatch: pending/running rows need a fast refetch to reach a terminal state
     refetchInterval: 5000,
   })
 
@@ -62,7 +62,7 @@ const Jobs = () => {
 
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 目标下拉：仅在线 agent（离线创建会被 server 503 拦截）
+  // Target dropdown: online agents only (the server rejects offline targets with 503)
   const agentOptions = useMemo(
     () =>
       (agents ?? []).map((a) => ({
@@ -86,7 +86,7 @@ const Jobs = () => {
       const params: { command: string; timeout_s?: number } = { command: raw.command }
       if (raw.timeout_s) params.timeout_s = raw.timeout_s
       if (raw.approval_required) {
-        // 审批门（workflow-design M2d）：202 返回审批视图，批准后才派发
+        // Approval gate (workflow-design M2d): 202 returns the approval view, dispatch happens after approval
         await createJobWithApproval({ target: raw.target, parameters: params })
         message.success('已提交审批，批准后开始执行')
       } else {

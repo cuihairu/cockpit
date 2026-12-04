@@ -26,31 +26,31 @@ import DiffModal from './DiffModal'
 import ConsistencyTab from './ConsistencyTab'
 import { KIND_COLOR, KIND_LABEL } from './shared'
 
-// 防漂移检测：面板写路径基线（nginx/cron/stack 最后一次成功保存的内容）
-// vs 磁盘当前内容，按需检查（见 docs/guide/drift-design.md）。
+// Drift detection: panel write-path baseline (the last successful save on the nginx/cron/stack pages)
+// vs the current on-disk content, checked on demand (see docs/guide/drift-design.md).
 
-// 状态呈现：ok 之外都是需要注意的形态
+// Status display: everything besides ok needs attention
 const STATUS_META: Record<DriftCheckItem['status'], { label: string; color: string; hint: string } | null> = {
   ok: { label: '一致', color: 'success', hint: '与上次面板保存的内容一致' },
   drifted: { label: '已漂移', color: 'error', hint: '磁盘内容与上次面板保存不一致（可能被手改）' },
   missing: { label: '已丢失', color: 'warning', hint: '基线存在但文件已被删除' },
   no_baseline: { label: '未登记', color: 'default', hint: '尚无基线记录，通过面板保存一次即可登记' },
   error: { label: '读取失败', color: 'error', hint: '检查时读取当前内容失败' },
-  none: null, // cron 空段无基线：不产生噪音条目
+  none: null, // cron empty segment has no baseline: no noisy entry
 }
 
 const shortSha = (sha: string) => (sha ? sha.slice(0, 8) : '-')
 
-// 防漂移检测页：选 agent → 检查 → 四态清单（server 纯转发，结果不落库）；
-// 顶部「自动巡检」行配置 server 定时扫描与漂移告警（M2）
+// Drift detection page: pick an agent -> check -> four-state list (server relays only, results are not stored);
+// the top auto-scan row configures the server's scheduled scanning and drift alerting (M2)
 const Drift = () => {
   const [agentId, setAgentId] = useState('')
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<DriftCheckResult | null>(null)
-  // 巡检编辑态：用户改动才落这里，未编辑时从已保存配置派生（免 setState-in-render）
+  // Scan edit state: only user changes land here; unedited values derive from the saved config (avoids setState-in-render)
   const [scanEdit, setScanEdit] = useState<{ on?: boolean; minutes?: number } | null>(null)
   const [savingScan, setSavingScan] = useState(false)
-  // diff 视图（M3）：当前打开差异 Modal 的 drifted 条目
+  // Diff view (M3): the drifted entry whose diff modal is currently open
   const [diffTarget, setDiffTarget] = useState<DriftCheckItem | null>(null)
 
   const { data: agents = [] } = useQuery({
@@ -78,7 +78,7 @@ const Drift = () => {
     setSavingScan(true)
     try {
       await api.putDriftConfig(seconds)
-      setScanEdit(null) // 回到从服务端配置派生
+      setScanEdit(null) // back to deriving from the server config
       await queryClient.invalidateQueries({ queryKey: ['drift-config'] })
       message.success(scanOn ? '已开启自动巡检' : '已关闭自动巡检')
     } catch (err) {
@@ -88,7 +88,7 @@ const Drift = () => {
     }
   }
 
-  // 仅呈现具备 drift capability 的 agent
+  // Show only agents with the drift capability
   const capableAgents = agents.filter((a) =>
     (a.capabilities || []).some((c) => c.type === 'drift'),
   )
@@ -112,8 +112,8 @@ const Drift = () => {
   const items = (result?.items ?? []).filter((it) => it.status !== 'none')
   const driftedCount = items.filter((it) => it.status === 'drifted' || it.status === 'missing' || it.status === 'error').length
 
-  // 手动登记基线「以当前为准」（M4）：no_baseline 纳入检测 / drifted 确认
-  // 手改为新标准；成功后自动重查刷新清单
+  // Manual baseline registration "use current as baseline" (M4): admits no_baseline into detection /
+  // confirms a drifted file's manual change as the new standard; re-checks to refresh the list on success
   const recordCurrent = async (it: DriftCheckItem) => {
     try {
       await api.driftRecord(agentId, it.kind, it.name)

@@ -18,11 +18,11 @@ import type { ColumnsType } from 'antd/es/table'
 import { api } from '@/services/api'
 import type { Agent, FirewallChain, FirewallRule, FirewallStatus, FirewallTable } from '@/types'
 
-// 防火墙观测：iptables/nftables 规则集只读快照（见 docs/guide/firewall-design.md）。
-// server 纯转发不落库，总览由前端逐 agent 拉取后聚合（磁盘健康/存储池同款）。
-// M1 只观测：无巡检配置、无任何规则写路径。
+// Firewall observation: read-only snapshot of iptables/nftables rulesets (see docs/guide/firewall-design.md).
+// The server only relays and stores nothing; the overview is aggregated on the frontend by pulling per agent (same as disk health/storage pools).
+// M1 is observe-only: no inspection config, no rule-write path whatsoever.
 
-// 基础链默认策略徽标：accept 用警示色——「默认策略是不是 accept」是巡检第一眼
+// Base-chain default policy badge: accept gets the warning color - "is the default policy accept" is the first thing an inspection checks
 const POLICY_META: Record<string, { label: string; status: 'success' | 'warning' | 'default' }> = {
   accept: { label: 'accept', status: 'warning' },
   drop: { label: 'drop', status: 'success' },
@@ -30,7 +30,7 @@ const POLICY_META: Record<string, { label: string; status: 'success' | 'warning'
 
 const BASE_CHAINS = ['input', 'forward', 'output']
 
-// 基础链策略：跨后端归一（nft 小写、iptables 大写），缺省不显示
+// Base-chain policies: normalized across backends (nft lowercase, iptables uppercase); absent means not displayed
 const basePolicies = (tables: FirewallTable[]): { name: string; policy: string }[] => {
   const found: { name: string; policy: string }[] = []
   for (const table of tables) {
@@ -68,7 +68,7 @@ const formatCounters = (r: FirewallRule) => {
   return `${r.packets ?? 0} / ${r.bytes ?? 0}`
 }
 
-// 单主机规则明细（Collapse 内）：family×table → chain → 规则列表
+// Per-host rule detail (inside a Collapse): family x table -> chain -> rule list
 const AgentFirewallPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['firewall-status', agentId],
@@ -87,7 +87,7 @@ const AgentFirewallPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
   if (isError || !data) {
     return <Alert type="warning" showIcon message="该主机防火墙状态获取失败" />
   }
-  // 说明态：工具在但读数失败（典型为非 root 部署）
+  // Explanatory state: the tool exists but the read failed (typically a non-root deployment)
   if (!data.available) {
     return (
       <Alert
@@ -101,8 +101,8 @@ const AgentFirewallPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
 
   const tables = data.tables ?? []
   if (tables.length === 0) {
-    // 截断 meta-only（>4MB 只回摘要，tables 空 + error 有值）走错误说明，
-    // 不误报「规则集为空」——规则其实存在，只是没带回来
+    // A truncated meta-only response (>4MB returns a summary only: empty tables + a non-empty error)
+    // goes through the error explanation; do not falsely report an empty ruleset - the rules exist, they just were not carried back
     if (data.error) {
       return <Alert type="info" showIcon message={data.error} />
     }
@@ -128,8 +128,8 @@ const AgentFirewallPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
     { title: '包/字节', key: 'counters', width: 170, render: (_: unknown, r) => formatCounters(r) },
   ]
 
-  // 表 → 链 → 规则平铺（主机面板已是展开门禁，不再嵌套折叠——规则表
-  // 全部渲染，单机 ruleset 体量可控）
+  // Table -> chain -> flattened rules (the host panel is already an expansion gate, so no nested
+  // collapsing - all rule tables are rendered; a single host's ruleset stays a manageable size)
   return (
     <Space direction="vertical" style={{ width: '100%' }} size={16}>
       {data.error && <Alert type="info" showIcon message={data.error} />}
@@ -175,7 +175,7 @@ const AgentFirewallPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
 const Firewall = () => {
   const { data: agents = [] } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 带 firewall capability 的在线 agent
+  // Online agents with the firewall capability
   const firewallAgents = useMemo(
     () => agents.filter((a) => a.status !== 'offline' && (a.capabilities ?? []).some((c) => c.type === 'firewall')),
     [agents],

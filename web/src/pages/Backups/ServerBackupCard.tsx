@@ -26,12 +26,12 @@ import type { ServerBackupFile } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 
-// 面板数据库备份卡片（server 自身 SQLite 的 VACUUM INTO 定时备份，
-// 见 docs/guide/server-backup-design.md）。恢复 = 下载产物停服替换。
-// M2：remote_dest 非空时备份成功后 rclone copy 推送异地；补推按钮
-// 对应 POST /{name}/sync-remote（D17）。
+// Panel database backup card (scheduled VACUUM INTO backup of the server's own SQLite,
+// see docs/guide/server-backup-design.md). Restore = download the artifact and swap it in while the server is stopped.
+// M2: when remote_dest is non-empty, push offsite with rclone copy after a successful backup; the re-push button
+// maps to POST /{name}/sync-remote (D17).
 
-// 与后端 serverBackupRemoteDestRe 同源：remote:path，remote 名不以 - 开头
+// Same source as the backend serverBackupRemoteDestRe: remote:path, remote name must not start with -
 const remoteDestPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*:[^\s]+$/
 
 const ServerBackupCard = () => {
@@ -52,7 +52,7 @@ const ServerBackupCard = () => {
     queryFn: () => api.getServerBackupConfig(),
   })
 
-  // 编辑态：未改动时从服务端配置派生（Boolean 收敛 number|boolean 联合）
+  // Edit state: derived from the server config when untouched (Boolean collapses the number|boolean union)
   const enabled = Boolean(intervalHours ?? (cfg ? cfg.interval_hours > 0 : true))
   const effInterval = intervalHours ?? (cfg?.interval_hours || 24)
   const effRetention = retentionDays ?? (cfg?.retention_days ?? 7)

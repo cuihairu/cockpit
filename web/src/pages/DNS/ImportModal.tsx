@@ -7,22 +7,22 @@ import { api } from '@/services/api'
 import type { DNSImportResult, DNSRecordInput } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// 批量导入 Modal（dns-design M4）：本地读取 .json（beforeUpload 返回
-// false 不发起上传，栈 compose 上传先例）→ 解析预览 → 确认导入 →
-// created/updated/skipped/failed 四分类结果摘要；成功后失效记录查询。
-// 导入只增改不删（不做 replace 模式，M4「不做」清单）。
+// Batch import modal (dns-design M4): read the .json locally (beforeUpload
+// returns false so no upload starts, compose upload precedent) → parse preview →
+// confirm import → created/updated/skipped/failed summary; invalidate on success.
+// Import only adds/updates, never deletes (no replace mode, M4 not-doing list).
 
-// 结构子集：避依赖 jsdom File.text() 支持度（readComposeFile 同款手法）
+// Structural subset: avoid depending on jsdom File.text() support (same trick as readComposeFile)
 interface ImportFileLike {
   name: string
   size: number
   text: () => Promise<string>
 }
 
-const IMPORT_MAX_BYTES = 1024 * 1024 // 1MB（server 上限 500 条，1MB 已远超）
+const IMPORT_MAX_BYTES = 1024 * 1024 // 1MB (server caps at 500 records; 1MB is far beyond)
 
-// 解析导入文件：必须是 {records:[...]} 形态（导出文件直接可用，其余
-// 字段忽略）；返回 null 表示格式不符（错误由调用方提示）
+// Parse the import file: must be a {records:[...]} shape (export files work
+// as-is, other fields ignored); null means malformed (caller shows the error)
 export const parseImportFile = async (file: ImportFileLike): Promise<DNSRecordInput[]> => {
   if (!/\.json$/i.test(file.name)) {
     throw new Error('仅支持 .json 文件')
@@ -82,7 +82,7 @@ const ImportModal = ({ zoneId, zoneName, open, onClose }: ImportModalProps) => {
         setRecords(null)
         message.error(err.message)
       })
-    return false // 只本地读取，不发起上传
+    return false // local read only, no upload
   }
 
   const importMutation = useMutation({
@@ -91,8 +91,8 @@ const ImportModal = ({ zoneId, zoneName, open, onClose }: ImportModalProps) => {
       setResult(res)
       queryClient.invalidateQueries({ queryKey: ['dns-records', zoneId] })
     },
-    // 回调须返回 void：antd message 返回的 thenable 被 react-query await，
-    // 关闭动画未结束会卡住 mutation 错误态回落（按钮停在 loading）
+    // Callback must return void: the thenable returned by antd message is awaited
+    // by react-query, stalling the mutation error-state rollback (button stuck loading)
     onError: (err) => {
       message.error(getApiErrorMessage(err, '导入失败'))
     },

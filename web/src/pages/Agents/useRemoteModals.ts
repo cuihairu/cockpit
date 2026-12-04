@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { RemoteProtocol } from '@/services/remote'
 
-// 远程连接目标信息
+// Remote connection target info
 export interface RemoteTarget {
   agentId: string
   host: string
@@ -10,19 +10,19 @@ export interface RemoteTarget {
   protocol?: RemoteProtocol
 }
 
-// 统一管理 Terminal/Guacamole 两类 modal 的开关状态与目标信息
-// （TerminalModal：telnet + SSH 兜底入口；GuacamoleModal：rdp/vnc/ssh）
+// Unified management of open/close state and target info for the Terminal/Guacamole
+// modals (TerminalModal: telnet + SSH fallback entry; GuacamoleModal: rdp/vnc/ssh)
 export const useRemoteModals = () => {
   const [terminalVisible, setTerminalVisible] = useState(false)
   const [terminalConfig, setTerminalConfig] = useState<RemoteTarget | null>(null)
-  // RDP/VNC/SSH 走 Guacamole 网关（guacd + guacamole-common-js；
-  // docs/remote-access-integration-design.md D3——telnet 维持 agent 通道）
+  // RDP/VNC/SSH go through the Guacamole gateway (guacd + guacamole-common-js;
+  // docs/remote-access-integration-design.md D3 -- telnet keeps the agent channel)
   const [guacVisible, setGuacVisible] = useState(false)
   const [guacConfig, setGuacConfig] = useState<
     (RemoteTarget & { protocol: 'rdp' | 'vnc' | 'ssh' }) | null
   >(null)
 
-  // 根据协议分流打开对应的 modal
+  // Route to the matching modal based on protocol
   const open = (protocol: RemoteProtocol, agentId: string, host: string, port: number) => {
     if (protocol === 'rdp' || protocol === 'vnc' || protocol === 'ssh') {
       setGuacConfig({

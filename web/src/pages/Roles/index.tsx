@@ -21,9 +21,9 @@ import { api } from '@/services/api'
 import type { RoleInfo } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// 角色管理（rbac-design.md P1 笔 7，roles:admin）：列表 + 新建/编辑自定义
-// 角色的权限矩阵 + 删除。内置角色只读展示（后端拒改删，D12）；合法权限点
-// 全集从内置 admin 角色的 permissions 推导（admin 恒为全量，零后端改动）。
+// Role management (rbac-design.md P1 note 7, roles:admin): list + create/edit custom
+// role permission matrix + delete. Built-in roles are read-only (backend refuses change/delete, D12); the full
+// set of valid permission points is derived from the built-in admin role's permissions (admin is always full, zero backend changes).
 
 const RESOURCE_LABELS: Record<string, string> = {
   inventory: '资产清单',
@@ -69,7 +69,7 @@ const RolesPage = () => {
     queryFn: () => api.listRoles(),
   })
 
-  // 合法权限点全集：admin 内置角色恒为全量（seed 以代码为准覆盖更新）
+  // Full set of valid permission points: the built-in admin role is always full (seed re-derives from code)
   const allResources = useMemo(() => {
     const adminRole = roles.find((r) => r.name === 'admin' && r.builtin)
     const set = new Set<string>()
@@ -178,8 +178,8 @@ const RolesPage = () => {
     },
   ]
 
-  // 权限矩阵：每 resource 一行 read/write/admin 复选；高权限隐含低权限
-  // （后端 roleCovers：write ⊇ read、admin ⊇ write），提交按勾选原样存储
+  // Permission matrix: one read/write/admin checkbox row per resource; higher permissions imply lower
+  // ones (backend roleCovers: write ⊇ read, admin ⊇ write); submitted and stored as checked
   const permOptions = (res: string) =>
     ACTIONS.map((a) => ({ label: a, value: `${res}:${a}` }))
 

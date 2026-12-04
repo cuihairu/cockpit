@@ -14,7 +14,7 @@ const ForgotPassword = () => {
   const [username, setUsername] = useState('')
   const [countdown, setCountdown] = useState(0)
   const [resendLoading, setResendLoading] = useState(false)
-  // 倒计时 interval 句柄：卸载时清理，避免对已卸载组件 setState（W3）。
+  // Countdown interval handle: cleared on unmount to avoid setState on an unmounted component (W3).
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const handleSubmitUsername = async (values: { username: string }) => {
@@ -23,10 +23,10 @@ const ForgotPassword = () => {
       await api.forgotPassword(values.username)
       setUsername(values.username)
       setStep(2)
-      // 开始60秒倒计时
+      // Start the 60-second countdown
       startCountdown()
     } catch {
-      // 为了安全，即使用户不存在也显示类似的消息
+      // For security, show a similar message even if the user does not exist
       message.info('如果该用户存在，重置邮件已发送')
     } finally {
       setLoading(false)
@@ -47,7 +47,7 @@ const ForgotPassword = () => {
   }
 
   const startCountdown = () => {
-    // 重复触发（如重发）先清旧 interval，避免多个计时器并跑。
+    // Re-triggering (e.g. resend) clears the old interval first to avoid parallel timers.
     if (countdownTimerRef.current) {
       clearInterval(countdownTimerRef.current)
     }
@@ -69,7 +69,7 @@ const ForgotPassword = () => {
 
   useEffect(() => {
     return () => {
-      // 卸载清理：清掉倒计时，避免对已卸载组件 setState（W3）。
+      // Unmount cleanup: clear the countdown to avoid setState on an unmounted component (W3).
       if (countdownTimerRef.current) {
         clearInterval(countdownTimerRef.current)
         countdownTimerRef.current = null
@@ -94,7 +94,7 @@ const ForgotPassword = () => {
         </Steps>
 
         <div className="forgot-password-body">
-          {/* 步骤1: 输入用户名 */}
+          {/* Step 1: enter username */}
           {step === 1 && (
             <Space direction="vertical" size="large" className="step-content">
               <Alert
@@ -142,7 +142,7 @@ const ForgotPassword = () => {
             </Space>
           )}
 
-          {/* 步骤2: 邮件已发送 */}
+          {/* Step 2: email sent */}
           {step === 2 && (
             <Space direction="vertical" size="large" className="step-content" align="center">
               <div className="email-sent-icon">

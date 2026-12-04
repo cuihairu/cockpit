@@ -1,20 +1,20 @@
-// 行级统一 diff（drift 漂移 diff 视图用，见 docs/guide/drift-design.md M3/D22）。
-// 自写 LCS 避免引依赖：行先映射为整数键（DP 内整型比较），全表 DP + 回溯
-// 产出统一 diff（del=基线有当前无 / add=当前新增 / same=一致）。
+// Line-level unified diff (for the drift diff view, see docs/guide/drift-design.md M3/D22).
+// Hand-rolled LCS to avoid a dependency: lines map to integer keys first (integer compares
+// inside the DP), then full-table DP + backtrack yields the unified diff (del = baseline-only / add = in current / same = equal).
 
 export interface DiffLine {
   type: 'same' | 'del' | 'add'
   text: string
-  oldLine?: number // del/same 行在基线侧的行号（1 起）
-  newLine?: number // add/same 行在当前侧的行号（1 起）
+  oldLine?: number // 1-based line number of a del/same row on the baseline side
+  newLine?: number // 1-based line number of an add/same row on the current side
 }
 
 export interface DiffResult {
   lines: DiffLine[]
-  truncated: boolean // 任一侧超过行数上限被截断
+  truncated: boolean // either side exceeded the line cap and was truncated
 }
 
-// 两侧各截断到的行数上限（DP 全表 ≤1001×1001，内存与渲染都在预算内）
+// Per-side line cap for truncation (full DP table <=1001x1001 keeps memory and rendering in budget)
 export const DIFF_MAX_LINES = 1000
 
 export function lineDiff(expected: string, current: string): DiffResult {
@@ -30,7 +30,7 @@ export function lineDiff(expected: string, current: string): DiffResult {
     truncated = true
   }
 
-  // 行文本 → 紧凑整数键
+  // Line text -> compact integer key
   const keys = new Map<string, number>()
   const idOf = (line: string): number => {
     let id = keys.get(line)
@@ -43,7 +43,7 @@ export function lineDiff(expected: string, current: string): DiffResult {
   const x = a.map(idOf)
   const y = b.map(idOf)
 
-  // LCS 长度全表（Uint32Array，默认 0 恰好覆盖 i==m / j==n 边界）
+  // Full LCS length table (Uint32Array; the default 0 exactly covers the i==m / j==n borders)
   const m = x.length
   const n = y.length
   const stride = n + 1
@@ -57,7 +57,7 @@ export function lineDiff(expected: string, current: string): DiffResult {
     }
   }
 
-  // 回溯：相等走对角；否则优先删（基线侧先行），产出稳定的统一 diff
+  // Backtrack: equal moves diagonally; otherwise prefer delete (baseline side advances first), yielding a stable unified diff
   const lines: DiffLine[] = []
   let i = 0
   let j = 0
@@ -88,18 +88,18 @@ export function lineDiff(expected: string, current: string): DiffResult {
   return { lines, truncated }
 }
 
-// ============ 双栏对照（M5/D26）============
+// ============ Two-column pairing (M5/D26) ============
 
-// 一行对照：left=基线侧（del/same），right=当前侧（add/same），
-// change 行允许一侧缺位（纯增/纯删/增删数目不齐）
+// One comparison row: left = baseline side (del/same), right = current side (add/same);
+// change rows allow one side to be absent (pure add / pure del / uneven add-del counts)
 export interface DiffPair {
   type: 'same' | 'change'
   left?: DiffLine
   right?: DiffLine
 }
 
-// pairDiffLines 统一 diff → 双栏行对：same 直通；连续 del/add 块内按序
-// 一一配对，多出的一侧独占行（留空侧由渲染层画底纹）
+// pairDiffLines: unified diff -> two-column row pairs: same passes through; consecutive
+// del/add blocks pair up in order, the surplus side gets exclusive rows (the renderer stripes the empty side)
 export function pairDiffLines(lines: DiffLine[]): DiffPair[] {
   const rows: DiffPair[] = []
   let i = 0

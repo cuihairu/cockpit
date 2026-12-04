@@ -2,16 +2,16 @@ import axios from 'axios'
 import { logger } from '@/utils/logger'
 import type { Approval } from './approvals'
 
-// 执行 Job API（docs/guide/jobs-design.md + workflow-design.md W1）：创建
-// 异步——POST 立即返回 201 pending 视图，server 后台派发，终态经台账轮询
-// 读取。pending 可取消（W3：派发前可撤）。
+// Job execution API (docs/guide/jobs-design.md + workflow-design.md W1): creation
+// is async -- POST returns a 201 pending view immediately, the server dispatches
+// in the background, final states are read via ledger polling. pending is cancellable (W3: revocable before dispatch).
 
 export type JobStatus = 'pending' | 'running' | 'success' | 'failed' | 'cancelled'
 
 export interface JobParameters {
-  /** agent.exec：待执行命令（shell 形态，≤16KB） */
+  /** agent.exec: command to run (shell form, <=16KB) */
   command?: string
-  /** 执行超时秒（1-300，缺省 60） */
+  /** Execution timeout in seconds (1-300, default 60) */
   timeout_s?: number
   [key: string]: unknown
 }
@@ -23,12 +23,12 @@ export interface Job {
   actor: string
   status: JobStatus
   parameters?: JobParameters
-  /** 执行输出尾部（≤64KB，仅终态） */
+  /** Tail of execution output (<=64KB, final states only) */
   output?: string
-  /** 非零退出码（仅终态） */
+  /** Non-zero exit code (final states only) */
   exitCode?: number
   error?: string
-  /** 所属 Workflow run（编排步骤 Job 才有） */
+  /** Owning Workflow run (only for orchestration step Jobs) */
   workflowRunId?: string
   createdAt: string
   startedAt?: string
@@ -80,13 +80,13 @@ jobsClient.interceptors.response.use(
   }
 )
 
-/** 最近 Job 列表（倒序，server 固定 limit 50；可按状态/目标/类型/run 过滤） */
+/** Recent Job list (newest first, server hardcodes limit 50; filterable by status/target/type/run) */
 export async function listJobs(filters?: JobListFilters): Promise<Job[]> {
   const response = await jobsClient.get<unknown, { jobs: Job[] }>('', { params: filters })
   return response.jobs ?? []
 }
 
-/** 创建 Job（异步：返回 pending 视图，终态经台账轮询） */
+/** Create a Job (async: returns a pending view; final state via ledger polling) */
 export async function createJob(req: JobCreateRequest): Promise<Job> {
   return jobsClient.post<unknown, Job>('', {
     type: req.type,
@@ -95,7 +95,7 @@ export async function createJob(req: JobCreateRequest): Promise<Job> {
   })
 }
 
-/** 提交需审批的高危 Job（M2d：202 返回审批视图，批准后才派发） */
+/** Submit a high-risk Job that needs approval (M2d: 202 returns an approval view; dispatched only after approval) */
 export async function createJobWithApproval(req: Omit<JobCreateRequest, 'type'>): Promise<Approval> {
   return jobsClient.post<unknown, Approval>('', {
     type: 'agent.exec',
@@ -105,12 +105,12 @@ export async function createJobWithApproval(req: Omit<JobCreateRequest, 'type'>)
   })
 }
 
-/** 单条详情 */
+/** Single Job detail */
 export async function getJob(id: string): Promise<Job> {
   return jobsClient.get<unknown, Job>(`/${encodeURIComponent(id)}`)
 }
 
-/** 取消 pending Job（已派发/终态返回 409） */
+/** Cancel a pending Job (already-dispatched/final states return 409) */
 export async function cancelJob(id: string): Promise<Job> {
   return jobsClient.post<unknown, Job>(`/${encodeURIComponent(id)}/cancel`)
 }

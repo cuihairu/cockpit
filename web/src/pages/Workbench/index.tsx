@@ -38,9 +38,9 @@ const Workbench = () => {
   const [tab, setTab] = useState<WorkbenchTab>('overview')
   const [terminalConfig, setTerminalConfig] = useState<SessionConfig | null>(null)
   const [tagManageOpen, setTagManageOpen] = useState(false)
-  // RDP/VNC/SSH 走 Guacamole 网关（guacd + guacamole-common-js，见
-  // docs/remote-access-integration-design.md D3）；telnet 走 TerminalModal（xterm.js），
-  // SSH 的「内置终端（经 Agent）」兜底入口同走 TerminalModal
+  // RDP/VNC/SSH go through the Guacamole gateway (guacd + guacamole-common-js, see
+  // docs/remote-access-integration-design.md D3); telnet goes through TerminalModal (xterm.js),
+  // and the SSH built-in-terminal-via-Agent fallback entry also goes through TerminalModal
   const [guacConfig, setGuacConfig] = useState<SessionConfig | null>(null)
 
   const { data: agents = [], isFetching: loading, refetch: loadAgents } = useQuery({
@@ -52,7 +52,7 @@ const Workbench = () => {
     void loadAgents()
   }
 
-  // 搜索（名称/ID/IP/地域/标签）× 标签筛选，AND 语义
+  // Search (name/ID/IP/region/tag) x tag filter, AND semantics
   const availableTags = useMemo(() => {
     const set = new Set<string>()
     agents.forEach((a) => a.tags?.forEach((t) => set.add(t.name)))
@@ -78,7 +78,7 @@ const Workbench = () => {
   const selectedAgent = filteredAgents.find((agent) => agent.id === effectiveSelectedAgentId) || null
   const remoteServices = useMemo(() => getRemoteServices(selectedAgent), [selectedAgent])
 
-  // 只展示这台机器真正开放的协议按钮——关掉 SSH/RDP/VNC 后按钮随心跳周期消失
+  // Only show protocol buttons this machine actually exposes - buttons vanish with the heartbeat cycle once SSH/RDP/VNC are closed
   const visibleProtocolTabs = useMemo(
     () =>
       protocolTabs.filter((item) => {
@@ -95,7 +95,7 @@ const Workbench = () => {
       return
     }
     if (protocol === 'overview') return
-    if (protocol === 'files' || protocol === 'logs') return // 内嵌于 Tab 内容
+    if (protocol === 'files' || protocol === 'logs') return // embedded in the tab content
 
     const service = remoteServices.find((item) => item.protocol === protocol)
     if (!service) {
@@ -103,11 +103,11 @@ const Workbench = () => {
       return
     }
 
-    // 三个远控 Tab（ssh/rdp/vnc）全部经 Guacamole 网关由 guacd 终结协议，
-    // agent 只做 TCP 转发（无需特殊 capability）；出口策略与审计仍在 server
-    // 侧（D3/D4）。openConnection 的入参类型 WorkbenchTab 就不含 telnet，
-    // 所以这里没有「走 TerminalModal」的第二分支——telnet 只在 Agents 页有
-    // 入口（那里仍经 useRemoteModals 分流到 TerminalModal）
+    // All three remote-control tabs (ssh/rdp/vnc) go through the Guacamole gateway where guacd
+    // terminates the protocol; the agent only forwards TCP (no special capability needed);
+    // egress policy and auditing stay on the server side (D3/D4). The WorkbenchTab parameter
+    // type of openConnection does not include telnet, so there is no second branch routing to
+    // TerminalModal here - telnet has an entry only on the Agents page (still via useRemoteModals)
     const config: SessionConfig = {
       agentId: selectedAgent.id,
       host: service.host,
@@ -119,8 +119,8 @@ const Workbench = () => {
     setGuacConfig(config)
   }
 
-  // SSH 兜底入口：guacd 不可用或需要字符终端体验时，经 agent 的
-  // x/crypto/ssh + xterm.js 直连（docs/remote-access-integration-design.md D4）
+  // SSH fallback entry: when guacd is unavailable or a character-terminal experience is needed,
+  // connect directly via agent-side x/crypto/ssh + xterm.js (docs/remote-access-integration-design.md D4)
   const openAgentTerminal = () => {
     if (!selectedAgent) {
       message.warning('请先选择一台服务器')

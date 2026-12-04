@@ -27,7 +27,7 @@ const Agents = () => {
   const [virtFilter, setVirtFilter] = useState<string | undefined>()
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null)
   const [detailVisible, setDetailVisible] = useState(false)
-  // 过期行默认隐藏（D-2026-10-08-3），可切回全量展示
+  // Expired rows are hidden by default (D-2026-10-08-3); can switch back to full display
   const [showExpired, setShowExpired] = useState(false)
 
   const modals = useRemoteModals()
@@ -37,7 +37,7 @@ const Agents = () => {
     queryFn: () => api.getAgents(),
   })
 
-  // 过期阈值来自服务端（/api/status 下发，env AGENT_EXPIRE_MINUTES 可配）
+  // Expire threshold comes from the server (served via /api/status, configurable with env AGENT_EXPIRE_MINUTES)
   const { data: status } = useQuery({
     queryKey: ['status'],
     queryFn: () => api.getStatus(),
@@ -48,7 +48,7 @@ const Agents = () => {
     void fetchAgents()
   }
 
-  // 过滤逻辑
+  // Filtering logic
   const filteredAgents = useMemo(() => {
     let filtered = [...agents]
     if (!showExpired) {
@@ -77,7 +77,7 @@ const Agents = () => {
     return filtered
   }, [searchText, regionFilter, statusFilter, virtFilter, agents, expireMinutes, showExpired])
 
-  // 过期行计数（Alert 提示与「显示/隐藏」切换用）
+  // Expired row count (used by the Alert message and the show/hide toggle)
   const expiredCount = useMemo(
     () => (expireMinutes > 0 ? agents.filter((a) => isAgentExpired(a, expireMinutes)).length : 0),
     [agents, expireMinutes],
@@ -136,8 +136,8 @@ const Agents = () => {
             }
             action={
               expiredCount > 0 ? (
-                // autoInsertSpace={false}：antd 默认给两字中文按钮插空格（显 示），
-                // 可访问名与测试断言都用紧凑写法
+                // autoInsertSpace={false}: antd inserts a space into two-character CJK buttons by default,
+                // and both the accessible name and the test assertions use the compact form
                 <Button size="small" autoInsertSpace={false} onClick={() => setShowExpired(!showExpired)}>
                   {showExpired ? '隐藏' : '显示'}
                 </Button>

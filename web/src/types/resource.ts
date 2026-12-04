@@ -1,6 +1,6 @@
-// 台账资源域类型（计算实例/域名/证书/服务/网关/存储）
+// Ledger resource domain types (compute instance/domain/certificate/service/gateway/storage)
 
-// 计算实例
+// Compute instance
 export interface ComputeInstance {
   id: string
   name: string
@@ -48,7 +48,7 @@ export interface ComputeInstance {
   tags?: Record<string, string>
 }
 
-// 域名
+// Domain
 export interface Domain {
   id: string
   name: string
@@ -66,7 +66,7 @@ export interface Domain {
   tags?: Record<string, string>
 }
 
-// 证书
+// Certificate
 export interface Certificate {
   id: string
   name: string
@@ -91,7 +91,7 @@ export interface Certificate {
   tags?: Record<string, string>
 }
 
-// 服务
+// Service
 export interface Service {
   id: string
   name: string
@@ -156,7 +156,7 @@ export interface Gateway {
   tags?: Record<string, string>
 }
 
-// 隧道
+// Tunnel
 export interface Tunnel {
   type: 'wireguard' | 'cloudflare-tunnel' | 'vxlan' | 'gre'
   name: string
@@ -172,7 +172,7 @@ export interface Tunnel {
   }>
 }
 
-// 存储设备
+// Storage device
 export interface Storage {
   id: string
   name: string

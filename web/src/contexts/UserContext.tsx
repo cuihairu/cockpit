@@ -20,19 +20,19 @@ const getStoredUser = (): User | null => {
     phone: localStorage.getItem('phone') || undefined,
     department: localStorage.getItem('department') || undefined,
     role: storedRole || 'user',
-    // permissions 不落 localStorage（D7：动态拉取，角色变更刷新即生效）
+    // permissions is not persisted to localStorage (D7: fetched dynamically; role changes take effect on refresh)
   }
 }
 
 export const UserProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(() => getStoredUser())
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'))
-  // 无 token 无需拉取即就绪；有 token 时等 /api/me 回来（菜单/守卫用）
+  // Ready without fetching when there is no token; with a token, wait for /api/me (used by menus/guards)
   const [permissionsReady, setPermissionsReady] = useState(() => !localStorage.getItem('token'))
 
-  // 启动/换 token 时拉 /api/me 刷新用户资料与权限清单（失败静默：
-  // 401 由 axios 拦截器跳登录，其余错误保持 permissions undefined，
-  // 前端判定 fail-closed 全裁剪——与后端 RBAC 语义一致）
+  // On startup/token change, fetch /api/me to refresh the user profile and permission list
+  // (failures stay silent: 401 redirects to login via the axios interceptor, other errors keep
+  // permissions undefined, and the frontend judges fail-closed and prunes all - matching backend RBAC semantics)
   useEffect(() => {
     if (!token) return
     let cancelled = false
@@ -58,7 +58,7 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
   const login = async (username: string, password: string): Promise<LoginResponse> => {
     const res = await api.login(username, password)
 
-    // 如果需要 TOTP 验证，抛出特殊错误
+    // If TOTP verification is required, throw the special error
     if (res.requires_totp) {
       throw new TOTPRequiredError(res)
     }
@@ -84,12 +84,12 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
       role: res.role || 'user',
     })
 
-    // 登录即拉一次权限清单（不等启动 effect——token 变化触发的那次）
+    // Fetch the permission list once right on login (do not wait for the startup effect - the one triggered by the token change)
     try {
       const me = await api.getCurrentUser()
       setUser((prev) => (prev ? { ...prev, ...me, permissions: me.permissions ?? [] } : prev))
     } catch {
-      // 失败保持 undefined，启动 effect 的拉取会补上
+      // Keep undefined on failure; the startup effect's fetch will fill it in
     }
     setPermissionsReady(true)
 
@@ -110,10 +110,10 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   const updateUser = useCallback((updatedUser: User) => {
-    // 合并而非整体替换：调用方（Profile 资料同步/保存）只传 id/username/
-    // email/phone/department/role，若 setUser 整体替换会把 /api/me 载入的
-    // permissions 抹成 undefined —— filterMenuRoutes 对 undefined fail-closed
-    // 全裁，左侧菜单整条消失（线上回归）。未提及的键一律保留。
+    // Merge instead of wholesale replace: the caller (Profile sync/save) passes only id/username/
+    // email/phone/department/role; a wholesale setUser replacement would wipe the permissions
+    // loaded from /api/me to undefined - filterMenuRoutes treats undefined as fail-closed and
+    // prunes everything, so the whole left menu disappears (production regression). Keep keys not mentioned.
     setUser((prev) => (prev ? { ...prev, ...updatedUser } : updatedUser))
     setOptionalStorage('email', updatedUser.email)
     setOptionalStorage('phone', updatedUser.phone)

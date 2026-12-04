@@ -1,20 +1,20 @@
-// 认证与访问控制域类型
-// ========== TOTP 二次验证相关类型 ==========
+// Auth and access control domain types
+// ========== TOTP two-factor verification types ==========
 
-// TOTP 生成响应
+// TOTP generate response
 export interface TOTPGenerateResponse {
   secret: string
   qr_code: string
   backup_codes: string[]
 }
 
-// TOTP 验证请求
+// TOTP verify request
 export interface TOTPVerifyRequest {
   code: string
   tmp_token?: string
 }
 
-// TOTP 验证响应
+// TOTP verify response
 export interface TOTPVerifyResponse {
   token: string
   expires_at: number
@@ -23,12 +23,12 @@ export interface TOTPVerifyResponse {
   role: string
 }
 
-// TOTP 启用/禁用请求
+// TOTP enable/disable request
 export interface TOTPCodeRequest {
   code: string
 }
 
-// 登录响应（扩展支持 TOTP）
+// Login response (extended with TOTP support)
 export interface LoginResponse {
   token?: string
   expires_at?: number
@@ -39,7 +39,7 @@ export interface LoginResponse {
   tmp_token?: string
 }
 
-// 用户信息（包含 TOTP 状态）
+// User info (includes TOTP status)
 export interface UserInfo {
   id: string
   username: string
@@ -47,15 +47,15 @@ export interface UserInfo {
   phone?: string
   department?: string
   role: string
-  /** 角色表展开的权限点（RBAC P1 笔 5）；幽灵角色/库故障为空数组 */
+  /** Permission points expanded from the role table (RBAC P1 note 5); empty array for ghost roles / store failures */
   permissions: string[]
   totp_enabled: boolean
   totp_setup_at?: string
 }
 
-// ========== 访问控制（RBAC P1 笔 7） ==========
+// ========== Access control (RBAC P1 note 7) ==========
 
-// 用户管理列表项（GET /users 返回的 storage.User，密码永不返回）
+// Managed user list item (storage.User returned by GET /users, password never returned)
 export interface ManagedUser {
   id: string
   username: string
@@ -66,7 +66,7 @@ export interface ManagedUser {
   updated_at?: string
 }
 
-// 角色定义（GET /roles 返回的 storage.Role）
+// Role definition (storage.Role returned by GET /roles)
 export interface RoleInfo {
   name: string
   permissions: string[]

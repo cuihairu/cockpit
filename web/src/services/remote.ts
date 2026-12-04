@@ -10,12 +10,12 @@ export interface RemoteTicketRequest {
   protocol: RemoteProtocol
   username?: string
   password?: string
-  /** SSH PEM 私钥（优先于 password） */
+  /** SSH PEM private key (takes precedence over password) */
   privateKey?: string
   domain?: string
   width?: number
   height?: number
-  /** 用保险箱已存凭据连接（服务端注入缺失项，浏览器零凭据） */
+  /** Connect with vault-saved credentials (server injects missing fields; browser holds zero credentials) */
   useSaved?: boolean
 }
 
@@ -68,8 +68,8 @@ remoteClient.interceptors.request.use(
 remoteClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    // /vault/ 的 401 = 二次验证缺失/过期（重验即可），不是登录会话过期，
-    // 不能重定向登录页
+    // A 401 on /vault/ = secondary verification missing/expired (just re-verify), not login
+    // session expiry; must not redirect to the login page
     const isVaultPath = typeof error.config?.url === 'string' && error.config.url.includes('/vault/')
     if (error.response?.status === 401 && !isVaultPath) {
       localStorage.removeItem('token')
@@ -119,9 +119,9 @@ export async function deleteRemoteSession(id: string): Promise<void> {
   return remoteClient.delete(`/sessions/${id}`)
 }
 
-// ============ 凭据保险箱（阿里云 Workbench 密码箱模式） ============
-// 明文密码/私钥只在保存请求里上行一次，之后连接走 use_saved 由服务端注入；
-// 列表只回元数据。管理操作（保存/删除）需二次验证签发的 vault token。
+// ============ Credential vault (Aliyun Workbench password-box mode) ============
+// Plaintext password/private key is uploaded only once in the save request; connections afterwards
+// use use_saved with server-side injection; the list returns metadata only. Management operations (save/delete) require a vault token issued by secondary verification.
 
 export interface VaultCredentialMeta {
   id: string
@@ -147,7 +147,7 @@ export interface SaveVaultCredentialParams {
   domain?: string
 }
 
-// vault token 只存模块内存：刷新/关页即失效，二次验证随之重来
+// The vault token lives only in module memory: refresh/close invalidates it and secondary verification starts over
 let vaultTokenValue = ''
 
 export function hasVaultToken(): boolean {
@@ -158,7 +158,7 @@ function vaultHeaders(): Record<string, string> {
   return vaultTokenValue ? { 'X-Vault-Token': vaultTokenValue } : {}
 }
 
-/** 二次验证（登录密码或 TOTP 动态码），通过后自动记录 vault token */
+/** Secondary verification (login password or TOTP one-time code); records the vault token automatically on success */
 export async function verifyVault(params: {
   password?: string
   totpCode?: string
@@ -171,13 +171,13 @@ export async function verifyVault(params: {
   return { token: resp.token, expiresAt: resp.expires_at }
 }
 
-/** 已存凭据元数据列表（无明文；弹窗打开时探测「一键连接」可用性） */
+/** List of saved credential metadata (no plaintext; used to probe one-click-connect availability when the dialog opens) */
 export async function listVaultCredentials(): Promise<VaultCredentialMeta[]> {
   const resp = await remoteClient.get<unknown, { data: VaultCredentialMeta[] }>('/vault/credentials')
   return resp.data ?? []
 }
 
-/** 保存/更新凭据（需先 verifyVault；同目标覆盖） */
+/** Save/update a credential (requires verifyVault first; overwrites the same target) */
 export async function saveVaultCredential(params: SaveVaultCredentialParams): Promise<void> {
   await remoteClient.put(
     '/vault/credentials',
@@ -195,7 +195,7 @@ export async function saveVaultCredential(params: SaveVaultCredentialParams): Pr
   )
 }
 
-/** 删除一条已存凭据（需先 verifyVault） */
+/** Delete one saved credential (requires verifyVault first) */
 export async function deleteVaultCredential(id: string): Promise<void> {
   await remoteClient.delete(`/vault/credentials/${id}`, { headers: vaultHeaders() })
 }

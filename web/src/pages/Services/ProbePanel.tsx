@@ -6,12 +6,12 @@ import type { ColumnsType } from 'antd/es/table'
 import { api } from '@/services/api'
 import type { ProbeTargetSnapshot, ProbeWindow } from '@/types'
 
-// 目标探活面板（服务检测 agent B6，docs/design/service-detect-agent.md）：
-// 探针 agent（cockpit-probe-agent）上报的目标观测快照与故障窗口回查，
-// 数据为 server 聚合的全局视图（跨全部 agent）。与上方的服务自愈面板
-// （HealthPanel，按主机 systemd 单元）分区呈现——两套探测语义并存不混用。
+// Target liveness panel (service-detect agent B6, docs/design/service-detect-agent.md):
+// target snapshots and fault-window lookback reported by the probe agent
+// (cockpit-probe-agent); data is the server-aggregated global view (all agents).
+// Sectioned apart from the self-healing panel above (HealthPanel, per-host systemd units) — two probe semantics, never mixed.
 
-// 三态 → Tag（healthy/faulty/unknown 与 core/healthprobe 一致）
+// Three states → Tag (healthy/faulty/unknown, consistent with core/healthprobe)
 const STATE_META: Record<string, { color: string; label: string }> = {
   healthy: { color: 'green', label: '正常' },
   faulty: { color: 'red', label: '故障' },
@@ -25,7 +25,7 @@ const stateTag = (state: string) => {
 
 const fmtTime = (v: string) => (v ? dayjs(v).format('MM-DD HH:mm:ss') : '—')
 
-// 故障持续时长：已关窗 = 结束-开始，进行中 = 现在-开始（随 30s 轮询推进）
+// Fault duration: closed window = end-start, ongoing = now-start (advances with 30s polling)
 const fmtDuration = (start: string, end: string | null) => {
   if (!start) return '—'
   const ms = dayjs(end ?? undefined).diff(dayjs(start))
@@ -51,7 +51,7 @@ const ProbePanel = () => {
     queryFn: () => api.getProbeWindows({ limit: 50 }),
     refetchInterval: 30_000,
   })
-  // 主机名映射（与 Services 页共用 ['agents'] 缓存，不重复发请求）
+  // Hostname mapping (shares the ['agents'] cache with the Services page, no extra request)
   const agentsQuery = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
   const hostnameOf = (agentId: string) => {

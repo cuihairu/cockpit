@@ -32,10 +32,10 @@ import type { AcmeCertView, AcmeDnsStatus } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 
-// ACME 证书自动签发页（见 docs/guide/acme-design.md D11/D13）：
-// DNS-01 challenge，provider 按 dns.provider 分派（Cloudflare/DNSPod/阿里云，
-// 凭据判定独立于 DNS 管理页），默认 staging 目录（假证书不触生产限频），
-// 自动续期巡检临期重签。
+// ACME automatic certificate issuance page (see docs/guide/acme-design.md D11/D13):
+// DNS-01 challenge, provider dispatched by dns.provider (Cloudflare/DNSPod/Alibaba Cloud;
+// credential detection is independent of the DNS management page), staging directory by
+// default (dummy certs never hit production rate limits), auto-renew inspection re-signs near expiry.
 
 const ACME_DNS_PROVIDER_LABEL: Record<AcmeDnsStatus['provider'], string> = {
   cloudflare: 'Cloudflare',
@@ -43,7 +43,7 @@ const ACME_DNS_PROVIDER_LABEL: Record<AcmeDnsStatus['provider'], string> = {
   alidns: '阿里云 DNS',
 }
 
-// 各 provider 的凭据配置引导（与 server 端 Ready 文案对应，D13）
+// Per-provider credential setup guide (mirrors the server-side Ready copy, D13)
 const ACME_DNS_GUIDE: Record<AcmeDnsStatus['provider'], ReactNode> = {
   cloudflare: (
     <>
@@ -113,7 +113,7 @@ const Acme = () => {
   const { data: account } = useQuery({ queryKey: ['acme-account'], queryFn: () => api.getAcmeAccount(), retry: false, meta: { silent: true } as never })
   const { data: agents } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
 
-  // 部署目标候选：在线 agent；有 Nginx 的标注（主要用途是反代站点引用）
+  // Deploy target candidates: online agents; Nginx-bearing ones are annotated (main use: reverse-proxy site references)
   const deployAgentOptions = useMemo(
     () =>
       (agents ?? []).map((a) => {
@@ -170,7 +170,7 @@ const Acme = () => {
     onError: (err) => message.error(getApiErrorMessage(err, '删除失败')),
   })
 
-  // 手动立即部署（D14）
+  // Manual immediate deploy (D14)
   const deployMut = useMutation({
     mutationFn: (id: number) => api.deployAcmeCert(id),
     onSuccess: (res) => {
@@ -225,8 +225,8 @@ const Acme = () => {
       message.warning('请至少填写一个域名')
       return
     }
-    // 行完整性由 Form.List required 规则内联拦截（validateFields 失败即 return）；
-    // 这里只兜底同一 agent 重复目标。required 校验后三字段必齐，收窄掉可选项
+    // Row completeness is intercepted inline by the Form.List required rules (validateFields failure returns early);
+    // here we only guard against duplicate targets on the same agent. After the required check all three fields exist, narrowing out the optionals
     const rows = (values.deployTargets ?? []) as { agentId: string; certPath: string; keyPath: string }[]
     if (new Set(rows.map((t) => t.agentId)).size !== rows.length) {
       message.warning('同一 agent 只能有一个部署目标')
@@ -255,7 +255,7 @@ const Acme = () => {
   }
 
   const saveEmail = async () => {
-    // 与 submit 一致：校验失败的 reject 需吞掉（否则 unhandled rejection 泄漏）
+    // Same as submit: swallow the validation-failure rejection (otherwise it leaks as unhandled rejection)
     const values = await emailForm.validateFields().catch(() => undefined)
     if (!values) return
     const email = values.email
@@ -301,8 +301,8 @@ const Acme = () => {
       title: '部署',
       width: 140,
       render: (_, r: AcmeCertView) => {
-        // D14 多目标：绑定 agent 后签发/续期自动推送，nginx 站点以绝对路径引用；
-        // 逐目标状态随行展示（红标 = 最近一次推送失败）
+        // D14 multi-target: after an agent is bound, issue/renew pushes automatically and nginx sites reference it by absolute path;
+        // per-target status shows inline (red badge = last push failed)
         if (!r.deployTargets?.length) return <Typography.Text type="secondary">—</Typography.Text>
         return (
           <Space size={4} wrap>
@@ -423,8 +423,8 @@ const Acme = () => {
     },
   ]
 
-  // DNS provider 凭据未配置：按 ACME 视角 provider 引导（D13，
-  // 读 /acme/config 的 dns 字段，与 DNS 管理页的 Cloudflare 专属判定分叉）
+  // DNS provider credentials unconfigured: guide per the ACME-view provider (D13; reads the
+  // dns field of /acme/config, diverging from the DNS page's Cloudflare-only check)
   if (scanCfg?.dns && !scanCfg.dns.configured) {
     return (
       <Card>

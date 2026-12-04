@@ -23,9 +23,9 @@ import type { Agent, NasMount, NasPool, NasShare, NasStatus } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { PermGuard } from '@/components/PermGuard'
 
-// NAS 存储观测：各主机存储池/挂载/共享只读总览 + server 定时巡检告警
-// （见 docs/guide/nas-design.md）。server 纯转发不落库，总览由前端
-// 逐 agent 拉取后聚合（磁盘健康页同款）。
+// NAS storage observation: read-only overview of each host's storage pools/mounts/shares + server
+// scheduled-scan alerting (see docs/guide/nas-design.md). The server only relays and stores nothing;
+// the overview is aggregated on the frontend by pulling per agent (same as the disk health page).
 
 const POOL_META: Record<NasPool['state'], { label: string; status: 'success' | 'error' | 'warning' | 'processing' | 'default' }> = {
   healthy: { label: '健康', status: 'success' },
@@ -54,8 +54,8 @@ const formatGB = (gb?: number) => {
   return gb >= 1024 ? `${(gb / 1024).toFixed(1)} TB` : `${Math.round(gb)} GB`
 }
 
-// 行模型：单主机面板不带 agent，总览跨主机平铺时填主机名；
-// host（网络 NAS 设备名）非空时主机列显示「agent · 设备」
+// Row model: the single-host panel leaves agent empty; the cross-host overview fills the host name;
+// when host (the network NAS device name) is non-empty the host column shows "agent - device"
 interface PoolRow extends NasPool {
   key: string
   agent?: string
@@ -74,11 +74,11 @@ interface ShareRow extends NasShare {
 const hostLabel = (r: { agent?: string; host?: string }) =>
   r.host ? `${r.agent ?? ''} · ${r.host}` : r.agent ?? ''
 
-// 池异常严重度：failed > degraded/resync > unknown > healthy
+// Pool abnormality severity: failed > degraded/resync > unknown > healthy
 const poolSeverity = (state: NasPool['state']) =>
   state === 'failed' ? 0 : state === 'degraded' || state === 'resync' ? 1 : state === 'unknown' ? 2 : 3
 
-// 单主机详情（Collapse 内）：池/挂载/共享三段
+// Single-host detail (inside a Collapse): pools/mounts/shares sections
 const AgentNasPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['nas-status', agentId],
@@ -114,7 +114,7 @@ const AgentNasPanel: React.FC<{ agentId: string }> = ({ agentId }) => {
   )
 }
 
-// 池表（总览与单主机共用）
+// Pool table (shared by the overview and the single-host view)
 const PoolTable: React.FC<{ dataSource: PoolRow[]; showAgent?: boolean }> = ({
   dataSource,
   showAgent = true,
@@ -227,7 +227,7 @@ const Nas = () => {
   const { data: agents = [] } = useQuery({ queryKey: ['agents'], queryFn: () => api.getAgents() })
   const queryClient = useQueryClient()
 
-  // 巡检设置编辑态：改动才落本地，未编辑从服务端派生（与 Disk 页同模式）
+  // Scan-settings edit state: only changes land locally; unedited values derive from the server (same pattern as the Disk page)
   const [scanEdit, setScanEdit] = useState<{ on?: boolean; minutes?: number; warnPct?: number } | null>(null)
   const [savingScan, setSavingScan] = useState(false)
 
@@ -262,7 +262,7 @@ const Nas = () => {
     }
   }
 
-  // 带 nas capability 的在线 agent
+  // Online agents with the nas capability
   const nasAgents = useMemo(
     () =>
       agents.filter(
@@ -303,7 +303,7 @@ const Nas = () => {
         shareRows.push({ ...s, key: `${agent.id}:${s.protocol}:${s.path}`, agent: host })
       }
     }
-    // 异常池排前面
+    // Abnormal pools sort first
     poolRows.sort(
       (a, b) =>
         poolSeverity(a.state) - poolSeverity(b.state) || (a.agent ?? '').localeCompare(b.agent ?? ''),

@@ -16,12 +16,12 @@ const BackupCodesDisplay: React.FC<BackupCodesDisplayProps> = ({
 }) => {
   const [copied, setCopied] = useState<Set<number>>(new Set())
   const [blurred, setBlurred] = useState(true)
-  // 单码 copied 重置定时器表：每码独立定时器，避免共享单一句柄导致
-  // 2s 内复制第二个码时 clearTimeout 掉第一个码的复位（高亮残留）；卸载时清理（W4 配套）。
+  // Per-code copied reset timer map: one timer per code, so a shared single handle would
+  // clearTimeout the first code's reset when a second code is copied within 2s (stale highlight); cleaned up on unmount (W4 companion).
   const resetTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
 
-  // 剪贴板可用且写入成功才提示成功；http/不支持时 clipboard 为 undefined，
-  // 同步 TypeError 会留下未处理 promise（W4）。
+  // Success is surfaced only when the clipboard is available and the write succeeds; on http
+  // or unsupported clipboard is undefined, and a sync TypeError would leave an unhandled promise (W4).
   const copyText = (text: string, successMsg: string, onDone?: () => void) => {
     const clipboard = navigator.clipboard
     if (!clipboard || typeof clipboard.writeText !== 'function') {
@@ -50,7 +50,7 @@ const BackupCodesDisplay: React.FC<BackupCodesDisplayProps> = ({
         clearTimeout(prev)
       }
       resetTimersRef.current.set(index, setTimeout(() => {
-        // 函数式更新只摘除本码：不复用复制时的过期快照，避免误清其它码高亮。
+        // Functional update removes only this code: no stale snapshot from copy time, avoiding clearing other codes' highlights.
         setCopied(prev => {
           const next = new Set(prev)
           next.delete(index)
@@ -67,7 +67,7 @@ const BackupCodesDisplay: React.FC<BackupCodesDisplayProps> = ({
 
   useEffect(() => {
     return () => {
-      // 卸载清理 copied 重置定时器（W4 配套）。
+      // Clean up copied reset timers on unmount (W4 companion).
       for (const timer of resetTimersRef.current.values()) {
         clearTimeout(timer)
       }

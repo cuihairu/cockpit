@@ -1,12 +1,12 @@
-// ========== DNS 管理（Cloudflare，见 dns-design.md） ==========
+// ========== DNS management (Cloudflare, see dns-design.md) ==========
 
-// DNS 配置探测（只返回布尔，不含 token）
+// DNS config probe (returns booleans only, no token)
 export interface DNSStatus {
   configured: boolean
   provider: string
 }
 
-// DNS 托管区（in_cmdb = 是否已登记在「资源 → 域名」）
+// DNS hosted zones (in_cmdb = whether registered under "Resources -> Domains")
 export interface DNSZone {
   id: string
   name: string
@@ -15,21 +15,21 @@ export interface DNSZone {
   in_cmdb: boolean
 }
 
-// 孤儿台账行摘要（dns-design M3 D20）：DNS 来源、但所属 zone 已不在
-// provider 列表的 Domain 台账行，由用户经「移除登记」处置
+// Orphan ledger-row summary (dns-design M3 D20): DNS-sourced Domain ledger rows
+// whose zone left the provider list; handled by the user via "Remove Registration"
 export interface DNSOrphan {
   id: string
   domain: string
   zone_id: string
 }
 
-// zones 端点返回（data + 反向对账 orphans）
+// zones endpoint payload (data + reverse-reconciled orphans)
 export interface DNSZonesResult {
   zones: DNSZone[]
   orphans: DNSOrphan[]
 }
 
-// DNS 记录
+// DNS records
 export interface DNSRecord {
   id: string
   type: string
@@ -40,7 +40,7 @@ export interface DNSRecord {
   locked: boolean
 }
 
-// 创建/更新入参
+// Create/update inputs
 export interface DNSRecordInput {
   type: string
   name: string
@@ -49,15 +49,15 @@ export interface DNSRecordInput {
   proxied: boolean
 }
 
-// 记录分页结果
+// Record paginated result
 export interface DNSRecordsPage {
   records: DNSRecord[]
   page: number
   total_pages: number
 }
 
-// 批量导出结果（dns-design M4 D22：便携 RecordInput 形态，无 provider
-// id/locked；文件可直接作导入输入，zone 归属由请求 URL 决定）
+// Batch export result (dns-design M4 D22: portable RecordInput shape, no provider
+// id/locked; file feeds directly back as import input, zone set by request URL)
 export interface DNSExport {
   zone_id: string
   provider: string
@@ -65,14 +65,14 @@ export interface DNSExport {
   records: DNSRecordInput[]
 }
 
-// 导入单条失败明细（M4 D24：带下标，单条失败不中断整批）
+// Per-record import failure detail (M4 D24: with index; one failure does not abort the batch)
 export interface DNSImportFailedItem {
   index: number
   name: string
   error: string
 }
 
-// 批量导入结果（created/updated/skipped/failed 四分类）
+// Batch import result (created/updated/skipped/failed buckets)
 export interface DNSImportResult {
   total: number
   created: number

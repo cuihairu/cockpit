@@ -27,20 +27,20 @@ import type { HealthProbe, HealthStateEntry } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { usePerm } from '@/hooks/usePerm'
 
-// 服务健康探针面板（见 docs/guide/service-health-design.md）：探针运行态
-// （在线实时拉取 drain=false，离线回落 server 灰态缓存）+ 配置编辑（探针/
-// 白名单，server 保存即校验并在在线时推送，D3/D6）+ 立即探测（诊断动作，
-// 读语义不审计）。自愈三态的审计/告警在 server 归集循环落库，这里只展示
-// 最近一次自愈决策（lastHeal，agent 侧状态快照自带）。
+// Service health probe panel (see docs/guide/service-health-design.md): probe runtime state
+// (live pull with drain=false when online, fall back to the server's stale cache when offline) +
+// config editing (probes/whitelist; server validates on save and pushes while online, D3/D6) +
+// probe-now (diagnostic action, read semantics, not audited). Audit/alerting of self-healing states
+// lands in the server collection loop; this only shows the latest heal decision (lastHeal, agent-side snapshot).
 
-// 探针状态 → 徽标
+// Probe status -> badge
 const STATUS_META: Record<string, { status: 'success' | 'error' | 'default'; label: string }> = {
   ok: { status: 'success', label: '正常' },
   fail: { status: 'error', label: '失败' },
   unknown: { status: 'default', label: '待测' },
 }
 
-// 自愈结果 → Tag（restarted/failed 来自 agent 事件；blocked/backoff 只告警）
+// Heal result -> Tag (restarted/failed come from agent events; blocked/backoff only alert)
 const HEAL_META: Record<string, { color: string; label: string }> = {
   restarted: { color: 'green', label: '已自愈' },
   failed: { color: 'red', label: '自愈失败' },
@@ -54,8 +54,8 @@ const PROBE_TYPE_LABELS: Record<HealthProbe['type'], string> = {
   systemd: 'systemd active',
 }
 
-// 故障窗口时间线（P6）：开窗中的窗口红色置顶，已关闭的近几次次之；明细
-// （起止时刻 + 语义 + 最近失败原因）走 Tooltip。endedAt 零值串 ⟺ 仍故障。
+// Failure-window timeline (P6): the open window is pinned on top in red, followed by the last few
+// closed ones; details (start/end times + semantics + last failure reason) go into a Tooltip. endedAt zero-value string ⟺ still failing.
 const formatWindowTime = (iso?: string) =>
   iso && !iso.startsWith('0001-') ? dayjs(iso).format('MM-DD HH:mm') : '?'
 
@@ -99,8 +99,8 @@ const StateWindows = ({ state }: { state: HealthStateEntry }) => {
   )
 }
 
-// 表单里的探针行（数值控件可能给 null，提交前归一为 undefined 让 0 缺省
-// 语义在 server 侧生效）
+// Probe rows in the form (numeric controls may yield null; normalized to undefined before submit
+// so the 0-default semantics take effect on the server side)
 type ProbeFormRow = Omit<HealthProbe, 'expectStatus' | 'intervalSec' | 'timeoutSec' | 'failThreshold' | 'backoffWindowSec' | 'maxRestartsInWindow'> & {
   expectStatus?: number | null
   intervalSec?: number | null
@@ -175,7 +175,7 @@ const HealthPanel = ({ agentId }: { agentId: string }) => {
     try {
       values = await form.validateFields()
     } catch {
-      return // 校验失败：antd 已在字段上标错
+      return // validation failed: antd already flags the errors on the fields
     }
     saveMut.mutate({
       probes: (values.probes ?? []).map(normalizeProbe),
@@ -183,7 +183,7 @@ const HealthPanel = ({ agentId }: { agentId: string }) => {
     })
   }
 
-  // 状态表按配置里的探针为基准（探针从未跑过也有 unknown 一行）
+  // The status table is keyed by the probes in the config (a probe that never ran still gets an unknown row)
   const rows = useMemo(() => {
     const probes = data?.config?.probes ?? []
     return probes.map((p) => ({

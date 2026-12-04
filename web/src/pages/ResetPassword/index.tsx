@@ -21,7 +21,7 @@ const ResetPassword = () => {
     return <Navigate to="/login" replace />
   }
 
-  // 验证码验证
+  // Verification code check
   const handleVerifyCode = async (values: { code: string }) => {
     setLoading(true)
     try {
@@ -40,7 +40,7 @@ const ResetPassword = () => {
     }
   }
 
-  // 密码强度计算
+  // Password strength calculation
   const calculatePasswordStrength = (password: string) => {
     let strength = 0
     if (password.length >= 8) strength += 25
@@ -52,7 +52,7 @@ const ResetPassword = () => {
     return Math.min(strength, 100)
   }
 
-  // 密码重置
+  // Password reset
   const handleResetPassword = async (values: { newPassword: string; confirmPassword: string }) => {
     setLoading(true)
     try {
@@ -89,7 +89,7 @@ const ResetPassword = () => {
         </div>
 
         <div className="reset-password-body">
-          {/* 步骤1: 输入验证码 */}
+          {/* Step 1: enter verification code */}
           {step === 1 && (
             <Space direction="vertical" size="large" className="step-content">
               <Alert
@@ -143,7 +143,7 @@ const ResetPassword = () => {
             </Space>
           )}
 
-          {/* 步骤2: 输入新密码 */}
+          {/* Step 2: enter new password */}
           {step === 2 && (
             <Space direction="vertical" size="large" className="step-content">
               <Alert
@@ -229,7 +229,7 @@ const ResetPassword = () => {
             </Space>
           )}
 
-          {/* 步骤3: 完成 */}
+          {/* Step 3: done */}
           {step === 3 && (
             <Space direction="vertical" size="large" className="step-content" align="center">
               <div className="success-icon">

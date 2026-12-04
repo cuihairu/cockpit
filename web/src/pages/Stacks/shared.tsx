@@ -1,7 +1,7 @@
 import axios from 'axios'
 import dayjs from 'dayjs'
 
-// tail 行数选项（与容器日志保持一致）
+// Tail line-count options (kept consistent with container logs)
 export const tailOptions = [
   { value: 50, label: '50 行' },
   { value: 100, label: '100 行' },
@@ -10,10 +10,10 @@ export const tailOptions = [
   { value: 2000, label: '2000 行' },
 ]
 
-// Stack 名校验：小写字母、数字、中划线、下划线
+// Stack name validation: lowercase letters, digits, hyphens, underscores
 export const STACK_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/
 
-// 新建 Stack 的默认 compose.yml 模板（带注释的 nginx 示例）
+// Default compose.yml template for a new Stack (annotated nginx example)
 export const DEFAULT_COMPOSE_TEMPLATE = `# nginx 示例 Stack
 # 编辑后点击「保存」，再通过「启动」按钮部署服务
 services:
@@ -24,18 +24,18 @@ services:
       - "8080:80"
 `
 
-// compose.yml 本地上传（M1「上传」路径）：浏览器读文件文本灌入编辑器，
-// 不经 server 传输通道——校验守卫集中在此，页面层只负责 catch 提示。
+// compose.yml local upload (the M1 "upload" path): the browser reads the file text into the editor,
+// bypassing the server transport -- validation guards live here; pages only handle catch-side messaging.
 export const COMPOSE_MAX_BYTES = 256 * 1024
 
-// 只声明用到的字段（File 的结构子集），测试可用普通对象 mock。
+// Declare only the fields used (structural subset of File); tests can mock with plain objects.
 export interface ComposeFileLike {
   name: string
   size: number
   text(): Promise<string>
 }
 
-// 校验并读取 compose 文件内容；不合法时 throw（中文 message 直接给用户看）。
+// Validate and read the compose file content; throws on invalid input (the message text is user-facing verbatim).
 export const readComposeFile = async (file: ComposeFileLike): Promise<string> => {
   if (!/\.ya?ml$/i.test(file.name)) {
     throw new Error('仅支持 .yml / .yaml 文件')
@@ -50,7 +50,7 @@ export const readComposeFile = async (file: ComposeFileLike): Promise<string> =>
   return text
 }
 
-// 从 axios 错误中提取后端返回的错误信息（支持多行文本，如 docker compose config 输出）
+// Extract the backend error message from an axios error (supports multi-line text, e.g. docker compose config output)
 export const extractApiError = (err: unknown, fallback = '请求失败'): string => {
   if (axios.isAxiosError(err)) {
     const data: unknown = err.response?.data
@@ -66,20 +66,20 @@ export const extractApiError = (err: unknown, fallback = '请求失败'): string
   return fallback
 }
 
-// Unix 秒级时间戳 → 可读时间
+// Unix second timestamp -> readable time
 export const formatTimestamp = (ts: number): string => {
   if (!ts) return '-'
   return dayjs.unix(ts).format('YYYY-MM-DD HH:mm:ss')
 }
 
-// 服务运行比例 → Tag 颜色：全部 running=绿、部分=橙、全停=灰
+// Service run ratio -> Tag color: all running = green, partial = orange, all stopped = gray
 export const serviceStatusColor = (running: number, total: number): 'success' | 'warning' | 'default' => {
   if (total > 0 && running >= total) return 'success'
   if (running > 0) return 'warning'
   return 'default'
 }
 
-// 最近部署状态 → Tag 颜色
+// Last deploy status -> Tag color
 export const lastStatusColor = (status: string): string => {
   switch (status) {
     case 'success':
@@ -95,7 +95,7 @@ export const lastStatusColor = (status: string): string => {
   }
 }
 
-// 服务 docker 状态 → Tag 颜色（对齐容器管理页配色）
+// Service docker state -> Tag color (aligned with the container management page palette)
 export const serviceStateColor: Record<string, string> = {
   running: 'green',
   created: 'blue',
@@ -105,7 +105,7 @@ export const serviceStateColor: Record<string, string> = {
   restarting: 'gold',
 }
 
-// Stack 异步任务动作 → 中文标签
+// Stack async task action -> Chinese label
 export const taskActionLabel: Record<string, string> = {
   up: '启动',
   down: '停止',
@@ -115,7 +115,7 @@ export const taskActionLabel: Record<string, string> = {
   delete: '删除',
 }
 
-// 新建 Stack 模板库（M1.5）：常见个人服务
+// New-Stack template library (M1.5): common personal services
 export interface StackTemplate {
   key: string
   label: string

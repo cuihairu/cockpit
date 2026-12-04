@@ -1,7 +1,7 @@
-// perm.ts 前端权限判定（rbac-design.md P1 笔 6）：复刻后端 roleCovers
-// 隐含规则——同 resource 下 write ⊇ read、admin ⊇ write。判定一律基于
-// /api/me 返回的 permissions（D7 语义：动态拉取，角色变更刷新即生效），
-// 不再用 role 字符串推断（幽灵角色在后端即 fail-closed 空清单）。
+// perm.ts frontend permission checks (rbac-design.md P1 note 6): mirrors the backend
+// roleCovers implicit rules — within a resource write ⊇ read, admin ⊇ write.
+// Checks always use the permissions from /api/me (D7 semantics: fetched dynamically,
+// effective on refresh after role change), never role-string inference (ghost roles are fail-closed empty lists in the backend).
 
 const actionRank: Record<string, number> = {
   read: 1,
@@ -9,7 +9,7 @@ const actionRank: Record<string, number> = {
   admin: 3,
 }
 
-// permCovers 单个权限点判定：granted 清单是否覆盖 need
+// permCovers single permission check: does the granted list cover need
 export const permCovers = (granted: string[], need: string): boolean => {
   const needParts = need.split(':')
   if (needParts.length !== 2) return false
@@ -24,7 +24,7 @@ export const permCovers = (granted: string[], need: string): boolean => {
   })
 }
 
-// permAll AND 语义（全部满足才算有权限，如域名绑定写 = dns:write+proxy:write）
+// permAll AND semantics (all must hold, e.g. domain binding write = dns:write+proxy:write)
 export const permAll = (granted: string[], need: string | string[]): boolean => {
   const needs = Array.isArray(need) ? need : [need]
   return needs.every((n) => permCovers(granted, n))

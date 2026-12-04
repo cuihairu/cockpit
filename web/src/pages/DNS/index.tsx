@@ -34,11 +34,11 @@ import { PermGuard } from '@/components/PermGuard'
 import DDNSPanel from './DDNSPanel'
 import ImportModal from './ImportModal'
 
-// DNS 管理：Tab1 记录管理（按 dns.provider 分派 cloudflare/dnspod/alidns，
-// server 直连对应 API，不落库，见 docs/guide/dns-design.md）+ Tab2 DDNS
-// 动态域名（ddns-design.md）。未配置凭据时两 Tab 共用同一张引导卡片。
+// DNS management: Tab1 record management (dispatches cloudflare/dnspod/alidns by dns.provider;
+// the server calls the provider API directly without persistence, see docs/guide/dns-design.md)
+// + Tab2 DDNS dynamic domains (ddns-design.md). Without configured credentials both tabs share one guide card.
 
-// 未配置引导卡按 provider 分流（M2 D17，文案与 server 503 一致）
+// Unconfigured guide card branches per provider (M2 D17, copy matches the server 503 text)
 const PROVIDER_GUIDE: Record<string, { keys: string; env: string; note: string }> = {
   dnspod: {
     keys: 'dns.dnspod.login_token',
@@ -57,10 +57,10 @@ const PROVIDER_GUIDE: Record<string, { keys: string; env: string; note: string }
   },
 }
 
-// 与 server 端 dns.AllowedTypes 同规则（双端校验，D8）
+// Same rule as the server-side dns.AllowedTypes (validated on both ends, D8)
 const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA']
 
-// proxied（橙云）仅代理 DNS 流量的类型有效
+// proxied (orange cloud) is only valid for types that proxy DNS traffic
 const PROXIABLE = new Set(['A', 'AAAA', 'CNAME'])
 
 interface RecordFormValues {
@@ -73,8 +73,8 @@ interface RecordFormValues {
 
 const emptyForm: RecordFormValues = { type: 'A', name: '', content: '', ttl: null, proxied: false }
 
-// Tab1：记录管理（原 DNS 页主体；仅在凭据已配置时渲染）。
-// proxied（橙云）是 Cloudflare 专属概念，非 CF provider 全链路隐藏（D15/D17）
+// Tab1: record management (the original DNS page body; rendered only with credentials configured).
+// proxied (orange cloud) is Cloudflare-only; the whole chain hides it for non-CF providers (D15/D17)
 const RecordsPanel = ({ provider }: { provider: string }) => {
   const isCF = provider === 'cloudflare'
   const [zoneId, setZoneId] = useState('')
@@ -91,7 +91,7 @@ const RecordsPanel = ({ provider }: { provider: string }) => {
     queryFn: () => api.getDNSZones(),
   })
   const zones = zonesResult?.zones ?? []
-  // 反向对账：DNS 来源台账行但所属 zone 已不在 provider 列表（M3 D20）
+  // Reverse reconciliation: DNS-sourced ledger rows whose zone is no longer in the provider list (M3 D20)
   const orphans = zonesResult?.orphans ?? []
 
   const zone: DNSZone | undefined = useMemo(
@@ -114,7 +114,7 @@ const RecordsPanel = ({ provider }: { provider: string }) => {
         type: values.type,
         name: values.name.trim(),
         content: values.content.trim(),
-        ttl: values.ttl ?? 0, // 0 = auto（server 归一化为 1）
+        ttl: values.ttl ?? 0, // 0 = auto (normalized to 1 by the server)
         proxied: isCF && PROXIABLE.has(values.type) ? values.proxied : false,
       }
       return editing
@@ -138,9 +138,9 @@ const RecordsPanel = ({ provider }: { provider: string }) => {
     onError: (err) => message.error(getApiErrorMessage(err, '操作失败')),
   })
 
-  // 台账写联动（dns-design M3 D18/D20）：zone 显式登记 / 整 zone 移除
-  // （移除同时清该 zone 的记录级跟随行，也是孤儿清理出口）；同名行已被
-  // inventory/手工占用时 server 409，错误文案直接透出
+  // Ledger write coupling (dns-design M3 D18/D20): explicit zone registration / whole-zone removal
+  // (removal also clears that zone's record-level follower rows, and doubles as the orphan cleanup exit);
+  // when the name row is already taken by inventory/manual entry the server returns 409, error text passes through
   const registerMutation = useMutation({
     mutationFn: (z: DNSZone) => api.registerDNSZoneCMDB(z.id),
     onSuccess: () => {
@@ -159,7 +159,7 @@ const RecordsPanel = ({ provider }: { provider: string }) => {
     onError: (err) => message.error(getApiErrorMessage(err, '移除失败')),
   })
 
-  // 批量导出（M4 D22）：Blob 下载 <zone>-records.json（Acme 下载同款手法）
+  // Batch export (M4 D22): Blob download of <zone>-records.json (same technique as the Acme download)
   const exportMutation = useMutation({
     mutationFn: () => api.exportDNSRecords(zoneId),
     onSuccess: (data) => {
@@ -239,7 +239,7 @@ const RecordsPanel = ({ provider }: { provider: string }) => {
     },
   ]
 
-  // hooks 必须先于条件 return（Form.useWatch 拿当前类型控制 proxied 开关）
+  // hooks must come before the conditional return (Form.useWatch reads the current type to control the proxied switch)
   const selectedType = Form.useWatch('type', form)
 
   return (
@@ -443,7 +443,7 @@ const DNS = () => {
     queryFn: () => api.getDNSStatus(),
   })
 
-  // 未配置凭据：按 provider 分流的引导卡（M2 D17），而非报错堆叠
+  // Credentials unconfigured: per-provider guide card (M2 D17) instead of a pile of errors
   if (status && !status.configured) {
     const guide = PROVIDER_GUIDE[status.provider] ?? PROVIDER_GUIDE.cloudflare
     return (

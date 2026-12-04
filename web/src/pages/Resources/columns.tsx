@@ -10,7 +10,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { ProbeHeartbeatCell } from '@/components/HeartbeatBar/ProbeHeartbeatCell'
 import type { Certificate, ComputeInstance, Domain, Gateway, Service, Storage } from '@/types'
 
-// 计算实例列定义
+// Compute instance column definitions
 export const computeColumns: ColumnsType<ComputeInstance> = [
   {
     title: '名称',
@@ -109,7 +109,7 @@ export const computeColumns: ColumnsType<ComputeInstance> = [
   },
 ]
 
-// 通用资源行操作（暂未实现，禁用）
+// Common resource row actions (not implemented yet, disabled)
 const commonActions = (
   <Space>
     <Tooltip title="暂未实现">
@@ -121,7 +121,7 @@ const commonActions = (
   </Space>
 )
 
-// 域名列定义
+// Domain column definitions
 export const domainColumns: ColumnsType<Domain> = [
   {
     title: '域名',
@@ -175,7 +175,7 @@ export const domainColumns: ColumnsType<Domain> = [
   { title: '操作', key: 'actions', width: 120, render: () => commonActions },
 ]
 
-// 证书列定义
+// Certificate column definitions
 export const certificateColumns: ColumnsType<Certificate> = [
   { title: '域名', dataIndex: 'domain', key: 'domain' },
   {
@@ -220,7 +220,7 @@ export const certificateColumns: ColumnsType<Certificate> = [
   { title: '操作', key: 'actions', width: 120, render: () => commonActions },
 ]
 
-// 服务列定义
+// Service column definitions
 export const serviceColumns: ColumnsType<Service> = [
   { title: '名称', dataIndex: 'name', key: 'name' },
   { title: '类型', dataIndex: 'type', key: 'type', width: 100 },
@@ -270,7 +270,7 @@ export const serviceColumns: ColumnsType<Service> = [
   { title: '操作', key: 'actions', width: 120, render: () => commonActions },
 ]
 
-// 网关列定义
+// Gateway column definitions
 export const gatewayColumns: ColumnsType<Gateway> = [
   { title: '名称', dataIndex: 'name', key: 'name' },
   { title: '类型', dataIndex: 'type', key: 'type', width: 120 },
@@ -312,7 +312,7 @@ export const gatewayColumns: ColumnsType<Gateway> = [
   { title: '操作', key: 'actions', width: 120, render: () => commonActions },
 ]
 
-// 存储列定义
+// Storage column definitions
 export const storageColumns: ColumnsType<Storage> = [
   { title: '名称', dataIndex: 'name', key: 'name' },
   { title: '类型', dataIndex: 'type', key: 'type', width: 120 },

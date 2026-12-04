@@ -30,8 +30,8 @@ import { stackMethods, type StackMethods } from './api/stack'
 import { statusMethods, type StatusMethods } from './api/status'
 import { usersMethods, type UsersMethods } from './api/users'
 
-// ApiService：核心持有共享 axios 实例（拦截器/构造），域方法按资源边界拆分在
-// ./api/<domain>.ts，经 Object.assign 挂回原型；接口合并让消费端类型完整。
+// ApiService: the core holds the shared axios instance (interceptors/setup); domain
+// methods split by resource boundary live in ./api/<domain>.ts and are attached back to the prototype via Object.assign; merged interfaces keep consumer types complete.
 export class ApiService implements ApiCtx {
   client: AxiosInstance
 
@@ -44,7 +44,7 @@ constructor() {
       },
     })
 
-    // 请求拦截器 - 添加 token
+    // Request interceptor - attach token
     this.client.interceptors.request.use(
       (config) => {
         const token = localStorage.getItem('token')
@@ -56,12 +56,12 @@ constructor() {
       (error) => Promise.reject(error)
     )
 
-    // 响应拦截器
+    // Response interceptor
     this.client.interceptors.response.use(
       (response) => response.data,
       (error) => {
         if (error.response?.status === 401) {
-          // Token 过期，清除并跳转登录
+          // Token expired: clear it and redirect to login
           localStorage.removeItem('token')
           localStorage.removeItem('username')
           window.location.href = '/login'
@@ -88,5 +88,5 @@ export interface Alert {
   read: boolean
 }
 
-// 导出单例
+// Export singleton
 export const api = new ApiService()

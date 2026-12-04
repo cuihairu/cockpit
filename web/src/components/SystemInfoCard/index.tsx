@@ -31,7 +31,7 @@ const SystemInfoCard: React.FC<SystemInfoCardProps> = ({ systemInfo, loading = f
       loading={loading}
     >
       <Row gutter={[16, 16]}>
-        {/* CPU 使用率 */}
+        {/* CPU usage */}
         <Col xs={24} sm={12} md={8}>
           <Card size="small">
             <Statistic
@@ -51,7 +51,7 @@ const SystemInfoCard: React.FC<SystemInfoCardProps> = ({ systemInfo, loading = f
           </Card>
         </Col>
 
-        {/* 内存使用率 */}
+        {/* Memory usage */}
         <Col xs={24} sm={12} md={8}>
           <Card size="small">
             <Statistic
@@ -73,7 +73,7 @@ const SystemInfoCard: React.FC<SystemInfoCardProps> = ({ systemInfo, loading = f
           </Card>
         </Col>
 
-        {/* 磁盘使用率 */}
+        {/* Disk usage */}
         <Col xs={24} sm={12} md={8}>
           <Card size="small">
             <Statistic
@@ -95,7 +95,7 @@ const SystemInfoCard: React.FC<SystemInfoCardProps> = ({ systemInfo, loading = f
           </Card>
         </Col>
 
-        {/* 系统负载 */}
+        {/* System load */}
         <Col xs={24} sm={12} md={8}>
           <Card size="small" title="系统负载">
             <Row gutter={8}>
@@ -112,7 +112,7 @@ const SystemInfoCard: React.FC<SystemInfoCardProps> = ({ systemInfo, loading = f
           </Card>
         </Col>
 
-        {/* 运行时间 */}
+        {/* Uptime */}
         <Col xs={24} sm={12} md={8}>
           <Card size="small">
             <Statistic
@@ -122,7 +122,7 @@ const SystemInfoCard: React.FC<SystemInfoCardProps> = ({ systemInfo, loading = f
           </Card>
         </Col>
 
-        {/* 网络流量 */}
+        {/* Network traffic */}
         <Col xs={24} sm={12} md={8}>
           <Card size="small" title="网络流量">
             <Row gutter={8}>

@@ -26,9 +26,9 @@ import { api } from '@/services/api'
 import type { Agent, DDNSConfig } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// DDNS（动态域名解析）Tab（见 docs/guide/ddns-design.md D11）：
-// 绑定 agent 探测公网 IP，server 巡检比对并写 Cloudflare，
-// 记录缺失自动创建。失败产生告警（真去重），成功静默自愈。
+// DDNS (dynamic DNS) tab (see docs/guide/ddns-design.md D11):
+// the bound agent probes the public IP, the server's scheduled check compares
+// and writes Cloudflare, auto-creating missing records. Failure alerts (truly deduped), success self-heals silently.
 
 const STATUS_META: Record<DDNSConfig['lastStatus'], { label: string; badge: 'success' | 'error' | 'default' }> = {
   ok: { label: '正常', badge: 'success' },
@@ -54,13 +54,13 @@ const DDNSPanel: React.FC = () => {
   const [editing, setEditing] = useState<DDNSConfig | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [form] = Form.useForm<DDNSFormValues>()
-  // 巡检设置编辑态：改动才落本地，未编辑从服务端派生（与 Drift/Disk 页同模式）
+  // Scan settings edit state: local edits only on change, derived from server when untouched (same pattern as Drift/Disk pages)
   const [scanEdit, setScanEdit] = useState<{ on?: boolean; minutes?: number } | null>(null)
   const [savingScan, setSavingScan] = useState(false)
 
   const { data: configs = [], isLoading } = useQuery({ queryKey: ['ddns-configs'], queryFn: () => api.getDDNSConfigs() })
-  // getDNSZones 返回 { zones, orphans }（与记录管理 Tab 共用 dns-zones 缓存，
-  // M3 台账联动后 server 在 zones 响应里附带反向对账结果）
+  // getDNSZones returns { zones, orphans } (shares the dns-zones cache with the
+  // records tab; after M3 ledger linkage the server attaches reverse-recon results)
   const { data: zonesResult } = useQuery({ queryKey: ['dns-zones'], queryFn: () => api.getDNSZones() })
   const zones = zonesResult?.zones ?? []
   const { data: agents = [] } = useQuery({ queryKey: ['ddns-agents'], queryFn: () => api.getAgents() })
@@ -158,7 +158,7 @@ const DDNSPanel: React.FC = () => {
     }
   }
 
-  // 在线的 agent 排前面（DDNS 源主机需要保持在线）
+  // Online agents first (a DDNS source host must stay online)
   const agentOptions = [...agents]
     .sort((a, b) => Number(a.status === 'online') - Number(b.status === 'online'))
     .map((a: Agent) => ({

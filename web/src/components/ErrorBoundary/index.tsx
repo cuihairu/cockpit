@@ -12,8 +12,8 @@ interface State {
 }
 
 /**
- * Error Boundary 组件
- * 捕获子组件树中的 JavaScript 错误，记录错误日志，并显示备用 UI
+ * Error Boundary component
+ * Catches JavaScript errors in the child tree, logs the error, and shows a fallback UI
  */
 class ErrorBoundary extends Component<Props, State> {
 	constructor(props: Props) {
@@ -22,12 +22,12 @@ class ErrorBoundary extends Component<Props, State> {
 	}
 
 	static getDerivedStateFromError(_error: Error): Partial<State> {
-		// 更新 state 使下一次渲染能够显示降级后的 UI
+		// Update state so the next render shows the degraded UI
 		return { hasError: true }
 	}
 
 	componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-		// 可以将错误日志上报给服务器
+		// Error logs could be reported to the server here
 		console.error('Error Boundary caught an error:', error, errorInfo)
 		this.setState({
 			error,
@@ -37,13 +37,13 @@ class ErrorBoundary extends Component<Props, State> {
 
 	handleReset = () => {
 		this.setState({ hasError: false, error: null, errorInfo: null })
-		// 尝试重新加载页面
+		// Try reloading the page
 		window.location.reload()
 	}
 
 	render() {
 		if (this.state.hasError) {
-			// 可以渲染自定义的降级 UI
+			// A custom degraded UI could be rendered here
 			return (
 				<div style={{
 					display: 'flex',

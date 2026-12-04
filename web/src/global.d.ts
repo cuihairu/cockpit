@@ -36,9 +36,9 @@ declare module '@novnc/novnc' {
 }
 
 declare module 'guacamole-common-js' {
-  // guacamole-common-js 1.5.0 无类型声明（UMD/ESM bundle，仅 export default）。
-  // 按 @novnc/novnc 同款做法：只声明本项目用到的 API，不自由发挥协议细节。
-  // 设计见 docs/remote-desktop-guacamole-design.md（D1/D2/D3）。
+  // guacamole-common-js 1.5.0 ships no type declarations (UMD/ESM bundle, only export default).
+  // Same approach as @novnc/novnc: declare only the APIs this project uses, no invented protocol details.
+  // Design: docs/remote-desktop-guacamole-design.md (D1/D2/D3).
 
   export interface Tunnel {
     connect(data?: string): void
@@ -49,12 +49,12 @@ declare module 'guacamole-common-js' {
     onstatechange?: (state: number) => void
   }
 
-  /** 隧道基类实例：receiveInstruction/setState 供 duck tunnel 驱动
-   *  SessionRecording 的 tunnel 分支（见 GuacPlayer makeBlobTunnel） */
+  /** Tunnel base instance: receiveInstruction/setState drive the duck tunnel
+   *  for SessionRecording's tunnel branch (see GuacPlayer makeBlobTunnel) */
   export interface TunnelBase extends Tunnel {
-    /** 注入一条已解析指令（内部派发 oninstruction） */
+    /** Inject one parsed instruction (dispatches oninstruction internally) */
     receiveInstruction(opcode: string, parameters: string[]): void
-    /** 推移隧道状态（内部派发 onstatechange；CLOSED 触发录制收尾） */
+    /** Advance tunnel state (dispatches onstatechange internally; CLOSED triggers recording finalization) */
     setState(state: number): void
   }
 
@@ -70,9 +70,9 @@ declare module 'guacamole-common-js' {
   }
 
   const Guacamole: {
-    /** WS 隧道：connect(data) 落到 URL query `?`+data，subprotocol 硬编码 "guacamole" */
+    /** WS tunnel: connect(data) lands in the URL query as `?`+data, subprotocol hardcoded as "guacamole" */
     WebSocketTunnel: new (tunnelURL: string) => Tunnel
-    /** 隧道基类：可 new 后覆写 connect 做 duck tunnel（State 是静态枚举） */
+    /** Tunnel base: new it and override connect to make a duck tunnel (State is a static enum) */
     Tunnel: {
       new (): TunnelBase
       State: { OPEN: number; CLOSED: number }
@@ -85,8 +85,8 @@ declare module 'guacamole-common-js' {
       sendKeyEvent(pressed: 0 | 1, keysym: number): void
       sendSize(width: number, height: number): void
       /**
-       * 建远端剪贴板写入流（内部发 `clipboard` 指令）——剪贴板反向
-       * （浏览器 → 远端）用，返回流配 StringWriter 写文本
+       * Create a remote clipboard write stream (sends the `clipboard` instruction internally); used
+       * for the reverse direction (browser -> remote); pair the returned stream with StringWriter to write text
        */
       createClipboardStream(mimetype: string): unknown
       onclipboard?: (
@@ -109,15 +109,15 @@ declare module 'guacamole-common-js' {
       ondata?: (chunk: string) => void
       onend?: () => void
     }
-    /** 往输出流写文本（配 Client.createClipboardStream 的返回值）。
-     *  API 名对照库源码（dist/esm 14188/14197 行）：sendText/sendEnd，
-     *  官方剪贴板写法是 sendText 后 sendEnd 收流 */
+    /** Write text to an output stream (pairs with the return value of Client.createClipboardStream).
+     *  API names verified against library source (dist/esm lines 14188/14197): sendText/sendEnd;
+     *  the official clipboard pattern is sendText then sendEnd to close the stream */
     StringWriter: new (stream: unknown) => {
       sendText(text: string): void
       sendEnd(): void
       onack?: (status: { code: number; message: string }) => void
     }
-    /** Web Audio API AudioContext 单例工厂（RawAudioPlayer 内部播放用） */
+    /** Web Audio API AudioContext singleton factory (used internally by RawAudioPlayer for playback) */
     AudioContextFactory: {
       getAudioContext(): {
         suspend(): Promise<void>
@@ -125,11 +125,11 @@ declare module 'guacamole-common-js' {
         state: string
       } | null
     }
-    /** .guac 会话录制回放：内部建 PlaybackTunnel + Client、自动 keyframe 帧索引。
-     *  官方 1.5.0 dist 的 Blob 入参分支缺 recordingBlob=source 赋值（恒 0 帧），
-     *  传 tunnel 走 tunnel 分支（GuacPlayer makeBlobTunnel）——见组件注释 */
+    /** .guac session recording playback: builds a PlaybackTunnel + Client internally with an automatic keyframe index.
+     *  The official 1.5.0 dist Blob-parameter branch lacks the recordingBlob=source assignment (always 0 frames);
+     *  pass a tunnel to take the tunnel branch (GuacPlayer makeBlobTunnel) -- see component comments */
     SessionRecording: new (source: Blob | Tunnel) => {
-      /** 触发 source 若为 tunnel 时的数据流（duck tunnel 在此注入指令） */
+      /** Start the data flow when source is a tunnel (duck tunnel injects instructions here) */
       connect(): void
       disconnect(): void
       play(): void
