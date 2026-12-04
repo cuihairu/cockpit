@@ -1,5 +1,5 @@
-// 主题色预设：antd colorPrimary、内联 logo 填色、App.less 的
-// --cockpit-primary 三处共用同一份色值，保证全局一致。
+// Theme color presets: antd colorPrimary, the inline logo fill, and App.less's
+// --cockpit-primary all share one color value, keeping the whole UI consistent.
 export interface ThemePreset {
   key: string
   name: string
@@ -17,6 +17,6 @@ export const THEME_PRESETS: ThemePreset[] = [
 
 export const DEFAULT_THEME_COLOR = THEME_PRESETS[0].key
 
-// 非法 key 回退默认（蔷薇红，即历史硬编码 #e11d8f，存量观感不变）
+// Invalid key falls back to the default (rose, i.e. the historically hardcoded #e11d8f, so the existing look is unchanged)
 export const resolveThemePreset = (key?: string | null): ThemePreset =>
   THEME_PRESETS.find((p) => p.key === key) ?? THEME_PRESETS[0]

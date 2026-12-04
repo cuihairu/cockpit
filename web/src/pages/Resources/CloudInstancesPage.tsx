@@ -42,8 +42,8 @@ const CloudInstancesPage = () => {
 
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  // 异步操作受理后轮询终态（审核发现 :272）：云端稍后完成/失败时用户能看到
-  // 最终结果并刷新实例状态，而不是只刷新一次后静默。
+  // Poll for the terminal state once an async operation is accepted (review finding :272): when the cloud finishes or fails later,
+  // the user sees the final result and the instance status is refreshed, instead of a one-shot refresh and silence.
   const pollOperation = (opId: string) => {
     if (pollTimer.current) clearInterval(pollTimer.current)
     const timer = setInterval(async () => {
@@ -56,7 +56,7 @@ const CloudInstancesPage = () => {
           invalidate()
         }
       } catch {
-        // 轮询出错（如 404 或网络瞬断）时不打断；下一轮重试，直到终态。
+        // Don't interrupt when polling errors (e.g. 404 or a transient network failure); retry the next round until the terminal state.
       }
     }, 3000)
     pollTimer.current = timer

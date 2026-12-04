@@ -1,23 +1,23 @@
-// ========== 服务域名绑定（见 domain-binding-design.md） ==========
+// ========== Service domain binding (see domain-binding-design.md) ==========
 
-// 一条绑定：「域名 → agent 上的目标服务」唯一事实源，apply 按 auto* 三联动
+// One binding: the single source of truth for "domain -> target service on the agent", apply follows the three auto* linked steps
 export interface DomainBinding {
   id: number
   domain: string
   agentId: string
-  target: string // host:port 或 docker://服务名
+  target: string // host:port or docker://service-name
   enabled: boolean
   autoDns: boolean
   autoProxy: boolean
   autoCert: boolean
   lastApplyStatus: string // never / ok / failed
   lastError: string
-  appliedAt: number // Unix 秒，0 = 从未
+  appliedAt: number // Unix seconds, 0 = never
   createdAt: string
   updatedAt: string
 }
 
-// 登记入参（POST /api/domains；* 为空时 server 默认 true）
+// Registration input (POST /api/domains; the server defaults * to true when empty)
 export interface DomainBindingInput {
   domain: string
   agentId: string
@@ -28,7 +28,7 @@ export interface DomainBindingInput {
   autoCert?: boolean
 }
 
-// 单路联动漂移（D6 三态：ok / missing|mismatch|foreign / error）
+// Single-path link drift (D6 three-way: ok / missing|mismatch|foreign / error)
 export interface DomainDriftCheck {
   checked: boolean
   ok: boolean
@@ -51,7 +51,7 @@ export interface DomainDriftResponse {
   checkedAt: number
 }
 
-// apply 单项联动结果
+// Result of a single apply link step
 export interface DomainApplyStep {
   name: string // dns / proxy / cert
   ok: boolean

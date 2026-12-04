@@ -8,17 +8,17 @@ import { formatOfflineThreshold, parseOfflineThreshold } from '@/utils/format'
 
 const { Text } = Typography
 
-// 一键清理离线 agent：二次确认 + 阈值自由填（30m/2h/7d 或中文单位），
-// 留空 = 默认全清。按钮旁注展示当前筛选口径。使用方按 RBAC 收口
-// （inventory:write）决定是否渲染入口。
+// One-click cleanup of offline agents: second confirmation + free-form threshold (30m/2h/7d or
+// Chinese units); empty = default clean all. The note beside the button shows the current filter
+// scope. Consumers gate rendering on RBAC (inventory:write).
 const CleanupOfflineButton = ({ onCleaned }: { onCleaned?: () => void }) => {
   const [open, setOpen] = useState(false)
-  // 阈值原文（跨开关弹窗保留，按钮旁注与弹窗内口径始终一致）
+  // Raw threshold text (kept across modal open/close, so the button note and the modal scope always agree)
   const [raw, setRaw] = useState('')
   const parsed = parseOfflineThreshold(raw)
   const valid = parsed.kind !== 'invalid'
   const minutes = parsed.kind === 'minutes' ? parsed.minutes : 0
-  // 按钮旁注与弹窗提示共用的口径文案：全部离线 / 离线超过 2 小时
+  // Scope text shared by the button note and the modal hint: "all offline" or "offline for over 2 hours"
   const scopeText = minutes > 0 ? `离线超过 ${formatOfflineThreshold(minutes)}` : '全部离线'
 
   const cleanupMutation = useMutation({

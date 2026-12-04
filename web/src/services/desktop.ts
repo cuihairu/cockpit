@@ -1,5 +1,5 @@
-// 桌面会话客户端服务
-// 管理已保存的 RDP 连接配置（localStorage 持久化）
+// Desktop session client service
+// Manages saved RDP connection configurations (persisted in localStorage)
 
 export interface SavedDesktopConfig {
   id: string;
@@ -50,7 +50,7 @@ export function saveDesktopConfig(
 ): SavedDesktopConfig {
   const configs = loadAll();
 
-  // 同 agentId + host + port 视为更新
+  // The same agentId + host + port counts as an update
   const existing = configs.find(
     (c) => c.agentId === input.agentId && c.host === input.host && c.port === input.port
   );
@@ -76,7 +76,7 @@ export function deleteDesktopConfig(id: string): void {
   saveAll(configs);
 }
 
-// 获取最近使用的配置
+// Look up the most recently used configuration
 export function getRecentDesktopConfig(
   agentId: string,
   host: string,

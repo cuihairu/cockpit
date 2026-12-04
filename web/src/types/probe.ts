@@ -1,4 +1,4 @@
-// 拨测配置（探测间隔可配置）
+// Probe config (probe interval is configurable)
 export interface ProbeConfig {
   interval_seconds: number
   fail_threshold: number
@@ -14,7 +14,7 @@ export interface ProbeConfig {
   max_percent: number
 }
 
-// 拨测历史记录（心跳条数据源，见 docs/guide/probe-enhance-design.md M2）
+// Probe history records (heartbeat bar data source, see docs/guide/probe-enhance-design.md M2)
 export interface ProbeResult {
   id: string
   resourceType: string
@@ -26,20 +26,20 @@ export interface ProbeResult {
   checkedAt: string
 }
 
-// 探针 agent（cockpit-probe-agent）目标观测快照（服务检测 agent B5/B6）：
-// 每 agent+target 最新值，state 三态与 core/healthprobe 一致
+// Probe agent (cockpit-probe-agent) target observation snapshot (service detection agent B5/B6):
+// latest value per agent+target, state three-way matches core/healthprobe
 export interface ProbeTargetSnapshot {
   id: string
   agentId: string
   target: string
-  state: string // unknown（冷区）/ healthy / faulty
+  state: string // unknown (cold zone) / healthy / faulty
   since: string
   lastChecked: string
   lastError: string
   updatedAt: string
 }
 
-// 探针 agent 上报的故障窗口：endedAt 为 null 表示仍在故障中
+// Failure window reported by the probe agent: endedAt null means still failing
 export interface ProbeWindow {
   id: string
   agentId: string

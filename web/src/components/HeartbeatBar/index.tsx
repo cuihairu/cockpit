@@ -1,9 +1,9 @@
 import { Tooltip } from 'antd'
 import type { ProbeResult } from '@/types'
 
-// HeartbeatBar 心跳条：最近 N 轮探测结果的可视化（Uptime Kuma 式）。
-// 数据按 checkedAt 倒序传入（API 约定），内部反转为时间升序、左旧右新。
-// 颜色语义：绿=正常，红=失败，橙=降级/临期，灰=无数据。
+// HeartbeatBar heartbeat bar: a visualization of the last N rounds of probe results (Uptime Kuma style).
+// Data is passed in reverse chronological order by checkedAt (API convention); internally it is reversed to ascending time order, older left and newer right.
+// Color semantics: green = normal, red = failed, orange = degraded/expiring soon, gray = no data.
 
 const HEARTBEAT_COLORS: Record<string, string> = {
   up: '#52c41a',
@@ -16,7 +16,7 @@ const HEARTBEAT_COLORS: Record<string, string> = {
   expiring: '#faad14',
 }
 
-// unknown 占位色与空槽位色（亮暗主题通用）
+// Placeholder color for unknown and for empty slots (shared by light and dark themes)
 const UNKNOWN_COLOR = '#bfbfbf'
 const EMPTY_COLOR = 'var(--hb-empty, rgba(128, 128, 128, 0.25))'
 
@@ -49,7 +49,7 @@ export const HeartbeatBar: React.FC<HeartbeatBarProps> = ({ results, slots = 30,
     return <span style={{ color: UNKNOWN_COLOR, fontSize: 12 }}>暂无记录</span>
   }
 
-  // API 倒序 → 升序展示；只取最近 slots 条
+  // API reverse order -> ascending display; keep only the latest slots entries
   const recent = [...results].slice(0, slots).reverse()
   const empty = Math.max(0, slots - recent.length)
 

@@ -1,23 +1,23 @@
-// ========== DDNS（动态域名解析，见 ddns-design.md） ==========
+// ========== DDNS (dynamic domain name resolution, see ddns-design.md) ==========
 
-// 一条 DDNS 配置（server 落库；巡检时让绑定 agent 探测公网 IP 并写 Cloudflare）
+// One DDNS config (stored by the server; during patrol the bound agent probes the public IP and writes Cloudflare)
 export interface DDNSConfig {
   id: number
   agentId: string
   zoneId: string
   zoneName: string
-  recordName: string // 完整记录名，如 home.example.com
+  recordName: string // full record name, e.g. home.example.com
   type: 'A' | 'AAAA'
   enabled: boolean
   lastIP: string
   lastStatus: 'never' | 'ok' | 'failed'
   lastError: string
-  checkedAt: number // Unix 秒，0 = 从未
+  checkedAt: number // Unix seconds, 0 = never
   createdAt: string
   updatedAt: string
 }
 
-// DDNS 配置创建/更新入参
+// DDNS config create/update input
 export interface DDNSConfigInput {
   agentId: string
   zoneId: string
@@ -27,7 +27,7 @@ export interface DDNSConfigInput {
   enabled: boolean
 }
 
-// 立即检查结果
+// Immediate check result
 export interface DDNSCheckResult {
   ip: string
   changed: boolean
@@ -35,7 +35,7 @@ export interface DDNSCheckResult {
   error: string
 }
 
-// 巡检配置（server 定时同步；0 = 关闭）
+// Patrol config (server periodic sync; 0 = disabled)
 export interface DDNSScanConfig {
   scan_interval_seconds: number
   min: number

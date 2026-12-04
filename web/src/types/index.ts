@@ -1,5 +1,5 @@
-// 类型桶导出：按设计域拆分为独立文件，本文件只做 re-export。
-// 消费面不变——所有页面仍从 '@/types' 导入（见 todo LAY-002 拆分约定）。
+// Type bucket export: split into separate files by design domain, this file only re-exports.
+// The consumer side is unchanged —— all pages still import from '@/types' (see todo LAY-002 split convention).
 export * from './common'
 export * from './agent'
 export * from './resource'

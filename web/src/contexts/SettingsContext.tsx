@@ -80,14 +80,14 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     return () => media.removeEventListener('change', updateResolvedTheme)
   }, [settings.theme])
 
-  // 暗色标记落到 <html data-theme>，供 less/自绘样式适配（antd token 之外的场景）
+  // The dark-mode marker lands on <html data-theme>, for less/custom-drawn styles (cases outside antd tokens)
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', resolvedTheme)
   }, [resolvedTheme])
 
-  // 皮肤 + 档位 + 主题色 → <html> 的 CSS 变量全集：App.less 的 @bg-color /
-  // @surface-color / @primary-color 即这些变量的引用，换皮肤只重写变量，
-  // 不重编样式表；同时打 data-skin 标记供自绘样式做皮肤级微调
+  // Skin + density + theme color → the full set of CSS variables on <html>: the @bg-color /
+  // @surface-color / @primary-color references in App.less are these variables, so switching skins only rewrites the
+  // variables without recompiling the stylesheet; a data-skin marker is also set for skin-level tweaks in custom styles
   useEffect(() => {
     const root = document.documentElement
     root.setAttribute('data-skin', resolveThemeSkin(settings.themeSkin).key)

@@ -1,6 +1,6 @@
-// 跨刷新断点续传（file-manager-design.md M5 D23-D25）：挂起上传登记在
-// localStorage（单浏览器语义，per-viewer 便利），续传游标仍以远端文件实际
-// size 为准（D16 探测同源）——服务端零新状态、零新端点
+// Cross-reload resumable upload (file-manager-design.md M5 D23-D25): pending uploads are registered in
+// localStorage (single-browser semantics, per-viewer convenience), and the resume cursor still takes the remote
+// file size as authoritative (same source as the D16 probe)——zero new server state, zero new endpoints
 export interface PendingUpload {
   agentId: string
   dir: string
@@ -11,7 +11,7 @@ export interface PendingUpload {
   ts: number
 }
 export const PENDING_UPLOADS_KEY = 'cockpit-pending-uploads'
-export const PENDING_UPLOADS_MAX = 10 // FIFO 容量
+export const PENDING_UPLOADS_MAX = 10 // FIFO capacity
 export const PENDING_UPLOADS_TTL_MS = 7 * 24 * 3600 * 1000
 
 export const readPendingUploads = (): PendingUpload[] => {
@@ -29,7 +29,7 @@ export const writePendingUploads = (list: PendingUpload[]) => {
   try {
     localStorage.setItem(PENDING_UPLOADS_KEY, JSON.stringify(list.slice(-PENDING_UPLOADS_MAX)))
   } catch {
-    // 隐私窗口/存储禁用：续传登记静默缺席，主上传流程不受影响
+    // Private browsing/storage disabled: resume registrations stay silently absent, the main upload flow is unaffected
   }
 }
 

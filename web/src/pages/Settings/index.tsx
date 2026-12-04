@@ -8,8 +8,8 @@ import { SystemInfo } from './SystemInfo'
 import { DisableTOTPModal } from './DisableTOTPModal'
 
 const Settings = () => {
-  // Tab 级裁剪（笔 8b）：通用/告警是系统级配置（settings:admin）；
-  // 安全 Tab 全员（个人 TOTP）；系统信息只读全员
+  // Tab-level pruning (item 8b): general/alerts are system-level settings (settings:admin);
+  // the security tab is open to everyone (personal TOTP); system info is read-only for everyone
   const canAdmin = usePerm('settings:admin')
   const {
     loading,

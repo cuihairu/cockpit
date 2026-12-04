@@ -2,9 +2,9 @@ import React, { useState } from 'react'
 import { Modal, Form, Input, Button, Space, message } from 'antd'
 import { verifyVault } from '@/services/remote'
 
-// 凭据保险箱二次验证弹窗（阿里云密码箱模式）：保存/删除已存凭据前重验
-// 身份——登录密码或 TOTP 动态码二选一。验证通过由 verifyVault 内部记录
-// vault token（模块内存，10 分钟内连续管理不用反复输），本组件只报事件。
+// Credential vault secondary verification modal (Alibaba Cloud vault pattern): re-verify
+// identity before saving/deleting stored credentials —— either the login password or the
+// TOTP dynamic code. A passed check is recorded as a vault token inside verifyVault (module memory, 10 minutes, so consecutive management does not need repeated entry); this component only reports events.
 
 interface VaultVerifyModalProps {
   visible: boolean

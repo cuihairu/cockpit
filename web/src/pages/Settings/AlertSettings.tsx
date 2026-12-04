@@ -20,7 +20,7 @@ import { api } from '@/services/api'
 import type { NotificationChannelSummary, NotificationSendResult } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// 渠道类型 → 展示名与颜色
+// Channel type → display name and color
 const channelMeta: Record<string, { label: string; color: string }> = {
   herald: { label: 'Herald', color: 'geekblue' },
   ntfy: { label: 'ntfy', color: 'green' },
@@ -41,8 +41,8 @@ const channelColumns: ColumnsType<NotificationChannelSummary> = [
   { title: '目标', dataIndex: 'target', key: 'target', ellipsis: true },
 ]
 
-// 拨测与通知设置：探测间隔与告警阈值（服务端持久化、立即生效）+ 通知渠道状态 + 测试通知。
-// 通知渠道（herald/ntfy/webhook/telegram）在服务端 config.yaml 配置，此处只读展示。
+// Synthetic probe and notification settings: probe interval and alert thresholds (persisted server-side, effective immediately) + notification channel status + test notification.
+// Notification channels (herald/ntfy/webhook/telegram) are configured in the server config.yaml; shown read-only here.
 interface ProbeConfigFormValues {
   intervalSeconds: number
   failThreshold: number
@@ -67,7 +67,7 @@ export const AlertSettings: React.FC = () => {
     queryFn: () => api.getNotificationStatus(),
   })
 
-  // 探测配置加载完成后回填表单
+  // Populate the form once the probe configuration has loaded
   useEffect(() => {
     if (probeConfig) {
       form.setFieldsValue({

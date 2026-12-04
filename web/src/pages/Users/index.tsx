@@ -22,9 +22,9 @@ import type { ManagedUser, RoleInfo } from '@/types'
 import { useUser } from '@/contexts/useUser'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// 用户管理（rbac-design.md P1 笔 7，users:admin）：列表 + 新建 + 改角色
-// + 改密 + 删除。D13（不可改自己角色、不可删最后 admin）在后端拦截，
-// 这里把错误信息透出；「改自己角色」直接禁用入口。
+// User management (rbac-design.md P1 item 7, users:admin): list + create + change role
+// + reset password + delete. D13 (cannot change one's own role, cannot delete the last admin) is intercepted by the backend,
+// and the error message is surfaced here; the "change own role" entry is disabled outright.
 
 interface CreateUserValues {
   username: string

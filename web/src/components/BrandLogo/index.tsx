@@ -1,6 +1,6 @@
-// 品牌内联 logo：内容与 assets/logo.svg 同源，fill 改由 props 注入。
-// 不直接 <img src="logo.svg"> 是因为外链 SVG 是封闭作用域，页面
-// 改不了内部 fill——内联后颜色跟随主题色预设实时切换。
+// Brand inline logo: content is in sync with assets/logo.svg, fill is injected via props.
+// Not using <img src="logo.svg"> directly because an external SVG is a closed scope and the
+// page cannot change its internal fill —— once inlined the color follows the theme preset live.
 interface BrandLogoProps {
   size?: number
   color: string

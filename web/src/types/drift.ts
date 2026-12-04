@@ -1,4 +1,4 @@
-// 防漂移检测（见 docs/guide/drift-design.md）
+// Anti-drift detection (see docs/guide/drift-design.md)
 export interface DriftCheckItem {
   kind: 'nginx' | 'traefik' | 'cron' | 'stack'
   name: string
@@ -12,14 +12,14 @@ export interface DriftCheckResult {
   checked_at: number
 }
 
-// 漂移 diff：单对象两侧全文（cron 侧为美化后 JSON；见 drift-design.md M3）
+// Drift diff: full text on both sides of one object (the cron side is pretty-printed JSON; see drift-design.md M3)
 export interface DriftDiffResult {
   expected: string
   current: string
   baseline_updated_at: number
 }
 
-// 巡检配置（server 定时 drift.check + 漂移告警；0 = 关闭）
+// Patrol configuration (server-side scheduled drift.check + drift alerts; 0 = disabled)
 export interface DriftScanConfig {
   scan_interval_seconds: number
   min: number
@@ -27,7 +27,7 @@ export interface DriftScanConfig {
   default: number
 }
 
-// CMDB 一致性（M6，drift-design.md D28-D30）：inventory 声明 vs agent 实报
+// CMDB consistency (M6, drift-design.md D28-D30): inventory declarations vs agent-reported facts
 export type ConsistencyStatus = 'ok' | 'mismatch' | 'unregistered' | 'undeclared'
 
 export interface ConsistencyFieldMismatch {

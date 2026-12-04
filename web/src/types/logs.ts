@@ -1,4 +1,4 @@
-// 远程日志查询（见 docs/guide/logs-design.md）
+// Remote log query (see docs/guide/logs-design.md)
 export interface LogsStatus {
   journalctl: boolean
   docker: boolean
@@ -22,7 +22,7 @@ export interface LogsQueryResult {
   truncated: boolean
 }
 
-// 跨机日志联邦检索（见 docs/guide/logs-design.md M3，D11-D16）
+// Cross-host federated log search (see docs/guide/logs-design.md M3, D11-D16)
 export interface LogsSearchQuery {
   type: 'systemd' | 'docker'
   source: string

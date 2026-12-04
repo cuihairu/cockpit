@@ -1,8 +1,8 @@
-// ============ 反向代理（Nginx 站点管理） ============
+// ============ Reverse proxy (Nginx site management) ============
 
-// proxy.status：nginx 安装状态概览
+// proxy.status: nginx installation status overview
 export interface ProxyStatus {
-  backend?: 'nginx' | 'traefik' // M2 起区分后端；旧 agent 无此字段视为 nginx
+  backend?: 'nginx' | 'traefik' // Backend is distinguished from M2; an older agent without this field counts as nginx
   installed: boolean
   version: string
   confDir: string
@@ -10,7 +10,7 @@ export interface ProxyStatus {
   reloadMode: 'systemctl' | 'signal' | 'hot'
 }
 
-// 一个反代站点的声明（与 agent 侧 ProxySite 同构）
+// Declaration of a reverse-proxy site (isomorphic with ProxySite on the agent side)
 export interface ProxySite {
   name: string
   serverNames: string[]
@@ -22,7 +22,7 @@ export interface ProxySite {
   extra?: string
 }
 
-// proxy.site.get：站点元数据 + 渲染后的配置全文
+// proxy.site.get: site metadata + the fully rendered configuration text
 export interface ProxySiteDetail {
   name: string
   site: ProxySite

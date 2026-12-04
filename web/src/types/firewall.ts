@@ -1,6 +1,6 @@
-// ========== 防火墙观测（iptables/nftables 只读快照，见 firewall-design.md） ==========
+// ========== Firewall observation (iptables/nftables read-only snapshot, see firewall-design.md) ==========
 
-// firewall.status 规则（白名单摘要：text 人读文本 + counters）
+// firewall.status rule (allowlist summary: human-readable text + counters)
 export interface FirewallRule {
   handle?: number
   text: string
@@ -15,15 +15,15 @@ export interface FirewallChain {
   rules: FirewallRule[]
 }
 
-// nft 后端 family 为 inet/ip/ip6；iptables 后端为 ipv4/ipv6
+// The nft backend family is inet/ip/ip6; the iptables backend is ipv4/ipv6
 export interface FirewallTable {
   family: string
   name: string
   chains: FirewallChain[]
 }
 
-// firewall.status 返回：available=false 时 tables 空且 error 带原因；
-// available=true 时 error 仍可能非空（IPv6 尽力而为失败、超限说明）
+// firewall.status return: when available=false, tables is empty and error carries the reason;
+// when available=true, error can still be non-empty (best-effort IPv6 failure, over-limit note)
 export interface FirewallStatus {
   available: boolean
   backend: string

@@ -9,10 +9,10 @@ import {
   type SkinMode,
 } from '@/theme/themeSkins'
 
-// 主题皮肤卡片：设置页「显示设置 → 主题皮肤」入口。
-// 每张卡内嵌一张按该皮肤自身色板绘制的缩略图（不依赖当前生效的 CSS 变量，
-// 否则未选中的皮肤无从预览），点选即换（写 UISettings → localStorage + <html> 变量，
-// 无需刷新）。预览跟随当前明暗档位，所见即切换后的效果。
+// Theme skin cards: the "Display settings -> Theme skin" entry on the settings page.
+// Each card embeds a thumbnail painted with that skin's own palette (it does not rely on the currently effective CSS variables,
+// otherwise an unselected skin could not be previewed); clicking applies it immediately (writes UISettings -> localStorage + <html> variables,
+// no refresh needed). The preview follows the current light/dark mode, so what you see is the post-switch result.
 export const ThemeSkinCards = () => {
   const { settings, updateSettings, resolvedTheme } = useSettingsContext()
   const current = resolveThemeSkin(settings.themeSkin)
@@ -48,7 +48,7 @@ export const ThemeSkinCards = () => {
               boxShadow: active ? `0 0 0 2px ${primary}` : 'none',
             }}
           >
-            {/* 缩略图：顶栏 + 侧栏 + 一张卡 + 行分隔，用皮肤自身色板现画 */}
+            {/* Thumbnail: top bar + sidebar + one card + row divider, painted on the fly with the skin's own palette */}
             <div
               aria-hidden="true"
               style={{

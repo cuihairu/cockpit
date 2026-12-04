@@ -6,8 +6,8 @@ import { api } from '@/services/api'
 import type { AgentConsistency, ConsistencyStatus } from '@/types'
 import { getApiErrorMessage } from '@/utils/apiError'
 
-// CMDB 一致性（drift-design.md M6 D28-D30）：inventory 声明 vs agent 实报
-// 的按需读模型比对。浏览类查询，30s staleTime 内不重复请求。
+// CMDB consistency (drift-design.md M6 D28-D30): on-demand read-model comparison of inventory declarations
+// against agent-reported facts. Browse-style query, so no repeat request within the 30s staleTime.
 
 const STATUS_META: Record<ConsistencyStatus, { label: string; color: string; hint: string }> = {
   ok: { label: '一致', color: 'success', hint: '实报与 inventory 声明一致' },
@@ -16,7 +16,7 @@ const STATUS_META: Record<ConsistencyStatus, { label: string; color: string; hin
   undeclared: { label: '未声明', color: 'purple', hint: '库内有实报但 inventory YAML 未声明（CMDB 完整性缺口）' },
 }
 
-// 声明/实报事实快照的单侧呈现（hostname 为主、ip 并列可缺）
+// One-side presentation of the declared/reported facts snapshot (hostname primary, ip alongside and optional)
 const Facts = ({ facts }: { facts?: { hostname?: string; ip?: string } }) =>
   !facts || (!facts.hostname && !facts.ip) ? (
     <Typography.Text type="secondary">-</Typography.Text>
@@ -119,7 +119,7 @@ const ConsistencyTab = () => {
         pagination={agents.length > 20 ? { pageSize: 20 } : false}
         size="small"
         expandable={{
-          // mismatch 行展开声明 vs 实报的字段级对照（D30）
+          // Expand a mismatch row into the field-level declared vs reported comparison (D30)
           rowExpandable: (it) => it.status === 'mismatch' && !!it.mismatch?.length,
           expandedRowRender: (it) => (
             <Table

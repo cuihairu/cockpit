@@ -7,7 +7,7 @@ import { getApiErrorMessage } from '@/utils/apiError'
 import { useSettingsContext } from '@/contexts/useSettingsContext'
 import type { GeneralSettingsValues } from './GeneralSettings'
 
-// 统一管理设置页：用户信息、保存设置、TOTP 禁用流程
+// Unified management of the settings page: user info, saving settings, TOTP disable flow
 export const useSettings = () => {
   const { settings, updateSettings } = useSettingsContext()
   const [loading, setLoading] = useState(false)
@@ -16,7 +16,7 @@ export const useSettings = () => {
   const [disablingTOTP, setDisablingTOTP] = useState(false)
   const [showDisableModal, setShowDisableModal] = useState(false)
 
-  // 拉取当前用户信息（含 TOTP 状态），失败时降级到 localStorage
+  // Fetch the current user info (including TOTP status); fall back to localStorage on failure
   useEffect(() => {
     const fetchUserInfo = async () => {
       try {
@@ -42,7 +42,7 @@ export const useSettings = () => {
   const saveSettings = async (values: GeneralSettingsValues) => {
     setLoading(true)
     try {
-      // 表单 InputNumber 清空会产生 null，API 层不收 null → 剔除
+      // Clearing a form InputNumber yields null, which the API layer does not accept -> strip it
       await api.saveSettings({ ...values, refreshInterval: values.refreshInterval ?? undefined })
       updateSettings({
         siteName: values.siteName ?? settings.siteName,
@@ -50,7 +50,7 @@ export const useSettings = () => {
         enableNotifications: values.enableNotifications ?? settings.enableNotifications,
         theme: values.theme ?? settings.theme,
         themeColor: values.themeColor ?? settings.themeColor,
-        // 皮肤卡片点选即生效（不经表单），保存时沿用当前值不回退
+        // A skin card takes effect on click (not via the form); on save keep the current value instead of falling back
         themeSkin: values.themeSkin ?? settings.themeSkin,
         compactMode: values.compactMode ?? settings.compactMode,
         showResourceCount: values.showResourceCount ?? settings.showResourceCount,
@@ -64,7 +64,7 @@ export const useSettings = () => {
     }
   }
 
-  // 提交禁用 TOTP：要求 6 位验证码
+  // Submit disabling TOTP: requires a 6-digit verification code
   const disableTOTP = async () => {
     if (!totpVerifyCode || totpVerifyCode.length !== 6) {
       message.warning('请输入 6 位验证码')

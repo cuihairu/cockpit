@@ -22,7 +22,7 @@ const LoginContent = () => {
       navigate('/')
     } catch (error) {
       if (error instanceof TOTPRequiredError) {
-        // 需要二次验证，跳转到 TOTP 验证页面
+        // Secondary verification is required, redirect to the TOTP verification page
         const { tmp_token, username } = error.response
         navigate(`/totp-verify?tmp_token=${tmp_token}&username=${username}`)
       } else {
@@ -101,7 +101,7 @@ const LoginContent = () => {
   )
 }
 
-// 用 App 组件包裹以支持 message 上下文
+// Wrapped in the App component to support the message context
 const Login = () => {
   return (
     <App>

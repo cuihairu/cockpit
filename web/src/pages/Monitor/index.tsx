@@ -11,7 +11,7 @@ import { getSystemSnapshots, getSystemSnapshot, getMetricsHistory } from '@/serv
 const Monitor: React.FC = () => {
   const { settings } = useSettingsContext();
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
-  // 窄屏下拉撑满（固定 250px 在手机上与标题挤在一行，见 mobile-design.md D8）
+  // The dropdown fills the width on narrow screens (a fixed 250px crowds onto one line with the title on phones, see mobile-design.md D8)
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const snapshotsQuery = useQuery({
@@ -34,7 +34,7 @@ const Monitor: React.FC = () => {
     queryKey: ['metrics-history', effectiveAgentId],
     queryFn: () => {
       const end = Date.now();
-      const start = end - 24 * 60 * 60 * 1000; // 最近24小时
+      const start = end - 24 * 60 * 60 * 1000; // last 24 hours
       return getMetricsHistory(effectiveAgentId, { start, end, limit: 1000 });
     },
     enabled: Boolean(effectiveAgentId),
@@ -50,14 +50,14 @@ const Monitor: React.FC = () => {
   const refreshing =
     snapshotsQuery.isFetching || currentSnapshotQuery.isFetching || metricsHistoryQuery.isFetching;
 
-  // 刷新数据
+  // Refresh data
   const refresh = () => {
     void snapshotsQuery.refetch();
     void currentSnapshotQuery.refetch();
     void metricsHistoryQuery.refetch();
   };
 
-  // 准备图表数据
+  // Prepare chart data
   const chartData = metricsHistory.map((m) => ({
     time: m.timestamp,
     cpuValue: m.cpuUsage,
@@ -103,7 +103,7 @@ const Monitor: React.FC = () => {
           />
         ) : (
           <>
-            {/* 实时系统信息卡片 */}
+            {/* Live system info card */}
             {currentSnapshot && (
               <SystemInfoCard
                 key={currentSnapshot.agentId}
@@ -112,7 +112,7 @@ const Monitor: React.FC = () => {
               />
             )}
 
-            {/* 历史趋势图表 */}
+            {/* Historical trend charts */}
             <ProCard title="历史趋势 (24小时)" headerBordered collapsible defaultCollapsed={false}>
               <Row gutter={[16, 16]}>
                 <Col xs={24} lg={12}>

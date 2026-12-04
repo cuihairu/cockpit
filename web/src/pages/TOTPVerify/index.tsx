@@ -39,13 +39,13 @@ const TOTPVerify = () => {
     try {
       const response: TOTPVerifyResponse = await api.verifyTOTP(code.trim(), tmpToken!)
 
-      // 保存 token
+      // Save the token
       localStorage.setItem('token', response.token)
       localStorage.setItem('username', response.username)
 
       message.success('验证成功')
 
-      // 跳转到首页
+      // Redirect to the home page
       navigate('/')
     } catch (err) {
       const errorMsg = getApiErrorMessage(err, '验证失败，请重试')
@@ -61,7 +61,7 @@ const TOTPVerify = () => {
   }
 
   const handleCodeChange = (value: string) => {
-    // 只允许数字和字母（备份码可能包含字母）
+    // Allow only digits and letters (a backup code may contain letters)
     const cleanValue = isBackupMode ? value.toUpperCase().replace(/[^A-Z0-9]/g, '') : value.replace(/\D/g, '')
     setCode(cleanValue.slice(0, isBackupMode ? 12 : 6))
   }

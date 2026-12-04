@@ -1,8 +1,8 @@
 import { Descriptions, Tag } from 'antd'
 import type { ComputeInstance } from '@/types'
 
-// 后端 storage.ComputeInstance 实际返回 labels/createdAt/updatedAt
-// （json 标签在模型上），TS 类型尚未声明——此处局部收窄补齐。
+// The backend storage.ComputeInstance actually returns labels/createdAt/updatedAt
+// (the json tags live on the model), and the TS types do not declare them yet —— narrowed and patched locally here.
 type ComputeRecord = ComputeInstance & {
   labels?: Record<string, string>
   createdAt?: string

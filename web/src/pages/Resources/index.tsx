@@ -21,7 +21,7 @@ const Resources = () => {
   const { loading, computeInstances, domains, certificates, services, gateways, storages, fetchAll } =
     useResources()
 
-  // 统一构建资源表格，消除重复 JSX（DRY）
+  // Build resource tables uniformly, eliminating duplicated JSX (DRY)
   const buildTable = <T extends { id: string }>(
     columns: ColumnsType<T>,
     dataSource: T[],
@@ -97,7 +97,7 @@ const Resources = () => {
   )
 }
 
-// tab key 失效兜底（items 变化时防御）；导出仅为可单测
+// Fallback for an invalid tab key (defense when items change); exported only so it is unit testable
 export const activeKeyFallback = (activeKey: string, items: Array<{ key: string }>) => {
   if (items.some((item) => item.key === activeKey)) {
     return activeKey

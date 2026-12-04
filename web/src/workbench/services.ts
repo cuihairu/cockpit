@@ -4,9 +4,9 @@ import type { RemoteProtocol } from '@/services/remote'
 
 export const getRemoteServices = (agent: Agent | null): RemoteService[] => {
   if (!agent) return []
-  // 优先服务端持久化的服务面（agent 能力探测 + 心跳刷新口径一致）。
-  // 老 agent/旧构建没有 services 字段时回退能力元数据（同一探测，
-  // 只是承载格式不同——见 remote.go Detect/DetectServices 注释）。
+  // Prefer the server-persisted services surface (agent capability probe + heartbeat refresh share the same semantics).
+  // When old agents/legacy builds lack the services field, fall back to capability metadata (same probe,
+  // just a different carrier format——see remote.go Detect/DetectServices comments).
   if (agent.services && agent.services.length > 0) {
     return agent.services
       .filter((svc) => svc.running && svc.port && ['ssh', 'rdp', 'vnc', 'telnet'].includes(svc.protocol))

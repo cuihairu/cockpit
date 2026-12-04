@@ -40,7 +40,7 @@ const ACTION_MAP: Record<string, { text: string; color: string }> = {
   import: { text: '导入', color: 'cyan' },
   start: { text: '启动', color: 'green' },
   stop: { text: '停止', color: 'orange' },
-  // DNS 管理动作（dns-design M1/M3/M4；此前未命中显示原始 action 文本）
+  // DNS management actions (dns-design M1/M3/M4; unmatched ones previously showed the raw action text)
   dns_create: { text: '创建 DNS 记录', color: 'green' },
   dns_update: { text: '更新 DNS 记录', color: 'orange' },
   dns_delete: { text: '删除 DNS 记录', color: 'red' },
@@ -334,7 +334,7 @@ const AuditLogs = () => {
 
   return (
     <div className="audit-logs-container">
-      {/* 统计卡片 */}
+      {/* Stat cards */}
       {stats && (
         <Row gutter={16} style={{ marginBottom: 24 }}>
           <Col span={6}>
@@ -365,7 +365,7 @@ const AuditLogs = () => {
         </Row>
       )}
 
-      {/* 主表格 */}
+      {/* Main table */}
       <Card
         title="审计日志"
         extra={

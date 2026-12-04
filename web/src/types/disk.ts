@@ -1,6 +1,6 @@
-// ========== 磁盘健康（SMART，见 disk-health-design.md） ==========
+// ========== Disk health (SMART, see disk-health-design.md) ==========
 
-// smart.status devices[] 元素（白名单字段，取不到的省略）
+// smart.status devices[] element (whitelisted fields, omitted when unavailable)
 export interface SmartDevice {
   name: string
   model?: string
@@ -16,13 +16,13 @@ export interface SmartDevice {
   error?: string
 }
 
-// smart.status 返回
+// smart.status return value
 export interface SmartStatus {
   available: boolean
   devices: SmartDevice[]
 }
 
-// 巡检配置（server 定时 smart.status + 磁盘告警；0 = 关闭）
+// Patrol configuration (server-side scheduled smart.status + disk alerts; 0 = disabled)
 export interface SmartScanConfig {
   scan_interval_seconds: number
   min: number

@@ -5,10 +5,10 @@ export interface UISettings {
   refreshInterval: number
   enableNotifications: boolean
   theme: UITheme
-  // 主题色预设 key（见 theme/themePresets.ts），非法值回退默认
+  // Theme color preset key (see theme/themePresets.ts); invalid values fall back to the default
   themeColor: string
-  // 主题皮肤 key（见 theme/themeSkins.ts，整屏中性色板预设），非法值回退默认
-  // 可选：旧版本 localStorage 无此字段，normalizeSettings 补默认
+  // Theme skin key (see theme/themeSkins.ts, a full-screen neutral palette preset); invalid values fall back to the default
+  // Optional: older localStorage versions lack this field, normalizeSettings fills in the default
   themeSkin?: string
   compactMode: boolean
   showResourceCount: boolean

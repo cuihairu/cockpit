@@ -74,8 +74,8 @@ const Profile = () => {
     return () => {
       ignore = true
     }
-    // 依赖用户身份而非对象引用：applyProfile → updateUser 会 setUser 出新
-    // 对象，若以 user 为依赖则资料同步触发下一轮拉取（无限 /api/me 循环）。
+    // Depend on the user identity rather than the object reference: applyProfile → updateUser calls setUser and
+    // produces a new object, so using user as a dependency would make profile sync trigger another fetch (an infinite /api/me loop).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id])
 
@@ -121,7 +121,7 @@ const Profile = () => {
   return (
     <div className="page-container">
       <Space direction="vertical" style={{ width: '100%' }} size="large">
-        {/* 个人信息卡片 */}
+        {/* Profile card */}
         <Card title="个人信息">
           <Space direction="vertical" style={{ width: '100%' }} size="large">
             <Space size="large">
@@ -165,7 +165,7 @@ const Profile = () => {
           </Space>
         </Card>
 
-        {/* 修改密码卡片 */}
+        {/* Change password card */}
         <Card title="修改密码">
           <Form
             form={passwordForm}

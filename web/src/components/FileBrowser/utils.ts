@@ -1,10 +1,10 @@
-// 纯工具/读取辅助（自 FileBrowser/index.tsx 按职责拆分；无组件状态耦合）
+// Pure utility/read helpers (split out of FileBrowser/index.tsx by responsibility; no component state coupling)
 import { Modal } from 'antd'
 import { api } from '@/services/api'
 import { formatBytes } from '@/utils/format'
 import { EDIT_MAX_BYTES, IMAGE_MIME } from './constants'
 
-// Modal.confirm 的 Promise 封装（续传校验矩阵里语义模糊处交用户裁决）
+// Promise wrapper around Modal.confirm (ambiguous points in the resume validation matrix go to the user for a verdict)
 export const confirmAsync = (title: string, content: string): Promise<boolean> =>
   new Promise((resolve) => {
     Modal.confirm({ title, content, onOk: () => resolve(true), onCancel: () => resolve(false) })
@@ -17,7 +17,7 @@ export const imageExt = (name: string): string | null => {
   return IMAGE_MIME[ext] ? ext : null
 }
 
-// 路径 → 面包屑段（绝对路径按 / 切分）
+// Path → breadcrumb segments (absolute paths split on /)
 export const pathSegments = (p: string): Array<{ label: string; path: string }> => {
   const segs = [{ label: '/', path: '/' }]
   let acc = ''
@@ -40,7 +40,7 @@ export const toBase64 = (bytes: Uint8Array): string => {
   return btoa(bin)
 }
 
-// 读完整文本文件（≤EDIT_MAX_BYTES），超出拒绝——编辑器场景不需要大文件
+// Read a full text file (≤EDIT_MAX_BYTES), reject if larger——the editor scenario does not need big files
 export const readFullText = async (agentId: string, path: string): Promise<string> => {
   let offset = 0
   let out = ''
