@@ -5,13 +5,13 @@ export default withMermaid(defineConfig({
   title: 'Cockpit',
   description: 'Server + Agent console for a lightweight resource view, monitoring and remote access',
 
-  // 审核报告与整改回执是内部追溯材料，不作为公开文档站页面构建。
+  // Review reports and remediation receipts are internal audit material, not built as public docs pages.
   srcExclude: ['review/**'],
 
-  // GitHub Pages 使用子路径部署
+  // GitHub Pages deploys under a subpath
   base: '/cockpit/',
 
-  // VitePress 官方多语言：英文在根目录，中文在 /zh/。
+  // VitePress official i18n: English at the root, Chinese under /zh/.
   locales: {
     root: { label: "English", lang: "en-US" },
     zh:   { label: "简体中文", lang: "zh-CN", link: "/zh/" }
