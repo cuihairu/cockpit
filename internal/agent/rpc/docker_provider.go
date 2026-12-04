@@ -13,7 +13,7 @@ type DockerProvider struct {
 	client docker.DockerAPI
 }
 
-// NewDockerProvider 创建 Docker Provider
+// NewDockerProvider creates the Docker Provider
 func NewDockerProvider(host string) (*DockerProvider, error) {
 	cfg := docker.Config{
 		Host:    host,

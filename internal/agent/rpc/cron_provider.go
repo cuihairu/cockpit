@@ -15,41 +15,41 @@ import (
 
 // ============ Cron Provider ============
 //
-// Crontab 任务可视化（见 cron-design.md）：cockpit 只管理自己名下的任务对
-// （meta 注释行 + 命令行），写回 = 读全量 → 只替换 cockpit 段 → 其余行
-// 逐行原样保留（D2），写回前自检非 cockpit 行未变。元数据内嵌在注释行里
-// （D3），回读自己渲染的产物，无需解析 cron 表达式语义。
+// Crontab job visualization (see cron-design.md): cockpit only manages job pairs under its own name
+// (a meta comment line + a command line); write-back = read all → replace only the cockpit segment →
+// keep every other line verbatim line by line (D2), self-checking before write-back that non-cockpit lines are unchanged.
+// Metadata is embedded in the comment line (D3); re-reading its own rendered output needs no cron expression semantics.
 
 const (
-	// cronMetaPrefix 任务对首行注释前缀
+	// cronMetaPrefix comment prefix of the first line of a job pair
 	cronMetaPrefix = "# cockpit:job "
-	// cronMaxCommand 命令直通上限
+	// cronMaxCommand command pass-through size limit
 	cronMaxCommand = 4 * 1024
 )
 
 var (
-	// cronJobNameRe 任务名（proxyNameRe 同款）
+	// cronJobNameRe job name (same as proxyNameRe)
 	cronJobNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	// cronFieldRe 单字段片段：数字/星号 + 可选范围与步长
+	// cronFieldRe single-field fragment: digits/asterisk + optional range and step
 	cronFieldRe = regexp.MustCompile(`^(\*|[0-9]+)(-[0-9]+)?(/[0-9]+)?$`)
 )
 
-// @extensions crontab(5) 支持的简写（白名单）
+// @extensions shorthands supported by crontab(5) (whitelist)
 var cronAtExtensions = map[string]bool{
 	"@reboot": true, "@hourly": true, "@daily": true,
 	"@weekly": true, "@monthly": true, "@yearly": true, "@annually": true,
 }
 
-// cronFieldRanges 五字段允许的数字范围（min, max）；dow 同时接受 7（视同 0）
+// cronFieldRanges allowed numeric ranges of the five fields (min, max); dow also accepts 7 (treated as 0)
 var cronFieldRanges = [5][2]int{
-	{0, 59}, // 分
-	{0, 23}, // 时
-	{1, 31}, // 日
-	{1, 12}, // 月
-	{0, 7},  // 周
+	{0, 59}, // minute
+	{0, 23}, // hour
+	{1, 31}, // day of month
+	{1, 12}, // month
+	{0, 7},  // day of week
 }
 
-// CronJob 一个定时任务的声明
+// CronJob declaration of one scheduled job
 type CronJob struct {
 	Name     string `json:"name"`
 	Schedule string `json:"schedule"`
@@ -57,7 +57,7 @@ type CronJob struct {
 	Enabled  bool   `json:"enabled"`
 }
 
-// validate 任务参数校验（server 侧同规则，双端防御）
+// validate job parameter validation (same rule on server, defense on both ends)
 func (j *CronJob) validate() error {
 	if !cronJobNameRe.MatchString(j.Name) {
 		return fmt.Errorf("invalid job name %q", j.Name)
@@ -77,7 +77,7 @@ func (j *CronJob) validate() error {
 	return nil
 }
 
-// validateCronExpr cron 表达式校验：@ 白名单或 5 字段范围校验（D5）
+// validateCronExpr cron expression validation: @ whitelist or 5-field range validation (D5)
 func validateCronExpr(expr string) error {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -96,7 +96,7 @@ func validateCronExpr(expr string) error {
 	for i, f := range fields {
 		lo, hi := cronFieldRanges[i][0], cronFieldRanges[i][1]
 		for _, part := range strings.Split(f, ",") {
-			// m[1]=基值或*，m[2]=可选范围（带-），m[3]=可选步长（带/）
+			// m[1]=base value or *, m[2]=optional range (with -), m[3]=optional step (with /)
 			m := cronFieldRe.FindStringSubmatch(part)
 			if m == nil {
 				return fmt.Errorf("invalid schedule field %d: %q", i+1, part)
@@ -108,7 +108,7 @@ func validateCronExpr(expr string) error {
 			if m[2] != "" {
 				tokens = append(tokens, strings.TrimPrefix(m[2], "-"))
 			}
-			// 步长必须 ≥1（*/0 除零语义，cron 实现均拒绝）；范围部分照常校验
+			// step must be >= 1 (*/0 is division-by-zero semantics, rejected by all cron implementations); the range part is validated as usual
 			if m[3] != "" {
 				if sn, err := strconv.Atoi(strings.TrimPrefix(m[3], "/")); err != nil || sn < 1 || sn > hi {
 					return fmt.Errorf("invalid step %q in schedule field %d", m[3], i+1)
@@ -125,14 +125,14 @@ func validateCronExpr(expr string) error {
 	return nil
 }
 
-// CronProvider Crontab 管理 Provider
+// CronProvider Crontab management Provider
 type CronProvider struct {
-	mu       sync.Mutex // 读改写临界区串行化（D6）
+	mu       sync.Mutex // serializes the read-modify-write critical section (D6)
 	run      Commander
-	baseline BaselineRecorder // 漂移基线挂钩（见 drift-design.md D7），nil 不记录
+	baseline BaselineRecorder // drift baseline hook (see drift-design.md D7), nil records nothing
 }
 
-// SetBaseline 注入漂移基线挂钩（providers.go 接线用）
+// SetBaseline injects the drift baseline hook (wired up in providers.go)
 func (p *CronProvider) SetBaseline(b BaselineRecorder) { p.baseline = b }
 
 func NewCronProvider(run Commander) *CronProvider {
@@ -145,7 +145,7 @@ func NewCronProvider(run Commander) *CronProvider {
 func (p *CronProvider) Type() string { return "cron" }
 
 func (p *CronProvider) Call(action string, params map[string]interface{}) (interface{}, error) {
-	// 多用户 crontab（M4 D21）：可选 user 参数，缺省 = 当前运行用户
+	// multi-user crontab (M4 D21): optional user param, default = current running user
 	user, err := cronUserFromParams(params)
 	if err != nil {
 		return nil, err
@@ -185,21 +185,21 @@ func jobFromParams(params map[string]interface{}) (*CronJob, error) {
 	return &job, nil
 }
 
-// DetectCron 探测 crontab 命令可用性
+// DetectCron probes availability of the crontab command
 func DetectCron() bool {
 	_, err := exec.LookPath("crontab")
 	return err == nil
 }
 
-// ============ RPC 实现 ============
+// ============ RPC implementation ============
 
-// Status 概览：运行用户 + cockpit/外部条目计数（当前运行用户视角）
+// Status overview: running user + cockpit/external entry counts (from the current running user's view)
 func (p *CronProvider) Status() (interface{}, error) {
 	return p.StatusAs("")
 }
 
-// StatusAs 指定用户视角的概览；user 为空时是当前运行用户（whoami），
-// 指定 -u 时 user 字段即目标用户（M4 D21）
+// StatusAs overview from the given user's view; empty user means the current running user (whoami),
+// when -u is given the user field is the target user (M4 D21)
 func (p *CronProvider) StatusAs(user string) (interface{}, error) {
 	content, err := p.readCrontab(user)
 	if err != nil {
@@ -221,13 +221,13 @@ func (p *CronProvider) StatusAs(user string) (interface{}, error) {
 	}, nil
 }
 
-// Jobs 当前运行用户视角的任务列表
+// Jobs job list from the current running user's view
 func (p *CronProvider) Jobs() (interface{}, error) {
 	return p.JobsAs("")
 }
 
-// JobsAs cockpit 名下任务列表 + 外部条目原文（只读展示）；next_run 为下次触发
-// 预览（cron-design.md M2，服务器本地时区；disabled/@reboot/解析失败为 0）
+// JobsAs cockpit job list + external entries verbatim (read-only display); next_run is a next-trigger
+// preview (cron-design.md M2, server local timezone; disabled/@reboot/parse failure are 0)
 func (p *CronProvider) JobsAs(user string) (interface{}, error) {
 	content, err := p.readCrontab(user)
 	if err != nil {
@@ -256,13 +256,13 @@ func (p *CronProvider) JobsAs(user string) (interface{}, error) {
 	}, nil
 }
 
-// ApplyJob 当前运行用户视角应用任务
+// ApplyJob applies a job from the current running user's view
 func (p *CronProvider) ApplyJob(job *CronJob) (interface{}, error) {
 	return p.ApplyJobAs(job, "")
 }
 
-// ApplyJobAs 校验 → 读全量 → 替换 cockpit 段 → 自检 → 写回（D2；
-// M4 D25：cockpit 段按 (user, name) 二元组独立成立）
+// ApplyJobAs validate → read all → replace cockpit segment → self-check → write back (D2;
+// M4 D25: the cockpit segment stands independently per (user, name) pair)
 func (p *CronProvider) ApplyJobAs(job *CronJob, user string) (interface{}, error) {
 	if err := job.validate(); err != nil {
 		return nil, err
@@ -278,7 +278,7 @@ func (p *CronProvider) ApplyJobAs(job *CronJob, user string) (interface{}, error
 	if err := p.writeCrontab(old, newContent, user); err != nil {
 		return nil, err
 	}
-	// 基线只对 cockpit 任务段 hash（外部条目变更不算漂移，D2）
+	// the baseline hashes only the cockpit job segment (external entry changes are not drift, D2)
 	if p.baseline != nil {
 		_, jobs, _ := splitCockpit(newContent)
 		encoded, _ := json.Marshal(jobs)
@@ -287,12 +287,12 @@ func (p *CronProvider) ApplyJobAs(job *CronJob, user string) (interface{}, error
 	return map[string]interface{}{"name": job.Name}, nil
 }
 
-// DeleteJob 当前运行用户视角删除任务
+// DeleteJob deletes a job from the current running user's view
 func (p *CronProvider) DeleteJob(name string) (interface{}, error) {
 	return p.DeleteJobAs(name, "")
 }
 
-// DeleteJobAs 从指定用户 crontab 的 cockpit 段移除任务对 → 自检 → 写回
+// DeleteJobAs removes the job pair from the given user's crontab cockpit segment → self-check → write back
 func (p *CronProvider) DeleteJobAs(name, user string) (interface{}, error) {
 	if !cronJobNameRe.MatchString(name) {
 		return nil, fmt.Errorf("invalid job name %q", name)
@@ -319,10 +319,10 @@ func (p *CronProvider) DeleteJobAs(name, user string) (interface{}, error) {
 	return map[string]interface{}{}, nil
 }
 
-// ============ 内部：crontab 读写与段落操作 ============
+// ============ internal: crontab read/write and segment operations ============
 
-// readCrontab 读指定用户 crontab（user 空 = 当前运行用户，M4 D21）；
-// 无 crontab（exit 1 且提示没有 crontab）视为空
+// readCrontab reads the given user's crontab (empty user = current running user, M4 D21);
+// no crontab (exit 1 with a no-crontab message) is treated as empty
 func (p *CronProvider) readCrontab(user string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), nginxTestTimeout)
 	defer cancel()
@@ -332,7 +332,7 @@ func (p *CronProvider) readCrontab(user string) (string, error) {
 	}
 	out, stderr, err := p.run(ctx, "crontab", args...)
 	if err != nil {
-		// 首次使用尚无 crontab 属正常，视为空表
+		// no crontab yet on first use is normal, treated as an empty table
 		msg := strings.ToLower(commandErrSummary(stderr, err))
 		if strings.Contains(msg, "no crontab for") {
 			return "", nil
@@ -342,18 +342,18 @@ func (p *CronProvider) readCrontab(user string) (string, error) {
 	return string(out), nil
 }
 
-// writeCrontab 自检后写回；自检保证非 cockpit 行与旧内容一致（D2 兜底）
+// writeCrontab writes back after self-check; the check guarantees non-cockpit lines match the old content (D2 backstop)
 func (p *CronProvider) writeCrontab(old, newContent, user string) error {
 	keptOld, _, _ := splitCockpit(old)
 	keptNew, _, _ := splitCockpit(newContent)
 	if keptOld != keptNew {
 		return fmt.Errorf("safety check failed: external entries would change, aborting write")
 	}
-	// crontab - 需要 stdin，Commander 只收 argv；落临时文件用 `crontab <file>` 写回，语义等价
+	// crontab - needs stdin while Commander only takes argv; write a temp file and write back with `crontab <file>`, semantically equivalent
 	return p.writeViaFile(newContent, user)
 }
 
-// writeViaFile 经临时文件写回：crontab 接受文件参数（user 空 = 当前用户）
+// writeViaFile writes back via a temp file: crontab accepts a file argument (empty user = current user)
 func (p *CronProvider) writeViaFile(content, user string) error {
 	f, err := os.CreateTemp("", "cockpit-crontab-*")
 	if err != nil {
@@ -380,8 +380,8 @@ func (p *CronProvider) writeViaFile(content, user string) error {
 	return nil
 }
 
-// splitCockpit 拆分 crontab 内容：过滤 cockpit 任务对后的其余行（保持原序）、
-// cockpit 任务列表、外部行列表。任务对 = meta 注释行 + 紧随的命令行。
+// splitCockpit splits crontab content: the remaining lines after filtering cockpit job pairs (original order kept),
+// the cockpit job list, and the external line list. A job pair = meta comment line + the command line right after.
 func splitCockpit(content string) (kept string, jobs []CronJob, external []string) {
 	lines := strings.Split(content, "\n")
 	var keptLines, extLines []string
@@ -396,18 +396,18 @@ func splitCockpit(content string) (kept string, jobs []CronJob, external []strin
 		}
 		var job CronJob
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, cronMetaPrefix)), &job); err != nil {
-			// 标记行损坏：按普通行保留（不吞用户文件内容）
+			// corrupt marker line: keep as a plain line (user file content is not swallowed)
 			keptLines = append(keptLines, line)
 			extLines = append(extLines, line)
 			continue
 		}
 		jobs = append(jobs, job)
-		i++ // 跳过命令行（任务对的第二行）
+		i++ // skip the command line (second line of the job pair)
 	}
 	return strings.Join(keptLines, "\n"), jobs, extLines
 }
 
-// upsertJob 替换同名任务对或追加到段尾；其余行原样
+// upsertJob replaces the job pair with the same name or appends to the end of the segment; other lines verbatim
 func upsertJob(content string, job *CronJob) string {
 	lines := strings.Split(content, "\n")
 	pair := renderJobPair(job)
@@ -420,7 +420,7 @@ func upsertJob(content string, job *CronJob) string {
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, cronMetaPrefix)), &existing); err == nil && existing.Name == job.Name {
 				out = append(out, pair...)
 				replaced = true
-				i++ // 跳过旧命令行
+				i++ // skip the old command line
 				continue
 			}
 		}
@@ -432,7 +432,7 @@ func upsertJob(content string, job *CronJob) string {
 	return strings.Join(out, "\n")
 }
 
-// removeJob 删除任务对；found=false 表示任务不存在
+// removeJob deletes the job pair; found=false means the job does not exist
 func removeJob(content, name string) (string, bool) {
 	lines := strings.Split(content, "\n")
 	var out []string
@@ -443,7 +443,7 @@ func removeJob(content, name string) (string, bool) {
 			var existing CronJob
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, cronMetaPrefix)), &existing); err == nil && existing.Name == name {
 				found = true
-				i++ // 跳过命令行
+				i++ // skip the command line
 				continue
 			}
 		}
@@ -452,7 +452,7 @@ func removeJob(content, name string) (string, bool) {
 	return strings.Join(out, "\n"), found
 }
 
-// renderJobPair 渲染任务对：meta 注释行 + 命令行（停用时命令行整体注释）
+// renderJobPair renders a job pair: meta comment line + command line (the command line is commented out entirely when disabled)
 func renderJobPair(j *CronJob) []string {
 	meta, _ := json.Marshal(j)
 	cmdLine := j.Schedule + " " + j.Command

@@ -12,15 +12,15 @@ import (
 	"strings"
 )
 
-// ============ NAS M2：OMV（OpenMediaVault）Provider ============
+// ============ NAS M2: OMV (OpenMediaVault) Provider ============
 //
-// 经 agent 内网访问 OMV JSON-RPC（见 nas-design.md D3d）：POST rpc.php，
-// body {"service","method","params"}，响应包装 {"response":...,"error":...}；
-// 认证走请求头 X-Openmediavault-Sessionid（非 Cookie 非 body）。凭据来自
-// COCKPIT_NAS_TARGETS，绝不进快照/日志/错误消息；单 target 失败降级。
+// Reach the OMV JSON-RPC over the agent internal network (see nas-design.md D3d): POST rpc.php,
+// body {"service","method","params"}, response wrapper {"response":...,"error":...};
+// authentication goes through the X-Openmediavault-Sessionid request header (not Cookie, not body). Credentials come
+// from COCKPIT_NAS_TARGETS and never enter snapshots/logs/error messages; a single target failure degrades.
 
-// omvEntry 调一次 rpc.php 并解出 response 段（error 非空返回错误，
-// message 截断防长 trace 进日志）
+// omvEntry calls rpc.php once and decodes the response section (a non-empty error returns an error,
+// the message is truncated to keep long traces out of logs)
 func omvEntry(ctx context.Context, client *http.Client, addr, sid, service, method string, params interface{}) (json.RawMessage, error) {
 	body, err := json.Marshal(map[string]interface{}{
 		"service": service, "method": method, "params": params,
@@ -69,7 +69,7 @@ func omvEntry(ctx context.Context, client *http.Client, addr, sid, service, meth
 	return parsed.Response, nil
 }
 
-// omvLogin 登录取 sessionid（密码只在请求 body，不进错误消息）
+// omvLogin logs in to obtain the sessionid (the password stays in the request body only, never enters error messages)
 func omvLogin(ctx context.Context, t NasTarget, client *http.Client) (string, error) {
 	resp, err := omvEntry(ctx, client, t.Addr, "", "session", "login",
 		map[string]string{"username": t.Username, "password": t.Password})
@@ -80,14 +80,14 @@ func omvLogin(ctx context.Context, t NasTarget, client *http.Client) (string, er
 		SessionID string `json:"sessionid"`
 	}
 	if err := json.Unmarshal(resp, &d); err != nil || d.SessionID == "" {
-		// 2FA 开启的账号返回 challengeRequired 无 sessionid，等同失败（D3d）
+		// an account with 2FA enabled returns challengeRequired without a sessionid, treated as failure (D3d)
 		return "", fmt.Errorf("login response missing sessionid")
 	}
 	return d.SessionID, nil
 }
 
-// omvFilesystem enumerateFilesystems 条目：容量字段是 binary_format
-// 字符串（"1.50 GiB"，未挂载 "-1"），见 parseBinarySize
+// omvFilesystem one enumerateFilesystems entry: the capacity fields are binary_format
+// strings ("1.50 GiB", "-1" when not mounted), see parseBinarySize
 type omvFilesystem struct {
 	Devicefile string `json:"devicefile"`
 	Type       string `json:"type"`
@@ -97,8 +97,8 @@ type omvFilesystem struct {
 	Used       string `json:"used"`
 }
 
-// omvShareList getShareList 的 {total, data} 包装；SMB/NFS 条目字段有
-// 交集，统一 struct 各取所需（NFS 无 enable 恒 false、SMB 无 client）
+// omvShareList the {total, data} wrapper of getShareList; the SMB/NFS entries share
+// overlapping fields, so one struct lets each side take what it needs (NFS has no enable and stays false, SMB has no client)
 type omvShareList struct {
 	Data []struct {
 		Sharedfoldername string `json:"sharedfoldername"`
@@ -109,7 +109,7 @@ type omvShareList struct {
 	} `json:"data"`
 }
 
-// omvBinaryUnits binary_format 单位 → 字节数（IEC 二进制单位）
+// omvBinaryUnits binary_format unit -> number of bytes (IEC binary units)
 var omvBinaryUnits = map[string]float64{
 	"B":   1,
 	"KIB": 1024,
@@ -119,8 +119,8 @@ var omvBinaryUnits = map[string]float64{
 	"PIB": 1024 * 1024 * 1024 * 1024 * 1024,
 }
 
-// parseBinarySize 解析 OMV binary_format 输出（"1.50 GiB"）为十进制 GB
-// （与 df 侧口径一致）；非法/负值/未知单位 → 0（前端显示 —）
+// parseBinarySize parses OMV binary_format output ("1.50 GiB") into decimal GB
+// (consistent with the df side); invalid/negative value or unknown unit -> 0 (frontend shows -)
 func parseBinarySize(s string) float64 {
 	fields := strings.Fields(strings.TrimSpace(s))
 	if len(fields) != 2 {
@@ -137,8 +137,8 @@ func parseBinarySize(s string) float64 {
 	return v * unit / 1e9
 }
 
-// omvSnapshot 拉一台 OMV 的文件系统/共享（调用方负责 Host 打标与失败降级）。
-// Pools 置空：OMV 无统一存储池概念（D3d），底层 mdadm 由 OS 层呈现
+// omvSnapshot fetches one OMV's filesystems/shares (caller handles Host tagging and failure degradation).
+// Pools is left empty: OMV has no unified storage-pool concept (D3d), the underlying mdadm is surfaced by the OS layer
 func omvSnapshot(ctx context.Context, t NasTarget) ([]NasMount, []NasShare, error) {
 	client := nasHTTPClientFactory(t.InsecureTLS)
 	sid, err := omvLogin(ctx, t, client)
@@ -160,7 +160,7 @@ func omvSnapshot(ctx context.Context, t NasTarget) ([]NasMount, []NasShare, erro
 
 	mounts := make([]NasMount, 0, len(fss))
 	for _, fs := range fss {
-		// mounted + mountpoint 兜底过滤 swap/未挂载条目（enumerateFilesystems 无类型过滤）
+		// mounted + mountpoint as a fallback filter for swap/unmounted entries (enumerateFilesystems has no type filter)
 		if !fs.Mounted || fs.Mountpoint == "" {
 			continue
 		}
@@ -185,7 +185,7 @@ func omvSnapshot(ctx context.Context, t NasTarget) ([]NasMount, []NasShare, erro
 		shareData, err := omvEntry(ctx, client, t.Addr, sid, spec.service, spec.method,
 			map[string]int{"start": 0, "limit": -1})
 		if err != nil {
-			// 共享拿不到不致命：文件系统已足够观测
+			// failing to fetch shares is not fatal: filesystems are enough for observation
 			log.Printf("nas omv target %s %s.%s failed: %v", t.Name, spec.service, spec.method, err)
 			continue
 		}
@@ -196,7 +196,7 @@ func omvSnapshot(ctx context.Context, t NasTarget) ([]NasMount, []NasShare, erro
 		}
 		for _, sh := range list.Data {
 			if spec.protocol == "smb" && !sh.Enable {
-				continue // SMB 仅取启用项；NFS schema 无 enable 字段全量保留
+				continue // SMB keeps only enabled entries; the NFS schema has no enable field so all are kept
 			}
 			hosts := sh.Hostsallow
 			if spec.protocol == "nfs" {

@@ -10,20 +10,20 @@ import (
 	"strings"
 )
 
-// 多用户 crontab（cron-design.md M4 D21-D22）：user 参数校验与系统用户枚举。
+// Multi-user crontab (cron-design.md M4 D21-D22): user param validation and system user enumeration.
 
-// cronUserRe 用户名白名单：POSIX 惯用形态，大小写敏感、拒怪形态与超长；
-// 不收 uid 数字形态（getent 名字才是稳定键）。argv 转发下注入面本为零，
-// 正则是第二道闸（server 同规则）。
+// cronUserRe user-name whitelist: POSIX conventional shape, case-sensitive, rejects weird shapes and overlong
+// names; does not accept numeric uid forms (the getent name is the stable key). Under argv forwarding the
+// injection surface is already zero; the regex is a second gate (same rule on server).
 var cronUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// cronLookPath 可注入（测试替换）
+// cronLookPath injectable (replaced in tests)
 var cronLookPath = exec.LookPath
 
-// osReadFile 可注入（测试覆盖 /etc/passwd 不可读的兜底失败分支）
+// osReadFile injectable (tests cover the fallback failure branch when /etc/passwd is unreadable)
 var osReadFile = os.ReadFile
 
-// validateCronUser 空放行（缺省 = 当前运行用户），非空按白名单校验
+// validateCronUser lets empty through (default = current running user), validates non-empty against the whitelist
 func validateCronUser(user string) error {
 	if user == "" {
 		return nil
@@ -34,7 +34,7 @@ func validateCronUser(user string) error {
 	return nil
 }
 
-// cronUserFromParams 提取可选 user 参数并校验（M4 D21）
+// cronUserFromParams extracts the optional user param and validates it (M4 D21)
 func cronUserFromParams(params map[string]interface{}) (string, error) {
 	user := ""
 	if params != nil {
@@ -46,16 +46,16 @@ func cronUserFromParams(params map[string]interface{}) (string, error) {
 	return user, nil
 }
 
-// CronUserEntry 系统用户条目（枚举供下拉选择，M4 D22）
+// CronUserEntry system user entry (enumerated for dropdown selection, M4 D22)
 type CronUserEntry struct {
 	Name  string `json:"name"`
 	UID   int    `json:"uid"`
 	Shell string `json:"shell,omitempty"`
 }
 
-// Users 枚举系统用户：getent passwd 优先（NSS 兼容，覆盖 LDAP/SSSD），
-// 命令缺失或失败 fallback 解析 /etc/passwd（行格式同构）。全量返回不做
-// nologin 过滤——服务用户常 nologin 却恰是 crontab 的主人（D22）。
+// Users enumerates system users: getent passwd first (NSS-compatible, covers LDAP/SSSD),
+// fallback to parsing /etc/passwd when the command is missing or fails (same line format). Returns
+// everything without nologin filtering — service users are often nologin yet are exactly crontab owners (D22).
 func (p *CronProvider) Users() (interface{}, error) {
 	users, err := listCronUsers(p.run)
 	if err != nil {
@@ -64,7 +64,7 @@ func (p *CronProvider) Users() (interface{}, error) {
 	return map[string]interface{}{"users": users}, nil
 }
 
-// listCronUsers 枚举实现；getent 不可用或报错时 fallback /etc/passwd
+// listCronUsers enumeration implementation; falls back to /etc/passwd when getent is unavailable or errors
 func listCronUsers(run Commander) ([]CronUserEntry, error) {
 	if _, err := cronLookPath("getent"); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), nginxTestTimeout)
@@ -73,7 +73,7 @@ func listCronUsers(run Commander) ([]CronUserEntry, error) {
 		if err == nil {
 			return parsePasswdLines(string(out)), nil
 		}
-		// getent 失败（如 NSS 后端异常）不致命，落 fallback
+		// getent failure (e.g. broken NSS backend) is not fatal, falls to the fallback
 	}
 	data, err := osReadFile("/etc/passwd")
 	if err != nil {
@@ -82,8 +82,8 @@ func listCronUsers(run Commander) ([]CronUserEntry, error) {
 	return parsePasswdLines(string(data)), nil
 }
 
-// parsePasswdLines 解析 passwd 行：name:x:uid:gid:gecos:home:shell；
-// 字段不足或 uid 非数字的行跳过（不致命）
+// parsePasswdLines parses passwd lines: name:x:uid:gid:gecos:home:shell;
+// lines with too few fields or a non-numeric uid are skipped (not fatal)
 func parsePasswdLines(data string) []CronUserEntry {
 	users := []CronUserEntry{}
 	for _, line := range strings.Split(data, "\n") {

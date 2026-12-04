@@ -9,28 +9,28 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// TOTP 流程注入点：备份码/加密/哈希/会话签发的错误分支仅 crypto/rand
-// 失败或存储异常可达，生产路径恒成功，仅供测试覆盖。
+// TOTP flow injection points: the error branches of backup codes/encryption/
+// hashing/session issuance are only reachable via crypto/rand failure or storage errors; production paths always succeed, for test coverage only.
 var (
 	storageGenerateBackupCodes = storage.GenerateBackupCodes
 	storageEncrypt             = storage.Encrypt
 	storageHashBackupCodes     = storage.HashBackupCodes
 )
 
-// TOTPGenerateResponse TOTP 生成响应
+// TOTPGenerateResponse TOTP generation response
 type TOTPGenerateResponse struct {
 	Secret      string   `json:"secret"`
 	QRCode      string   `json:"qr_code"`
 	BackupCodes []string `json:"backup_codes"`
 }
 
-// TOTPVerifyRequest TOTP 验证请求
+// TOTPVerifyRequest TOTP verification request
 type TOTPVerifyRequest struct {
 	Code     string `json:"code"`
 	TmpToken string `json:"tmp_token,omitempty"`
 }
 
-// TOTPVerifyResponse TOTP 验证响应
+// TOTPVerifyResponse TOTP verification response
 type TOTPVerifyResponse struct {
 	Token     string `json:"token"`
 	ExpiresAt int64  `json:"expires_at"`
@@ -39,26 +39,26 @@ type TOTPVerifyResponse struct {
 	Role      string `json:"role"`
 }
 
-// TOTPEnableRequest TOTP 启用请求
+// TOTPEnableRequest TOTP enable request
 type TOTPEnableRequest struct {
 	Code string `json:"code"`
 }
 
-// TOTPDisableRequest TOTP 禁用请求
+// TOTPDisableRequest TOTP disable request
 type TOTPDisableRequest struct {
 	Code string `json:"code"`
 }
 
-// totpTmpData TOTP 临时存储数据
+// totpTmpData TOTP temporary storage data
 type totpTmpData struct {
 	Secret      string
 	BackupCodes []string
 }
 
-// TOTP 临时存储 (生产环境应使用 Redis)
+// TOTP temporary storage (production should use Redis)
 var totpTmpStore = make(map[string]*totpTmpData)
 
-// handleTOTPGenerate 处理 TOTP 生成请求
+// handleTOTPGenerate handles the TOTP generation request
 func (s *Server) handleTOTPGenerate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -72,49 +72,49 @@ func (s *Server) handleTOTPGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	userID := authUser.UserID
 
-	// 获取用户信息
+	// Get user info
 	user, err := s.db.GetUserByID(userID)
 	if err != nil {
 		http.Error(w, `{"error":"User not found"}`, http.StatusNotFound)
 		return
 	}
 
-	// 生成 TOTP 密钥
+	// Generate TOTP secret
 	secret, err := auth.GenerateTOTPSecret(user.Username, "Cockpit")
 	if err != nil {
 		http.Error(w, `{"error":"Failed to generate TOTP"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 生成备份码
+	// Generate backup codes
 	backupCodes, err := storageGenerateBackupCodes()
 	if err != nil {
 		http.Error(w, `{"error":"Failed to generate backup codes"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 加密密钥
+	// Encrypt the secret
 	encryptedSecret, err := storageEncrypt(secret)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to encrypt secret"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 哈希备份码
+	// Hash backup codes
 	hashedBackupCodes, err := storageHashBackupCodes(backupCodes)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to hash backup codes"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 临时保存（启用时才正式写入）
+	// Save temporarily (persisted only upon enable)
 	tmpStorageKey := "totp_tmp_" + userID
 	totpTmpStore[tmpStorageKey] = &totpTmpData{
 		Secret:      encryptedSecret,
 		BackupCodes: hashedBackupCodes,
 	}
 
-	// 生成 QR 码 URL
+	// Generate QR code URL
 	qrCodeURL, err := auth.GenerateTOTPURL(secret, user.Username, "Cockpit")
 	if err != nil {
 		http.Error(w, `{"error":"Failed to generate QR code"}`, http.StatusInternalServerError)
@@ -131,7 +131,7 @@ func (s *Server) handleTOTPGenerate(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-// handleTOTPEnable 处理 TOTP 启用请求
+// handleTOTPEnable handles the TOTP enable request
 func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -151,7 +151,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 获取临时存储的 TOTP 数据
+	// Get the temporarily stored TOTP data
 	tmpStorageKey := "totp_tmp_" + userID
 	tmpData, exists := totpTmpStore[tmpStorageKey]
 	if !exists {
@@ -159,7 +159,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 解密密钥用于验证
+	// Decrypt the secret for verification
 	secret, err := storage.Decrypt(tmpData.Secret)
 	if err != nil {
 		delete(totpTmpStore, tmpStorageKey)
@@ -167,23 +167,23 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 验证 TOTP 码
+	// Verify the TOTP code
 	if !auth.ValidateTOTP(secret, req.Code) {
 		http.Error(w, `{"error":"Invalid TOTP code"}`, http.StatusBadRequest)
 		return
 	}
 
-	// 启用 TOTP
+	// Enable TOTP
 	err = s.db.EnableTOTP(userID, tmpData.Secret, tmpData.BackupCodes)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to enable TOTP"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 清除临时数据
+	// Clear temporary data
 	delete(totpTmpStore, tmpStorageKey)
 
-	// 记录审计日志
+	// Record audit log
 	user, _ := s.db.GetUserByID(userID)
 	s.audit.LogSuccess(user.Username, audit.ActionTOTPEnable, "totp", userID, nil, s.getClientIP(r), r.UserAgent())
 
@@ -191,7 +191,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"status": "success", "message": "TOTP enabled successfully"})
 }
 
-// handleTOTPVerify 处理 TOTP 验证请求（登录时的二次验证）
+// handleTOTPVerify handles the TOTP verification request (second factor at login)
 func (s *Server) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -204,46 +204,46 @@ func (s *Server) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 验证临时令牌
+	// Validate temporary token
 	userID, valid := auth.ValidateTmpToken(req.TmpToken)
 	if !valid {
 		http.Error(w, `{"error":"Invalid or expired temporary token"}`, http.StatusUnauthorized)
 		return
 	}
 
-	// 获取用户信息
+	// Get user info
 	user, err := s.db.GetUserByID(userID)
 	if err != nil {
 		http.Error(w, `{"error":"User not found"}`, http.StatusNotFound)
 		return
 	}
 
-	// 检查是否启用了 TOTP
+	// Check whether TOTP is enabled
 	if !user.TOTPEnabled {
 		http.Error(w, `{"error":"TOTP not enabled for this user"}`, http.StatusBadRequest)
 		return
 	}
 
-	// 验证 TOTP 码或备份码
+	// Verify the TOTP code or backup code
 	isValid, isBackup, err := s.db.ValidateTOTPCode(userID, req.Code)
 	if err != nil || !isValid {
-		// 记录失败的审计日志
+		// Record failed audit log
 		s.audit.LogFailure(user.Username, audit.ActionTOTPVerify, "totp", userID, nil, s.getClientIP(r), r.UserAgent())
 		http.Error(w, `{"error":"Invalid TOTP code"}`, http.StatusUnauthorized)
 		return
 	}
 
-	// 消耗临时令牌
+	// Consume temporary token
 	auth.ConsumeTmpToken(req.TmpToken)
 
-	// 生成认证令牌
+	// Generate auth token
 	token, err := serviceGenerateToken(s.authService(), user.ID, user.Username, user.Role)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to generate token"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 记录成功的审计日志
+	// Record successful audit log
 	s.audit.LogSuccess(user.Username, audit.ActionTOTPVerify, "totp", userID, map[string]bool{"used_backup": isBackup}, s.getClientIP(r), r.UserAgent())
 
 	response := TOTPVerifyResponse{
@@ -258,7 +258,7 @@ func (s *Server) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-// handleTOTPDisable 处理 TOTP 禁用请求
+// handleTOTPDisable handles the TOTP disable request
 func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -278,34 +278,34 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 获取用户信息
+	// Get user info
 	user, err := s.db.GetUserByID(userID)
 	if err != nil {
 		http.Error(w, `{"error":"User not found"}`, http.StatusNotFound)
 		return
 	}
 
-	// 检查是否启用了 TOTP
+	// Check whether TOTP is enabled
 	if !user.TOTPEnabled {
 		http.Error(w, `{"error":"TOTP not enabled for this user"}`, http.StatusBadRequest)
 		return
 	}
 
-	// 验证 TOTP 码
+	// Verify the TOTP code
 	isValid, _, err := s.db.ValidateTOTPCode(userID, req.Code)
 	if err != nil || !isValid {
 		http.Error(w, `{"error":"Invalid TOTP code"}`, http.StatusBadRequest)
 		return
 	}
 
-	// 禁用 TOTP
+	// Disable TOTP
 	err = s.db.DisableTOTP(userID)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to disable TOTP"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// 记录审计日志
+	// Record audit log
 	s.audit.LogSuccess(user.Username, audit.ActionTOTPDisable, "totp", userID, nil, s.getClientIP(r), r.UserAgent())
 
 	w.Header().Set("Content-Type", "application/json")

@@ -9,20 +9,20 @@ import (
 	"strings"
 )
 
-// basicAuth Basic 认证 header 值（凭据只进请求头，不进错误消息）
+// basicAuth Basic auth header value (credentials go into the request header only, never into error messages)
 func basicAuth(username, password string) string {
 	return base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
 }
 
-// ============ NAS M2：TrueNAS Provider ============
+// ============ NAS M2: TrueNAS Provider ============
 //
-// 经 agent 内网 HTTP 访问 TrueNAS REST v2.0（见 nas-design.md D3c）：
-// Basic Auth（无会话状态）→ pool（池）+ dataset 顶层（挂载容量）+
-// sharing/smb、sharing/nfs（共享）。只读不写；凭据/降级/Host 纪律与
-// DSM 同（D2/D3b），消费端零改动。
+// Reach TrueNAS REST v2.0 over agent internal-network HTTP (see nas-design.md D3c):
+// Basic Auth (no session state) -> pool (pools) + top-level dataset (mount capacity) +
+// sharing/smb, sharing/nfs (shares). Read-only, never writes; credential/degradation/Host
+// discipline same as DSM (D2/D3b), zero changes on the consumer side.
 
-// flexInt 兼容 number/string 两种 JSON 数字（TrueNAS 部分版本的
-// used/available 是字符串数字）
+// flexInt accepts both number/string JSON numerics (some TrueNAS versions
+// carry used/available as string numerics)
 type flexInt int64
 
 func (f *flexInt) UnmarshalJSON(data []byte) error {
@@ -41,7 +41,7 @@ func (f *flexInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// tnPool /api/v2.0/pool 的消费字段
+// tnPool consumed fields of /api/v2.0/pool
 type tnPool struct {
 	Name      string  `json:"name"`
 	Status    string  `json:"status"` // ONLINE | DEGRADED | FAULTED | OFFLINE | UNAVAIL | REMOVED
@@ -60,9 +60,9 @@ type tnPool struct {
 	} `json:"scan"`
 }
 
-// tnDataset /api/v2.0/dataset 的消费字段
+// tnDataset consumed fields of /api/v2.0/dataset
 type tnDataset struct {
-	Name       string  `json:"name"` // 顶层如 tank，子级 tank/data
+	Name       string  `json:"name"` // top level like tank, child tank/data
 	Type       string  `json:"type"` // FILESYSTEM | VOLUME | BLOCKDEV
 	Mounted    bool    `json:"mounted"`
 	Mountpoint string  `json:"mountpoint"`
@@ -70,14 +70,14 @@ type tnDataset struct {
 	Available  flexInt `json:"available"`
 }
 
-// tnSmbShare /api/v2.0/sharing/smb 的消费字段
+// tnSmbShare consumed fields of /api/v2.0/sharing/smb
 type tnSmbShare struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Comment string `json:"comment"`
 }
 
-// tnNfsShare /api/v2.0/sharing/nfs 的消费字段（paths/networks/hosts 都是数组）
+// tnNfsShare consumed fields of /api/v2.0/sharing/nfs (paths/networks/hosts are all arrays)
 type tnNfsShare struct {
 	Paths    []string `json:"paths"`
 	Networks []string `json:"networks"`
@@ -85,8 +85,8 @@ type tnNfsShare struct {
 	Comment  string   `json:"comment"`
 }
 
-// truenasPoolState ZFS 池状态 → 统一 State；scanning = scan.state
-// SCANNING（resilver/scrub 进行中）→ resync（D3c）
+// truenasPoolState ZFS pool status -> unified State; scanning = scan.state
+// SCANNING (resilver/scrub in progress) -> resync (D3c)
 func truenasPoolState(status string, scanning bool) string {
 	if scanning {
 		return "resync"
@@ -103,7 +103,7 @@ func truenasPoolState(status string, scanning bool) string {
 	}
 }
 
-// truenasSnapshot 拉一台 TrueNAS 的池/顶层挂载/共享（调用方负责 Host 打标）
+// truenasSnapshot fetches one TrueNAS's pools/top-level mounts/shares (caller handles Host tagging)
 func truenasSnapshot(ctx context.Context, t NasTarget) ([]NasPool, []NasMount, []NasShare, error) {
 	client := nasHTTPClientFactory(t.InsecureTLS)
 	headers := map[string]string{"Authorization": "Basic " + basicAuth(t.Username, t.Password)}
@@ -123,7 +123,7 @@ func truenasSnapshot(ctx context.Context, t NasTarget) ([]NasPool, []NasMount, [
 	if err := get("pool", &pools); err != nil {
 		return nil, nil, nil, fmt.Errorf("target %s pool failed: %w", t.Name, err)
 	}
-	// dataset/共享拿不到不致命：池已足够观测（容量在池级有 size/allocated）
+	// failing to fetch datasets/shares is not fatal: pools are enough for observation (capacity exists at pool level as size/allocated)
 	var datasets []tnDataset
 	if err := get("dataset?limit=0", &datasets); err != nil {
 		datasets = nil
@@ -161,7 +161,7 @@ func truenasSnapshot(ctx context.Context, t NasTarget) ([]NasPool, []NasMount, [
 			Host:    t.Name,
 		})
 	}
-	// 顶层 FILESYSTEM 数据集 = 每池一个挂载点（子数据集配额不取，防噪声）
+	// top-level FILESYSTEM datasets = one mount point per pool (child dataset quotas are not fetched, to avoid noise)
 	outMounts := make([]NasMount, 0, len(datasets))
 	for _, d := range datasets {
 		if d.Type != "FILESYSTEM" || !d.Mounted || strings.Contains(d.Name, "/") {

@@ -12,46 +12,46 @@ import (
 	"time"
 )
 
-// 日志实时尾随（见 logs-design.md F1-F3）：logs.follow.start 起
-// journalctl -f / docker logs -f 跟随进程，行经 sender 推回 server
-// （proxy_data，proxyId="logs:<followId>"，与 terminal 前缀模式同构）；
-// 终止统一经 closer 发 proxy_close。上限防打爆 WS 与浏览器。
+// Real-time log tailing (see logs-design.md F1-F3): logs.follow.start launches a
+// journalctl -f / docker logs -f follow process, lines are pushed back to the server via
+// sender (proxy_data, proxyId="logs:<followId>", isomorphic with the terminal prefix pattern);
+// termination uniformly sends proxy_close via closer. Caps keep the WS and browser from flooding.
 
-// execCommandContext 可注入（测试覆盖 StdoutPipe 失败的防御分支）
+// execCommandContext injectable (tests cover the StdoutPipe-failure defensive branch)
 var execCommandContext = exec.CommandContext
 
 const (
-	// logsFollowMaxBytes 单会话累计输出上限（到达即停）
+	// logsFollowMaxBytes cumulative output cap per session (stop on reaching it)
 	logsFollowMaxBytes = 4 << 20
-	// logsFollowMaxActive 同时活跃的跟随会话上限
+	// logsFollowMaxActive cap on simultaneously active follow sessions
 	logsFollowMaxActive = 16
-	// logsFollowLineMax 单行上限（bufio.Scanner 缓冲，与 query 行边界一致）
+	// logsFollowLineMax per-line cap (bufio.Scanner buffer, aligned with the query line boundary)
 	logsFollowLineMax = 1 << 20
-	// logsFollowProxyPrefix follow 数据的 proxyId 前缀
+	// logsFollowProxyPrefix proxyId prefix for follow data
 	logsFollowProxyPrefix = "logs:"
 )
 
-// logsFollowTimeout 会话超时，防僵死跟随进程（journalctl -f 对已结束/不存在的
-// unit 常驻不退，超时是唯一兜底出口）。行为中性 var 注入点：测试缩短超时验证
-// timeout → CommandContext kill → closeFn("exited") 路径（stdinPipeFn /
-// serverBackupNow 先例），生产恒为 10 分钟。
+// logsFollowTimeout session timeout, guards against zombie follow processes (journalctl -f
+// stays resident for ended/nonexistent units, timeout is the only fallback exit). Behavior-neutral
+// var injection point: tests shorten the timeout to verify the timeout → CommandContext kill →
+// closeFn("exited") path (stdinPipeFn / serverBackupNow precedent), production is always 10 minutes.
 var logsFollowTimeout = 10 * time.Minute
 
-// LogsSender follow 数据回推（agent 装配时注入，包装 proxy_data 发送）
+// LogsSender pushes follow data back (injected at agent assembly, wraps proxy_data sends)
 type LogsSender func(proxyID string, data []byte)
 
-// LogsCloser follow 终止通知（包装 proxy_close 发送，reason 透传）
+// LogsCloser follow termination notification (wraps proxy_close sends, reason passed through)
 type LogsCloser func(proxyID string, reason string)
 
-// logsFollowSession 一个跟随会话
+// logsFollowSession one follow session
 type logsFollowSession struct {
 	id      string
 	cancel  context.CancelFunc
-	closeFn func(reason string) // 幂等终止：kill 进程 + 通知 server 一次
+	closeFn func(reason string) // idempotent termination: kill process + notify server once
 	once    sync.Once
 }
 
-// LogsProvider 的 follow 扩展字段（见 NewLogsProvider 初始化）
+// follow extension fields of LogsProvider (initialized in NewLogsProvider)
 type followState struct {
 	mu      sync.Mutex
 	sender  LogsSender
@@ -59,22 +59,22 @@ type followState struct {
 	follows map[string]*logsFollowSession
 }
 
-// SetSender 注入数据回推函数（不注入则 follow.start 报错）
+// SetSender injects the data push-back function (follow.start errors if not injected)
 func (p *LogsProvider) SetSender(fn LogsSender) {
 	p.fs.mu.Lock()
 	defer p.fs.mu.Unlock()
 	p.fs.sender = fn
 }
 
-// SetCloser 注入终止通知函数
+// SetCloser injects the termination notification function
 func (p *LogsProvider) SetCloser(fn LogsCloser) {
 	p.fs.mu.Lock()
 	defer p.fs.mu.Unlock()
 	p.fs.closer = fn
 }
 
-// logsFollowParams follow.start 参数（F1 平铺：{followId, type, source, tail, grep}；
-// since 无意义——-f 天然从现在起，回填由 tail 承担，故不收）
+// logsFollowParams follow.start params (F1 flat: {followId, type, source, tail, grep};
+// since is meaningless — -f naturally starts from now, backfill is handled by tail, so it is not accepted)
 type logsFollowParams struct {
 	FollowID string `json:"followId"`
 	Type     string `json:"type"`
@@ -83,8 +83,8 @@ type logsFollowParams struct {
 	Grep     string `json:"grep"`
 }
 
-// FollowStart 处理 logs.follow.start（F1/F2/F3）：校验 → 上限检查 →
-// 起跟随进程 → goroutine 行扫描推送。start 返回成功即开始推数据。
+// FollowStart handles logs.follow.start (F1/F2/F3): validate → cap checks →
+// launch the follow process → goroutine line-scan pushing. A successful start return means pushing has begun.
 func (p *LogsProvider) FollowStart(params map[string]interface{}) (interface{}, error) {
 	p.fs.mu.Lock()
 	sender, closer := p.fs.sender, p.fs.closer
@@ -101,7 +101,7 @@ func (p *LogsProvider) FollowStart(params map[string]interface{}) (interface{}, 
 	if err := json.Unmarshal(b, &fp); err != nil {
 		return nil, fmt.Errorf("bad follow params: %w", err)
 	}
-	// 复用 query 校验（tail/grep/source 同规则）
+	// reuse the query validation (tail/grep/source follow the same rules)
 	q := &LogsQuery{Type: fp.Type, Source: fp.Source, Tail: fp.Tail, Grep: fp.Grep}
 	if err := q.validate(); err != nil {
 		return nil, err
@@ -112,8 +112,8 @@ func (p *LogsProvider) FollowStart(params map[string]interface{}) (interface{}, 
 	}
 
 	p.fs.mu.Lock()
-	// 同 followId 替换旧会话不增加活跃计数：仅当该 ID 不存在且已达上限
-	// 时才拒绝（G9）。旧会话在锁外关闭，避免新会话被误判超限。
+	// replacing an old session with the same followId does not bump the active count: reject only when
+	// the ID is absent and the cap is reached (G9). The old session closes outside the lock, avoiding a misjudged over-cap.
 	_, replacing := p.fs.follows[followID]
 	if !replacing && len(p.fs.follows) >= logsFollowMaxActive {
 		p.fs.mu.Unlock()
@@ -138,9 +138,9 @@ func (p *LogsProvider) FollowStart(params map[string]interface{}) (interface{}, 
 	sess := &logsFollowSession{id: followID, cancel: cancel}
 	sess.closeFn = func(reason string) {
 		sess.once.Do(func() {
-			cancel() // kill 进程（CommandContext）
+			cancel() // kill process (CommandContext)
 			p.fs.mu.Lock()
-			// 只删自己：同 followId 被新会话覆盖后，旧会话的迟到 close 不误删新会话
+			// delete only itself: after the same followId is overwritten by a new session, a late close from the old session must not remove the new one
 			if p.fs.follows[followID] == sess {
 				delete(p.fs.follows, followID)
 			}
@@ -156,8 +156,8 @@ func (p *LogsProvider) FollowStart(params map[string]interface{}) (interface{}, 
 	return map[string]interface{}{"followId": followID}, nil
 }
 
-// startFollowCmd 构造并启动跟随命令（F2）：journalctl -f / docker logs -f，
-// 回填 tail 行由命令自带参数完成
+// startFollowCmd builds and starts the follow command (F2): journalctl -f / docker logs -f,
+// tail-line backfill is done by the command's own arguments
 func startFollowCmd(ctx context.Context, q *LogsQuery) (*exec.Cmd, *bufio.Reader, error) {
 	var cmd *exec.Cmd
 	if q.Type == "systemd" {
@@ -171,14 +171,14 @@ func startFollowCmd(ctx context.Context, q *LogsQuery) (*exec.Cmd, *bufio.Reader
 	if err != nil {
 		return nil, nil, fmt.Errorf("stdout pipe: %w", err)
 	}
-	cmd.Stderr = nil // 错误走进程退出 + close 通知，不混入数据流
+	cmd.Stderr = nil // errors go through process exit + close notification, not mixed into the data stream
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("start %s follow: %w", q.Type, err)
 	}
 	return cmd, bufio.NewReaderSize(stdout, 64*1024), nil
 }
 
-// pumpFollow 行扫描 → grep 过滤 → 上限检查 → 推送；任何退出路径统一 closeFn
+// pumpFollow line scan → grep filter → cap check → push; every exit path goes through closeFn uniformly
 func (p *LogsProvider) pumpFollow(sess *logsFollowSession, cmd *exec.Cmd, out *bufio.Reader, grep string, sender LogsSender) {
 	defer func() {
 		_ = cmd.Wait()
@@ -199,12 +199,12 @@ func (p *LogsProvider) pumpFollow(sess *logsFollowSession, cmd *exec.Cmd, out *b
 		}
 		sender(proxyID, []byte(line+"\n"))
 	}
-	// 进程退出（容器停止 / journal 结束）/ 超时 / stop kill 都落到这里；
-	// stop 路径 closeFn 已发过 close（once 幂等），其余路径在此补发
+	// process exit (container stopped / journal ended) / timeout / stop kill all land here;
+	// the stop path has already sent close via closeFn (once idempotent), other paths send it here
 	sess.closeFn("exited")
 }
 
-// FollowStop 处理 logs.follow.stop：杀进程 + 通知（幂等）
+// FollowStop handles logs.follow.stop: kill process + notify (idempotent)
 func (p *LogsProvider) FollowStop(params map[string]interface{}) (interface{}, error) {
 	followID, _ := params["followId"].(string)
 	if followID == "" {
@@ -216,6 +216,6 @@ func (p *LogsProvider) FollowStop(params map[string]interface{}) (interface{}, e
 	if sess != nil {
 		sess.closeFn("stopped")
 	}
-	// 不存在的 followId 幂等成功（stop 与进程自身退出竞态时先到）
+	// a nonexistent followId is an idempotent success (stop may arrive first in a race with the process's own exit)
 	return map[string]interface{}{"stopped": true}, nil
 }

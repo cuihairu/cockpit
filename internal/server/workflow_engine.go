@@ -1,5 +1,5 @@
-// Workflow 编排引擎（自 api_workflow.go 按职责拆分）：run 创建、后台推进
-// 状态机、单步/扇出执行、变量替换（{{steps.NAME.output}}）与步骤快照回写。
+// Workflow orchestration engine (split out from api_workflow.go by responsibility): run creation, background
+// state-machine advancement, single-step/fanout execution, variable substitution ({{steps.NAME.output}}) and step snapshot write-back.
 package server
 
 import (
@@ -15,7 +15,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleWorkflowRun 创建 run 并后台推进（W8：同定义重入 409）
+// handleWorkflowRun creates a run and advances it in the background (W8: re-entry on the same definition gets 409)
 func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request, id string) {
 	wf, err := s.db.GetWorkflow(id)
 	if err != nil {
@@ -29,8 +29,8 @@ func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request, id st
 		s.handleError(w, r, http.StatusConflict, "workflow is already running")
 		return
 	}
-	// 步骤目标 agent 全部在线才建 run（与单条 Job 同口径：不建幽灵；扇出步
-	// 逐台校验，M2b F8）
+	// The run is created only when all target agents of the steps are online (same semantics as a single Job: no ghosts; fanout steps
+	// validated per host, M2b F8)
 	stepPayloads := parseWorkflowSteps(wf)
 	for i := range stepPayloads {
 		step := &stepPayloads[i]
@@ -55,7 +55,7 @@ func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request, id st
 			ContinueOnError: opts.ContinueOnError,
 		}
 		if len(step.Targets) > 0 {
-			// 扇出步：步级 Target 留空（聚合在 Targets），逐台 pending 行
+			// Fanout step: step-level Target left empty (aggregated in Targets), one pending row per host
 			sr.Targets = make([]workflowStepTargetRun, 0, len(step.Targets))
 			for _, tgt := range step.Targets {
 				sr.Targets = append(sr.Targets, workflowStepTargetRun{AgentID: tgt, Status: storage.JobStatusPending})
@@ -74,8 +74,8 @@ func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request, id st
 		CreatedAt:    time.Now(),
 	}
 	if err := s.db.CreateWorkflowRun(run); err != nil {
-		// 并发 POST /run 的 check-then-act 竞态由存储层原子条件插入兜底
-		// （S4）：落入冲突分支返回 409，不再双跑。
+		// The check-then-act race of concurrent POST /run is covered by the storage layer's atomic conditional insert
+		// (S4): the conflict branch returns 409, no more double runs.
 		if errors.Is(err, storage.ErrWorkflowRunConflict) {
 			s.handleError(w, r, http.StatusConflict, "workflow is already running")
 			return
@@ -89,7 +89,7 @@ func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request, id st
 	s.writeJSON(w, http.StatusCreated, toWorkflowRunView(run))
 }
 
-// parseWorkflowSteps 解析定义的步骤数组（解析失败返回空——建行前已过校验）
+// parseWorkflowSteps parses the definition's steps array (returns empty on parse failure -- validation already passed before row creation)
 func parseWorkflowSteps(wf *storage.Workflow) []jobCreatePayload {
 	var steps []jobCreatePayload
 	if wf.Steps != "" {
@@ -98,12 +98,12 @@ func parseWorkflowSteps(wf *storage.Workflow) []jobCreatePayload {
 	return steps
 }
 
-// workflowRetryInterval 步骤重试间隔；var 便于测试缩短等待（同
-// backupTrackInterval 惯例）
+// workflowRetryInterval step retry interval; a var so tests can shorten the wait (same
+// convention as backupTrackInterval)
 var workflowRetryInterval = 5 * time.Second
 
-// stepOutputOf 取步骤最终 attempt 的输出（M2a V4）；Job 行未建成
-// （存储错误）视为空输出，与失败步同语义
+// stepOutputOf takes the output of the step's final attempt (M2a V4); when the Job row was not created
+// (storage error) it is treated as empty output, same semantics as a failed step
 func stepOutputOf(job *storage.Job) string {
 	if job == nil {
 		return ""
@@ -111,56 +111,56 @@ func stepOutputOf(job *storage.Job) string {
 	return job.Output
 }
 
-// advanceWorkflow 编排器：逐步建 Job → 派发 → 按重试/继续语义推进（W4/W5）。
-// 每个 attempt 都是真实 Job（台账可查）；重试固定间隔 5s。
+// advanceWorkflow the orchestrator: per step create Job -> dispatch -> advance with retry/continue semantics (W4/W5).
+// Every attempt is a real Job (queryable in the ledger); retries use a fixed 5s interval.
 func (s *Server) advanceWorkflow(wf *storage.Workflow, run *storage.WorkflowRun, actor string) {
 	steps := parseWorkflowSteps(wf)
-	outputs := make(map[string]string, len(steps))  // 步骤 name → 最终 attempt 输出（M2a V3/V4）
-	outcomes := make(map[string]string, len(steps)) // 步骤 name → success/failed/skipped（M2e G4 依赖门控）
+	outputs := make(map[string]string, len(steps))  // step name -> final attempt output (M2a V3/V4)
+	outcomes := make(map[string]string, len(steps)) // step name -> success/failed/skipped (M2e G4 dependency gating)
 	for i := range steps {
 		step := &steps[i]
 		opts, name := stepOptionsFromParams(step)
 
-		// 取消检查：cancelWorkflowRun 已把 run.Steps 停在第 i 步
+		// Cancellation check: cancelWorkflowRun already stopped run.Steps at step i
 		current, err := s.db.GetWorkflowRun(run.ID)
 		if err != nil {
 			log.Printf("workflow: load run %s failed: %v", run.ID, err)
 			return
 		}
 		if current.Status != storage.WorkflowRunStatusRunning {
-			return // 已被取消，不再推进
+			return // already cancelled, stop advancing
 		}
 
-		// 依赖门控（M2e G4/G5）：任一依赖终态非 success 即跳过本步（不建
-		// Job 行）；skipped 依赖同样传递。取消优先于跳过（上面已查）。
+		// Dependency gating (M2e G4/G5): if any dependency's terminal state is not success, skip this step (no
+		// Job row created); skipped dependencies propagate the same way. Cancellation takes precedence over skipping (checked above).
 		if dep, state, gated := unmetDependency(step, outcomes); gated {
 			reason := fmt.Sprintf("skipped: dependency %s %s", dep, state)
 			s.recordStepSkipped(run, i, step, reason)
 			outcomes[name] = workflowStepStatusSkipped
-			outputs[name] = "" // M2a V4：{{steps.NAME.output}} 解析空串
+			outputs[name] = "" // M2a V4: {{steps.NAME.output}} resolves to an empty string
 			continue
 		}
 		var job *storage.Job
 		var attempts int
 		var finalStatus, reason string
 		if len(step.Targets) > 0 {
-			// 扇出步（M2b F2-F5）：逐台跑、快照整步回写；不提供步骤输出
-			// （F7，{{steps.NAME.output}} 解析空串）
+			// Fanout step (M2b F2-F5): run per host, snapshot the whole step back; no step output provided
+			// (F7, {{steps.NAME.output}} resolves to an empty string)
 			var results []workflowStepTargetRun
 			finalStatus, reason, results = s.runWorkflowStepFanout(step, opts, run.ID, actor, outputs)
 			s.recordStepTargets(run, i, results, finalStatus, reason)
 			outputs[name] = ""
 			if finalStatus == storage.JobStatusCancelled {
-				return // run 已被取消，终态由 cancel 流程落
+				return // run already cancelled, terminal state is set by the cancel flow
 			}
 		} else {
 			job, finalStatus, attempts, reason = s.runWorkflowStep(step, opts, run.ID, actor, outputs)
 			outputs[name] = stepOutputOf(job)
 			s.recordStepResult(run, i, job, finalStatus, attempts, reason)
 			if finalStatus == storage.JobStatusCancelled {
-				// C9：步骤 Job 被取消（run cancel 联动击杀，或单 Job 取消）。
-				// 扇出分支同款 return；run 仍 running（单 Job 取消场景）时
-				// 落 cancelled 终态——run 不得僵尸悬挂
+				// C9: the step Job was cancelled (linked kill from run cancel, or single Job cancel).
+				// The fanout branch returns the same way; when the run is still running (single Job cancel case),
+				// set the cancelled terminal state -- a run must not hang as a zombie
 				current, err := s.db.GetWorkflowRun(run.ID)
 				if err != nil {
 					log.Printf("workflow: load run %s for cancelled step failed: %v", run.ID, err)
@@ -175,7 +175,7 @@ func (s *Server) advanceWorkflow(wf *storage.Workflow, run *storage.WorkflowRun,
 				return
 			}
 		}
-		outcomes[name] = finalStatus // M2e G4：依赖门控取这里的状态
+		outcomes[name] = finalStatus // M2e G4: dependency gating reads the status from here
 
 		if finalStatus != storage.JobStatusSuccess && !opts.ContinueOnError {
 			if reason == "" {
@@ -188,8 +188,8 @@ func (s *Server) advanceWorkflow(wf *storage.Workflow, run *storage.WorkflowRun,
 	s.finishWorkflowRun(run, storage.WorkflowRunStatusSuccess, len(steps)-1, "", actor)
 }
 
-// fanoutTargetsOf 步骤目标列表（M2b）：targets 扇出形态原样返回，单目标
-// 形态包成单元素——定义校验后二者必居其一
+// fanoutTargetsOf the step's target list (M2b): the targets fanout form is returned as-is, the single-target
+// form is wrapped into one element -- after definition validation exactly one of the two applies
 func fanoutTargetsOf(step *jobCreatePayload) []string {
 	if len(step.Targets) > 0 {
 		return step.Targets
@@ -197,9 +197,9 @@ func fanoutTargetsOf(step *jobCreatePayload) []string {
 	return []string{step.Target}
 }
 
-// unmetDependency 依赖门控判定（M2e G4）：返回第一个终态非 success 的依赖
-// 及其状态。G2 校验保证依赖都在 outcomes 里有终态（前序步必已执行或跳过），
-// 缺项视为未满足（防御：不应发生）。
+// unmetDependency dependency gating decision (M2e G4): returns the first dependency whose terminal state is not success
+// and its status. G2 validation guarantees dependencies all have a terminal state in outcomes (prior steps must have run or been skipped);
+// a missing entry is treated as unmet (defensive: should not happen).
 func unmetDependency(step *jobCreatePayload, outcomes map[string]string) (string, string, bool) {
 	for _, dep := range step.DependsOn {
 		if state := outcomes[dep]; state != storage.JobStatusSuccess {
@@ -209,10 +209,10 @@ func unmetDependency(step *jobCreatePayload, outcomes map[string]string) (string
 	return "", "", false
 }
 
-// runWorkflowStep 执行单步（含重试）；返回终态 Job、归纳状态、实跑尝试数
-// 与失败原因（"" = 无补充说明，走默认 "failed"）。每次尝试建独立 Job 行
-// （尝试历史进台账）。进入重试循环前先做变量解析与复检（M2a V3/V5）：
-// 注入可能把命令撑过上限，复检不过则不派发、该步直接 failed。
+// runWorkflowStep executes a single step (with retry); returns the terminal Job, the summarized status, the actual attempts run,
+// and the failure reason ("" = no extra note, default "failed" applies). Each attempt creates its own Job row
+// (attempt history goes into the ledger). Variable resolution and revalidation happen before entering the retry loop (M2a V3/V5):
+// injection can push the command over the limit; failing revalidation means no dispatch and the step fails directly.
 func (s *Server) runWorkflowStep(step *jobCreatePayload, opts stepOptions, runID, actor string, outputs map[string]string) (*storage.Job, string, int, string) {
 	params := resolveStepParams(sanitizeStepParams(step.Parameters), outputs)
 	if err := validateJobPayload(&jobCreatePayload{Type: step.Type, Target: step.Target, Parameters: params}); err != nil {
@@ -246,9 +246,9 @@ func (s *Server) runWorkflowStep(step *jobCreatePayload, opts stepOptions, runID
 		job.StartedAt = &started
 		_ = s.db.UpdateJob(job)
 
-		// 下发解析后的参数（与落库一致）。M1 传定义原参数：meta 键漏到
-		// agent 且模板不解析——M2a 变量传递下 agent 会执行 {{...}} 原文，
-		// 属必须修的遗留缺陷
+		// Dispatch the resolved parameters (consistent with what is persisted). M1 passed the definition's raw parameters: meta keys leaked to
+		// the agent and templates were not resolved -- under M2a variable passing the agent would execute the literal {{...}} text,
+		// a legacy defect that had to be fixed
 		resolved := *step
 		resolved.Parameters = params
 		success, jobErr := s.dispatchJob(job, resolved)
@@ -257,8 +257,8 @@ func (s *Server) runWorkflowStep(step *jobCreatePayload, opts stepOptions, runID
 		job.FinishedAt = &finished
 		job.Output, job.Error, job.ExitCode = jobErr.Output, jobErr.Message, jobErr.ExitCode
 
-		// C7 取消守卫：回写前重读——取消写（run cancel 联动击杀 / 单 Job
-		// 取消）可能已落 cancelled，exec 的 killed 结果不得覆盖终态
+		// C7 cancel guard: re-read before write-back -- a cancel write (linked kill from run cancel / single Job
+		// cancel) may have already set cancelled; exec's killed result must not overwrite the terminal state
 		finalStatus := storage.JobStatusFailed
 		if success {
 			finalStatus = storage.JobStatusSuccess
@@ -281,8 +281,8 @@ func (s *Server) runWorkflowStep(step *jobCreatePayload, opts stepOptions, runID
 			}, "", "")
 
 		if finalStatus == storage.JobStatusCancelled {
-			// C9：Job 被取消则重试无意义且 run 终将 cancelled——立即返回，
-			// 不再进入下一 attempt
+			// C9: if the Job was cancelled, retrying is pointless and the run will end up cancelled -- return immediately,
+			// no next attempt
 			return job, finalStatus, attempt + 1, "run cancelled"
 		}
 		if success {
@@ -293,10 +293,10 @@ func (s *Server) runWorkflowStep(step *jobCreatePayload, opts stepOptions, runID
 	return job, status, maxAttempts, ""
 }
 
-// resolveStepParams 递归替换参数树 string 值里的步骤输出引用（M2a V1/V4）：
-// {{steps.NAME.output}} → outputs[NAME]。缺名取空串——定义校验（V2）已拦
-// 未知/前向引用，运行期缺名唯一可达来源是被引步骤 Job 行未建成（存储
-// 错误），输出为空与失败步同语义。其余 {{...}} 形态原样保留（V6）。
+// resolveStepParams recursively replaces step output references in string values of the parameter tree (M2a V1/V4):
+// {{steps.NAME.output}} -> outputs[NAME]. A missing name yields the empty string -- definition validation (V2) already blocks
+// unknown/forward references, and the only reachable source of a missing name at runtime is the referenced step's Job row not being created (storage
+// error), where empty output has the same semantics as a failed step. Other {{...}} forms are kept verbatim (V6).
 func resolveStepParams(params map[string]interface{}, outputs map[string]string) map[string]interface{} {
 	out := make(map[string]interface{}, len(params))
 	for k, v := range params {
@@ -328,7 +328,7 @@ func resolveStepValue(v interface{}, outputs map[string]string) interface{} {
 	}
 }
 
-// recordStepResult 回写步骤快照（状态/attempts/jobId/stopReason）
+// recordStepResult writes back the step snapshot (status/attempts/jobId/stopReason)
 func (s *Server) recordStepResult(run *storage.WorkflowRun, idx int, job *storage.Job, status string, attempts int, stopReason string) {
 	run, err := s.db.GetWorkflowRun(run.ID)
 	if err != nil {
@@ -355,9 +355,9 @@ func (s *Server) recordStepResult(run *storage.WorkflowRun, idx int, job *storag
 	}
 }
 
-// recordStepSkipped 跳过步快照回写（M2e G4）：无 Job 行、attempts 0，
-// status=skipped + 停因。db 失败面与 recordStepResult 同口径静默降级
-// （编排不因台账回写失败而中断）。
+// recordStepSkipped writes back the skipped-step snapshot (M2e G4): no Job row, attempts 0,
+// status=skipped + stop reason. On db failure it degrades silently the same way as recordStepResult
+// (orchestration is not interrupted by a ledger write-back failure).
 func (s *Server) recordStepSkipped(run *storage.WorkflowRun, idx int, step *jobCreatePayload, stopReason string) {
 	current, err := s.db.GetWorkflowRun(run.ID)
 	if err != nil {
@@ -375,21 +375,21 @@ func (s *Server) recordStepSkipped(run *storage.WorkflowRun, idx int, step *jobC
 	}
 }
 
-// runWorkflowStepFanout 顺序扇出（M2b F2-F5）：逐台完整重试周期（每台复用
-// runWorkflowStep，仅覆写 Target——agent 零改动）；目标边界查取消（F5）；
-// 失败策略同 W5：无 continue_on_error 首台失败即停，带则跑完全部。返回聚合
-// 状态（全成功才 success，任一失败 failed，取消 cancelled）、失败原因与逐台
-// 结果（未跑目标记 cancelled/pending）。
+// runWorkflowStepFanout sequential fanout (M2b F2-F5): a full retry cycle per host (each host reuses
+// runWorkflowStep with only Target overwritten -- zero agent changes); checks cancellation at target boundaries (F5);
+// failure policy same as W5: without continue_on_error the first failure stops, with it all targets run. Returns the aggregated
+// status (success only if all succeed, failed if any fails, cancelled if cancelled), the failure reason and per-host
+// results (not-run targets are recorded as cancelled/pending).
 func (s *Server) runWorkflowStepFanout(step *jobCreatePayload, opts stepOptions, runID, actor string, outputs map[string]string) (string, string, []workflowStepTargetRun) {
 	status := storage.JobStatusSuccess
 	reason := ""
 	results := make([]workflowStepTargetRun, 0, len(step.Targets))
 	for t := range step.Targets {
-		// 目标边界取消检查（F5，与步骤边界同机制）
+		// Target-boundary cancellation check (F5, same mechanism as the step boundary)
 		current, err := s.db.GetWorkflowRun(runID)
 		if err != nil {
 			log.Printf("workflow: load run %s failed: %v", runID, err)
-			break // 同 advanceWorkflow 加载失败口径：不再推进
+			break // same semantics as advanceWorkflow on load failure: stop advancing
 		}
 		if current.Status != storage.WorkflowRunStatusRunning {
 			for ; t < len(step.Targets); t++ {
@@ -405,12 +405,12 @@ func (s *Server) runWorkflowStepFanout(step *jobCreatePayload, opts stepOptions,
 		single.Target = step.Targets[t]
 		job, finalStatus, attempts, r := s.runWorkflowStep(&single, opts, runID, actor, outputs)
 		if finalStatus != storage.JobStatusSuccess && r == "" {
-			r = "failed" // 与 recordStepResult 同款默认，单台失败可读
+			r = "failed" // same default as recordStepResult, keeps a single-host failure readable
 		}
 		results = append(results, workflowStepTargetRun{AgentID: step.Targets[t], Status: finalStatus, JobID: jobIDOf(job), Attempts: attempts, StopReason: r})
 		if finalStatus != storage.JobStatusSuccess {
-			// M2c C9 同款：目标被取消（run cancel 联动击杀在途步）整步聚合
-			// cancelled，不按 failed 谎报
+			// Same as M2c C9: when a target is cancelled (linked kill of the in-flight step from run cancel) the whole step aggregates
+			// cancelled, not misreported as failed
 			if finalStatus == storage.JobStatusCancelled {
 				status = storage.JobStatusCancelled
 			} else {
@@ -420,14 +420,14 @@ func (s *Server) runWorkflowStepFanout(step *jobCreatePayload, opts stepOptions,
 				reason = r
 			}
 			if !opts.ContinueOnError {
-				break // F3：后续目标不跑（快照保持 pending 行）
+				break // F3: remaining targets do not run (snapshot keeps pending rows)
 			}
 		}
 	}
 	return status, reason, results
 }
 
-// jobIDOf 取终态 Job 的 ID（Job 行未建成返回空）
+// jobIDOf takes the terminal Job's ID (returns empty when the Job row was not created)
 func jobIDOf(job *storage.Job) string {
 	if job == nil {
 		return ""
@@ -435,8 +435,8 @@ func jobIDOf(job *storage.Job) string {
 	return job.ID
 }
 
-// recordStepTargets 扇出步快照整步回写（M2b F6）：按索引合并逐台结果
-// （未跑目标保留 init 的 pending 行），步级 Status=聚合 + StopReason
+// recordStepTargets writes the fanout step snapshot back for the whole step (M2b F6): merges per-host results by index
+// (not-run targets keep the pending rows from init), step-level Status=aggregated + StopReason
 func (s *Server) recordStepTargets(run *storage.WorkflowRun, idx int, results []workflowStepTargetRun, status, stopReason string) {
 	run, err := s.db.GetWorkflowRun(run.ID)
 	if err != nil {
@@ -452,8 +452,8 @@ func (s *Server) recordStepTargets(run *storage.WorkflowRun, idx int, results []
 			}
 		}
 		if status == storage.JobStatusFailed {
-			// cancelled 不落步级 StopReason（未跑原因在逐台条目里）；failed 的
-			// reason 由扇出 runner 聚合时保证非空（单台失败默认 "failed"）
+			// cancelled does not set the step-level StopReason (the not-run reason lives in the per-host entries); failed's
+			// reason is guaranteed non-empty by the fanout runner's aggregation (a single-host failure defaults to "failed")
 			steps[idx].StopReason = stopReason
 		}
 		if b, err := json.Marshal(steps); err == nil {
@@ -463,18 +463,18 @@ func (s *Server) recordStepTargets(run *storage.WorkflowRun, idx int, results []
 	}
 }
 
-// finishWorkflowRun run 落终态 + 审计（断点记 steps 摘要）
+// finishWorkflowRun puts the run into its terminal state + audit (checkpoint records the steps summary)
 func (s *Server) finishWorkflowRun(run *storage.WorkflowRun, status string, failedIdx int, reason, actor string) {
 	run, err := s.db.GetWorkflowRun(run.ID)
 	if err != nil {
 		log.Printf("workflow: load run for finish failed: %v", err)
 		return
 	}
-	// 审计写先于终态 UPDATE：UPDATE 必须是编排 goroutine 的最后一个 DB 写。
-	// 原顺序（UPDATE 后审计）下，测试轮询观察到终态时 goroutine 还有一次
-	// 不可观测的审计插入，TempDir 清理与之并发即「directory not empty」
-	// （CI 实锤 TestWorkflowFanoutOutputEmpty；TestCovTerminalAgentClose 同类）。
-	// 观察终态 ⟹ 无后续写，对成功/失败停/取消各路径确定成立。
+	// Audit write precedes the terminal UPDATE: the UPDATE must be the orchestration goroutine's last DB write.
+	// Under the original order (audit after UPDATE), when a polling test observed the terminal state the goroutine still had one
+	// unobservable audit insert left; concurrent with TempDir cleanup that means "directory not empty"
+	// (confirmed in CI by TestWorkflowFanoutOutputEmpty; TestCovTerminalAgentClose is the same class).
+	// Observing the terminal state implies no later write, which deterministically holds for the success/failure-stop/cancel paths.
 	details := map[string]interface{}{
 		"workflow":  run.WorkflowName,
 		"status":    status,
@@ -488,9 +488,9 @@ func (s *Server) finishWorkflowRun(run *storage.WorkflowRun, status string, fail
 	run.Status = status
 	finished := time.Now()
 	run.FinishedAt = &finished
-	// 终态条件写（M2c，同 Job CancelJob 口径）：仅当仍 running 生效。取消
-	// 与步骤自然终态竞态可达（击杀输给 exec 收尾，步骤以 failed 收场），
-	// 先落终态者胜——cancelled 不被翻成 failed/success
+	// Terminal conditional write (M2c, same semantics as Job CancelJob): only applies while still running. The race between cancel
+	// and a step's natural terminal state is reachable (the kill loses to exec's finish-up and the step ends failed);
+	// whoever lands the terminal state first wins -- cancelled is not flipped to failed/success
 	hit, err := s.db.FinishWorkflowRun(run.ID, status, finished)
 	if err != nil {
 		log.Printf("workflow: update run final state failed: %v", err)

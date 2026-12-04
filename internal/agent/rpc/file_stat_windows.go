@@ -2,5 +2,5 @@
 
 package rpc
 
-// fileStatOwner windows 无 unix 属主语义，恒 -1（UI 显示「—」）
+// fileStatOwner windows has no unix owner semantics, always -1 (UI shows "—")
 func fileStatOwner(string) (int, int) { return -1, -1 }

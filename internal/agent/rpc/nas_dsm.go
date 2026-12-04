@@ -12,29 +12,29 @@ import (
 	"strings"
 )
 
-// ============ NAS M2：DSM（群晖）Provider ============
+// ============ NAS M2: DSM (Synology) Provider ============
 //
-// 经 agent 内网 HTTP 访问 DSM webapi（见 nas-design.md D2/D3b）：登录拿
-// sid → load_info（池+卷）→ list_share（共享）→ 登出（best-effort）。
-// 只读不写；凭据来自 agent 环境变量 COCKPIT_NAS_TARGETS，绝不进快照/
-// 日志/错误消息；单 target 失败降级不拖垮快照。
+// Reach the DSM webapi over agent internal-network HTTP (see nas-design.md D2/D3b): login to get
+// sid -> load_info (pools+volumes) -> list_share (shares) -> logout (best-effort).
+// Read-only, never writes; credentials come from the agent env var COCKPIT_NAS_TARGETS and never
+// enter snapshots/logs/error messages; one target's failure degrades gracefully without taking down the snapshot.
 
-// NasTarget 一台网络 NAS 的连接配置（COCKPIT_NAS_TARGETS 数组元素）
+// NasTarget connection config for one network NAS (an element of the COCKPIT_NAS_TARGETS array)
 type NasTarget struct {
 	Name        string `json:"name"`
-	Type        string `json:"type"` // dsm（truenas/omv 后续）
-	Addr        string `json:"addr"` // 必须带协议，如 https://192.168.1.10:5001
+	Type        string `json:"type"` // dsm (truenas/omv to follow)
+	Addr        string `json:"addr"` // must carry the scheme, e.g. https://192.168.1.10:5001
 	Username    string `json:"username"`
 	Password    string `json:"password"`
-	InsecureTLS bool   `json:"insecureTls"` // 自签证书常态，默认建议 true
+	InsecureTLS bool   `json:"insecureTls"` // self-signed certs are the norm, true recommended by default
 }
 
-// nasTargetsEnv 网络 NAS 凭据来源（D2：不落库、不进 config.yaml）
+// nasTargetsEnv credential source for network NAS (D2: not persisted to the DB, not in config.yaml)
 const nasTargetsEnv = "COCKPIT_NAS_TARGETS"
 
-// parseNasTargets 解析 targets JSON：非法整体忽略（log），单条缺字段丢弃
-// ParseNasTargetsJSON 导出包装：vault 下发路径（注册响应/nas.set_targets
-// RPC）复用 env JSON 同形解析与校验（vault-design.md V6）。
+// parseNasTargets parses the targets JSON: invalid input is ignored as a whole (logged), an entry missing fields is dropped
+// ParseNasTargetsJSON exported wrapper: the vault delivery path (registration response/nas.set_targets
+// RPC) reuses the same-shaped env JSON parsing and validation (vault-design.md V6).
 func ParseNasTargetsJSON(raw string) []NasTarget {
 	return parseNasTargets(raw)
 }
@@ -64,16 +64,16 @@ func parseNasTargets(raw string) []NasTarget {
 	return out
 }
 
-// nasHTTPClientFactory HTTP client 工厂（M2 网络 NAS 共用，自签证书场景跳过校验）
+// nasHTTPClientFactory HTTP client factory (shared by M2 network NAS, skips verification for self-signed certs)
 var nasHTTPClientFactory = func(insecure bool) *http.Client {
 	transport := &http.Transport{}
 	if insecure {
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // 家用 NAS 自签常态，D2 明示
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // self-signed is the norm for home NAS, stated explicitly in D2
 	}
 	return &http.Client{Timeout: nasCmdTimeout, Transport: transport}
 }
 
-// nasHTTPGet 通用 GET：状态码校验 + 8MB 响应上限（M2 网络 NAS 共用）
+// nasHTTPGet generic GET: status code check + 8MB response cap (shared by M2 network NAS)
 func nasHTTPGet(ctx context.Context, client *http.Client, fullURL string, headers map[string]string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
@@ -93,14 +93,14 @@ func nasHTTPGet(ctx context.Context, client *http.Client, fullURL string, header
 	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 }
 
-// nasDsmSession 一次 DSM 会话：登录后顺序取数，退出时登出
+// nasDsmSession one DSM session: log in, fetch data in order, log out on exit
 type nasDsmSession struct {
 	target NasTarget
 	client *http.Client
 	sid    string
 }
 
-// dsmEntry 调一次 entry.cgi 并解出 data 段（success:false 返回错误）
+// dsmEntry calls entry.cgi once and decodes the data section (success:false returns an error)
 func (s *nasDsmSession) dsmEntry(ctx context.Context, params url.Values) (json.RawMessage, error) {
 	base := strings.TrimSuffix(s.target.Addr, "/") + "/webapi/entry.cgi"
 	q := params
@@ -125,7 +125,7 @@ func (s *nasDsmSession) dsmEntry(ctx context.Context, params url.Values) (json.R
 	return parsed.Data, nil
 }
 
-// dsmLogin 登录取 sid（密码只经 url.Values 编码，不出现在错误里）
+// dsmLogin logs in to obtain the sid (the password only passes through url.Values encoding, never appears in errors)
 func dsmLogin(ctx context.Context, t NasTarget, client *http.Client) (*nasDsmSession, error) {
 	s := &nasDsmSession{target: t, client: client}
 	q := url.Values{
@@ -137,7 +137,7 @@ func dsmLogin(ctx context.Context, t NasTarget, client *http.Client) (*nasDsmSes
 		"session": {"StorageManager"},
 		"format":  {"sid"},
 	}
-	// sid 未取到前不带 _sid（dsmEntry 会带空值，DSM 忽略空 _sid）
+	// no _sid is sent until the sid is obtained (dsmEntry passes an empty value, DSM ignores an empty _sid)
 	data, err := s.dsmEntry(ctx, q)
 	if err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func dsmLogin(ctx context.Context, t NasTarget, client *http.Client) (*nasDsmSes
 	return s, nil
 }
 
-// dsmLogout 登出（best-effort，D3b）
+// dsmLogout logs out (best-effort, D3b)
 func (s *nasDsmSession) dsmLogout() {
 	q := url.Values{
 		"api":     {"SYNO.API.Auth"},
@@ -163,7 +163,7 @@ func (s *nasDsmSession) dsmLogout() {
 	_, _ = s.dsmEntry(context.Background(), q)
 }
 
-// dsmLoadInfo load_info 的消费字段（DSM 版本间字段有出入，取不到的留零值）
+// dsmLoadInfo consumed fields of load_info (fields vary across DSM versions, unavailable ones stay zero-valued)
 type dsmLoadInfo struct {
 	Pools []struct {
 		ID        string   `json:"id"`
@@ -182,7 +182,7 @@ type dsmLoadInfo struct {
 	} `json:"volumes"`
 }
 
-// dsmListShare list_share 的消费字段
+// dsmListShare consumed fields of list_share
 type dsmListShare struct {
 	Shares []struct {
 		Name string `json:"name"`
@@ -190,7 +190,7 @@ type dsmListShare struct {
 	} `json:"shares"`
 }
 
-// dsmPoolState DSM 池状态 → 统一 State（D3b 映射表）
+// dsmPoolState DSM pool status -> unified State (D3b mapping table)
 func dsmPoolState(status string) string {
 	switch {
 	case status == "Normal":
@@ -206,12 +206,12 @@ func dsmPoolState(status string) string {
 	}
 }
 
-// bytesToGB 字节 → GB（十进制 GB，与 df 侧口径一致）
+// bytesToGB bytes -> GB (decimal GB, consistent with the df side)
 func bytesToGB(b int64) float64 {
 	return float64(b) / 1e9
 }
 
-// dsmSnapshot 拉一台 DSM 的池/卷/共享（调用方负责 Host 打标与失败降级）
+// dsmSnapshot fetches one DSM's pools/volumes/shares (caller handles Host tagging and failure degradation)
 func dsmSnapshot(ctx context.Context, t NasTarget) ([]NasPool, []NasMount, []NasShare, error) {
 	client := nasHTTPClientFactory(t.InsecureTLS)
 	sess, err := dsmLogin(ctx, t, client)
@@ -236,7 +236,7 @@ func dsmSnapshot(ctx context.Context, t NasTarget) ([]NasPool, []NasMount, []Nas
 		"api": {"SYNO.FileStation.List"}, "version": {"2"}, "method": {"list_share"},
 	})
 	if err != nil {
-		// 共享拿不到不致命：池/卷已足够观测
+		// failing to fetch shares is not fatal: pools/volumes are enough for observation
 		log.Printf("nas dsm target %s list_share failed: %v", t.Name, err)
 	} else if err := json.Unmarshal(shareData, &shareList); err != nil {
 		log.Printf("nas dsm target %s list_share decode failed: %v", t.Name, err)
@@ -279,8 +279,8 @@ func dsmSnapshot(ctx context.Context, t NasTarget) ([]NasPool, []NasMount, []Nas
 	return pools, mounts, shares, nil
 }
 
-// snapshotFromTargets 合并全部已实现类型的 target（单 target 失败降级）
-// 返回 false 表示没有任何 target 成功产出
+// snapshotFromTargets merges all targets of implemented types (single target failure degrades)
+// returning false means no target produced a successful result
 func (p *NasProvider) snapshotFromTargets(ctx context.Context, snap *NasSnapshot, sources *[]string) bool {
 	anyOK := false
 	for _, t := range p.currentTargets() {
@@ -294,13 +294,13 @@ func (p *NasProvider) snapshotFromTargets(ctx context.Context, snap *NasSnapshot
 		case "truenas":
 			pools, mounts, shares, err = truenasSnapshot(ctx, t)
 		case "omv":
-			// OMV 无统一存储池概念，只产出挂载与共享（nas-design.md D3d）
+			// OMV has no unified storage-pool concept, it only produces mounts and shares (nas-design.md D3d)
 			mounts, shares, err = omvSnapshot(ctx, t)
 		default:
 			continue
 		}
 		if err != nil {
-			log.Printf("nas scan: %v", err) // 错误消息只含 target 名与错误码，无凭据
+			log.Printf("nas scan: %v", err) // error messages carry only the target name and error code, no credentials
 			continue
 		}
 		anyOK = true

@@ -14,28 +14,28 @@ import (
 	"github.com/cuihairu/cockpit/internal/openwrt"
 )
 
-// netInterfaces / ifaceAddrs 覆盖率注入点（同 agent.localip.go interfaceAddrs
-// 范式）：未导出包级 var，默认值即生产取值；同包测试注入假网卡与假地址，
-// 既覆盖默认构造分支，也不依赖 CI 机器的网卡布局与真实广播地址
-// （Go 1.27 起 net.Interface 为 struct，地址直接取自系统状态，无法按实例伪造）。
+// netInterfaces / ifaceAddrs coverage injection points (same pattern as agent.localip.go interfaceAddrs):
+// unexported package-level vars whose defaults are the production values; same-package tests inject fake NICs
+// and fake addresses, covering the default construction branch without depending on the CI machine's NIC layout
+// or real broadcast addresses (since Go 1.27 net.Interface is a struct, addresses come straight from system state, not fakeable per instance).
 var (
 	netInterfaces = func() ([]net.Interface, error) { return net.Interfaces() }
 	ifaceAddrs    = func(ifc net.Interface) ([]net.Addr, error) { return ifc.Addrs() }
 )
 
-// ============ Oob Provider（带外兜底动作面） ============
+// ============ Oob Provider (out-of-band fallback action surface) ============
 
-// OobProvider 带外管理动作面：Wake-on-LAN 唤醒。WOL 是局域网内无认证动作，
-// 本 provider 不需要凭据；发送由 LAN 内的 agent 直接发 UDP 广播，动作幂等
-// （重复发送无害）。设计：docs/design/oob-openwrt-bootstrap.md 片 A。
+// OobProvider out-of-band management action surface: Wake-on-LAN wake-up. WOL is an unauthenticated LAN-local
+// action, so this provider needs no credentials; sending is done by the in-LAN agent emitting UDP broadcasts
+// directly, idempotent (resending is harmless). Design: docs/design/oob-openwrt-bootstrap.md fragment A.
 type OobProvider struct {
-	sender *wol.Sender                                                     // 测试注入假 dialer
-	ifaces func() ([]net.Interface, error)                                 // 测试注入网卡枚举
-	probe  func(context.Context, string, liveness.Options) liveness.Report // 测试注入探活桩
+	sender *wol.Sender                                                     // test injects a fake dialer
+	ifaces func() ([]net.Interface, error)                                 // test injects NIC enumeration
+	probe  func(context.Context, string, liveness.Options) liveness.Report // test injects a liveness stub
 }
 
-// NewOobProvider 创建带外 provider；任一注入点为 nil 时走真实 UDP、本机网卡
-// 与真实三源探活。
+// NewOobProvider builds the out-of-band provider; when any injection point is nil it uses real UDP, local NICs,
+// and the real three-source liveness probe.
 func NewOobProvider(sender *wol.Sender, ifaces func() ([]net.Interface, error),
 	probe func(context.Context, string, liveness.Options) liveness.Report) *OobProvider {
 	if sender == nil {
@@ -50,10 +50,10 @@ func NewOobProvider(sender *wol.Sender, ifaces func() ([]net.Interface, error),
 	return &OobProvider{sender: sender, ifaces: ifaces, probe: probe}
 }
 
-// Type 返回 provider 类型（RPC 方法前缀 oob.<action>）。
+// Type returns the provider type (RPC method prefix oob.<action>).
 func (p *OobProvider) Type() string { return "oob" }
 
-// Call 分发动作。
+// Call dispatches an action.
 func (p *OobProvider) Call(action string, params map[string]interface{}) (interface{}, error) {
 	switch action {
 	case "wol":
@@ -72,15 +72,15 @@ func (p *OobProvider) Call(action string, params map[string]interface{}) (interf
 	return nil, fmt.Errorf("unknown action: %s", action)
 }
 
-// wolParams 唤醒参数。
+// wolParams wake-up parameters.
 type wolParams struct {
 	mac    string
-	target string // 显式目标 ip 或 ip:port（优先于网卡推导）
-	iface  string // 网卡名（缺省选首个可广播的非回环 IPv4）
+	target string // explicit target ip or ip:port (takes priority over NIC-derived broadcast)
+	iface  string // NIC name (defaults to the first broadcastable non-loopback IPv4)
 	port   int
 }
 
-// parseWolParams 解析 WOL 参数：mac 必需，target/iface/port 可选。
+// parseWolParams parses the WOL parameters: mac required, target/iface/port optional.
 func parseWolParams(params map[string]interface{}) (wolParams, error) {
 	out := wolParams{port: wol.DefaultPort}
 	if params == nil {
@@ -109,7 +109,7 @@ func parseWolParams(params map[string]interface{}) (wolParams, error) {
 	return out, nil
 }
 
-// paramInt 取端口参数（JSON 数字为 float64）；非法或缺失返回 -1。
+// paramInt extracts a port parameter (JSON numbers are float64); invalid or missing returns -1.
 func paramInt(v interface{}) int {
 	switch n := v.(type) {
 	case float64:
@@ -133,8 +133,8 @@ func paramInt(v interface{}) int {
 	return -1
 }
 
-// resolveTarget 计算发送目标（ip:port）：显式 target 优先，否则按网卡网段
-// 算广播地址。
+// resolveTarget computes the send target (ip:port): an explicit target wins, otherwise the broadcast address
+// is computed from the NIC subnet.
 func (p *OobProvider) resolveTarget(w wolParams) (string, error) {
 	if w.target != "" {
 		host, _, err := net.SplitHostPort(w.target)
@@ -184,7 +184,7 @@ func (p *OobProvider) resolveTarget(w wolParams) (string, error) {
 	return "", fmt.Errorf("oob.wol: no broadcastable ipv4 interface found")
 }
 
-// WakeOnLan 发送魔术包（action "wol"）。返回发送字节数与目标地址，供审计留痕。
+// WakeOnLan sends the magic packet (action "wol"). Returns the sent byte count and target address for the audit trail.
 func (p *OobProvider) WakeOnLan(params map[string]interface{}) (interface{}, error) {
 	w, err := parseWolParams(params)
 	if err != nil {
@@ -205,14 +205,14 @@ func (p *OobProvider) WakeOnLan(params map[string]interface{}) (interface{}, err
 	}, nil
 }
 
-// probeParams 探活参数。
+// probeParams liveness probe parameters.
 type probeParams struct {
 	ip      string
 	ports   []int
-	timeout time.Duration // 0 → liveness.DefaultTimeout
+	timeout time.Duration // 0 -> liveness.DefaultTimeout
 }
 
-// parseProbeParams 解析探活参数：ip 必需；ports/timeout（秒）可选。
+// parseProbeParams parses the probe parameters: ip required; ports/timeout (seconds) optional.
 func parseProbeParams(params map[string]interface{}) (probeParams, error) {
 	out := probeParams{}
 	if params == nil {
@@ -245,8 +245,8 @@ func parseProbeParams(params map[string]interface{}) (probeParams, error) {
 	return out, nil
 }
 
-// ProbeHost 三源探活（action "probe"）：liveness.Report 原样返回（三态判定
-// 在 agent 侧产生，server 只转发与审计）。
+// ProbeHost three-source liveness probe (action "probe"): returns liveness.Report as-is (the three-state
+// verdict is produced on the agent side, the server only forwards and audits).
 func (p *OobProvider) ProbeHost(params map[string]interface{}) (interface{}, error) {
 	q, err := parseProbeParams(params)
 	if err != nil {
@@ -255,21 +255,21 @@ func (p *OobProvider) ProbeHost(params map[string]interface{}) (interface{}, err
 	return p.probe(context.Background(), q.ip, liveness.Options{Timeout: q.timeout, Ports: q.ports}), nil
 }
 
-// redirectExecutor 转发规则执行面（与 internal/openwrt 客户端同款能力，
-// 注入点让测试不必起 ubus 端点）。
+// redirectExecutor the redirect-rule action surface (same capabilities as the internal/openwrt client;
+// the injection point lets tests avoid standing up a ubus endpoint).
 type redirectExecutor interface {
 	AddFirewallRedirect(map[string]interface{}) error
 	RemoveFirewallRedirect(string) error
 	ListFirewallRedirects() ([]map[string]interface{}, error)
 }
 
-// newRedirectExecutor 客户端装配注入点：凭据按调用传入，客户端即用即弃
-// （同 SSH 代理口令先例，内存即用即弃，不进日志与错误文案）。
+// newRedirectExecutor client assembly injection point: credentials are passed per call and the client is
+// built and discarded per use (same precedent as the SSH agent passphrase, in memory only, never in logs or error text).
 var newRedirectExecutor = func(cfg openwrt.Config) redirectExecutor {
 	return openwrt.NewClient(cfg)
 }
 
-// redirectConn 单次转发动作的连接参数（host 必需，其余可选）。
+// redirectConn connection parameters for a single redirect action (host required, the rest optional).
 type redirectConn struct {
 	host     string
 	port     int
@@ -278,7 +278,7 @@ type redirectConn struct {
 	insecure bool
 }
 
-// parseRedirectConn 从 RPC 参数取连接参数；端口取不到或非正则忽略（回落 http）。
+// parseRedirectConn takes connection parameters from the RPC params; an unreadable or non-positive port is ignored (falls back to http).
 func parseRedirectConn(params map[string]interface{}) (redirectConn, error) {
 	var out redirectConn
 	host, _ := params["host"].(string)
@@ -295,7 +295,7 @@ func parseRedirectConn(params map[string]interface{}) (redirectConn, error) {
 	return out, nil
 }
 
-// redirectConnConfig 连接参数转客户端配置。
+// redirectConnConfig converts the connection parameters into client config.
 func (c redirectConn) config() openwrt.Config {
 	return openwrt.Config{
 		Host:        c.host,
@@ -306,13 +306,13 @@ func (c redirectConn) config() openwrt.Config {
 	}
 }
 
-// redirectSpecParams 转发规格 + 连接参数（片C）。
+// redirectSpecParams redirect spec + connection parameters (fragment C).
 type redirectSpecParams struct {
 	spec redirect.Spec
 	conn redirectConn
 }
 
-// parseRedirectSpecParams 解析下发规格：连接与规格逐字段校验；凭据只留内存。
+// parseRedirectSpecParams parses the delivery spec: connection and spec validated field by field; credentials stay in memory only.
 func parseRedirectSpecParams(params map[string]interface{}) (redirectSpecParams, error) {
 	var out redirectSpecParams
 	if params == nil {
@@ -347,9 +347,9 @@ func parseRedirectSpecParams(params map[string]interface{}) (redirectSpecParams,
 	return out, nil
 }
 
-// ApplyRedirect 下发一条兜底转发规则（action "redirect"）：规则名在 agent 侧
-// 由规格与本机时钟生成（过期时刻进名字，重启不丢过期账），返回规则名与过期
-// 时刻供 server 审计与展示。
+// ApplyRedirect delivers one fallback redirect rule (action "redirect"): the rule name is generated on the
+// agent side from the spec and the local clock (the expiry time goes into the name, so the expiry ledger
+// survives restarts); returns the rule name and expiry time for server audit and display.
 func (p *OobProvider) ApplyRedirect(params map[string]interface{}) (interface{}, error) {
 	q, err := parseRedirectSpecParams(params)
 	if err != nil {
@@ -368,8 +368,8 @@ func (p *OobProvider) ApplyRedirect(params map[string]interface{}) (interface{},
 	}, nil
 }
 
-// RemoveRedirect 按规则名拆除（action "redirect.remove"）：只接受 cockpit 前缀
-// 的规则名（命名即归属），不代为删除用户自建规则。
+// RemoveRedirect tears down by rule name (action "redirect.remove"): accepts only rule names with the cockpit
+// prefix (the name implies ownership), never deletes user-created rules on their behalf.
 func (p *OobProvider) RemoveRedirect(params map[string]interface{}) (interface{}, error) {
 	if params == nil {
 		return nil, fmt.Errorf("oob.redirect.remove: params required")
@@ -392,8 +392,8 @@ func (p *OobProvider) RemoveRedirect(params map[string]interface{}) (interface{}
 	return map[string]interface{}{"name": name}, nil
 }
 
-// ListRedirects 读设备当前全部转发规则（action "redirect.list"）：
-// 全量返回，展示侧再按 cockpit_ 前缀区分本包创建与用户自建。
+// ListRedirects reads all of the device's current redirect rules (action "redirect.list"):
+// everything is returned; the display side then distinguishes cockpit-created from user-created rules by the cockpit_ prefix.
 func (p *OobProvider) ListRedirects(params map[string]interface{}) (interface{}, error) {
 	if params == nil {
 		return nil, fmt.Errorf("oob.redirect.list: params required")
@@ -410,10 +410,10 @@ func (p *OobProvider) ListRedirects(params map[string]interface{}) (interface{},
 	return map[string]interface{}{"redirects": body}, nil
 }
 
-// SweepRedirects 清扫设备上已过期的兜底转发规则（action "redirect.sweep"）：
-// 过期账在规则名里（cockpit_ 前缀 + 过期 Unix 时刻，见 internal/oob/redirect），
-// 只拆前缀所属且时刻已过的规则——用户自建与未到期的都不碰；单条拆除失败
-// 即中止并报错（不静默吞掉，宁可再生清扫一次）。返回实际拆除的规则名。
+// SweepRedirects sweeps expired fallback redirect rules on the device (action "redirect.sweep"):
+// the expiry ledger lives in the rule name (cockpit_ prefix + expiry Unix time, see internal/oob/redirect);
+// only prefix-owned rules whose time has passed are removed -- user-created and unexpired ones are never touched; a single
+// removal failure aborts with an error (never silently swallowed; better to sweep once). Returns the rule names actually removed.
 func (p *OobProvider) SweepRedirects(params map[string]interface{}) (interface{}, error) {
 	if params == nil {
 		return nil, fmt.Errorf("oob.redirect.sweep: params required")

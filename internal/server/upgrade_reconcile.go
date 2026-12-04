@@ -9,15 +9,15 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 升级意图状态机巡检（P0 Agent 第四片，见 docs/design/agent-upgrade-rollback.md
-// §3.2/§3.3）。状态推进由 server 巡检驱动，不依赖前端轮询写状态。
-// 边界：控制面只观察 agent 上报版本/能力并推进意图；agent 二进制 OS 级
-// 换装需真机验收（诚实延后，本片不推包）。
+// Upgrade intent state machine reconciliation (P0 Agent fourth slice, see docs/design/agent-upgrade-rollback.md
+// §3.2/§3.3). Status advancement is driven by server reconciliation, not by frontend polling writing state.
+// Boundary: the control plane only observes agent-reported version/capabilities and advances the intent; OS-level
+// replacement of the agent binary requires real-machine acceptance (honestly deferred, this slice does not ship packages).
 
-// upgradeReconcileInterval 巡检周期（包级变量仅为测试可注入）。
+// upgradeReconcileInterval reconciliation interval (package-level variable only so tests can inject).
 var upgradeReconcileInterval = 5 * time.Second
 
-// upgradeReconcileLoop 巡检循环：推进所有非终态升级意图。
+// upgradeReconcileLoop reconciliation loop: advances all non-terminal upgrade intents.
 func (s *Server) upgradeReconcileLoop() {
 	ticker := time.NewTicker(upgradeReconcileInterval)
 	defer ticker.Stop()
@@ -31,7 +31,7 @@ func (s *Server) upgradeReconcileLoop() {
 	}
 }
 
-// reconcileUpgrades 推进全部非终态意图（单轮，失败不中断其余）。
+// reconcileUpgrades advances all non-terminal intents (single round; a failure does not interrupt the rest).
 func (s *Server) reconcileUpgrades() {
 	intents, err := s.db.ListActiveUpgrades()
 	if err != nil {
@@ -43,8 +43,8 @@ func (s *Server) reconcileUpgrades() {
 	}
 }
 
-// advanceUpgrade 推进单个意图：读取 agent 当前版本/能力，经纯判定函数
-// upgradeNextStatus 决定下一状态，条件 UPDATE 推进并审计。
+// advanceUpgrade advances a single intent: reads the agent's current version/capabilities, decides the next status via the pure
+// upgradeNextStatus function, advances with a conditional UPDATE and audits.
 func (s *Server) advanceUpgrade(u *storage.AgentUpgrade) {
 	agent, err := s.db.GetAgent(u.AgentID)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
@@ -61,7 +61,7 @@ func (s *Server) advanceUpgrade(u *storage.AgentUpgrade) {
 	now := time.Now()
 	next, reason := upgradeNextStatus(u, agentVersion, s.upgradeHealthWindow(), now, capOK)
 	if next == "" {
-		return // 保持现状，等下一轮
+		return // keep current state, wait for next round
 	}
 	hit, err := s.db.AdvanceUpgrade(u.ID, u.Status, next, reason, now)
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *Server) advanceUpgrade(u *storage.AgentUpgrade) {
 		return
 	}
 	if hit == 0 {
-		return // 已被并发推进（另一循环/测试注入），本轮放弃
+		return // already advanced concurrently (another loop/test injection), abandon this round
 	}
 	s.audit.LogResource("cockpit-agent", audit.ActionAgentUpgrade, audit.ResourceAgentUpgrade,
 		u.ID, map[string]interface{}{

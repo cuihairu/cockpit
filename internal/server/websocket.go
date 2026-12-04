@@ -21,22 +21,22 @@ type registrationRejection struct {
 	message string
 }
 
-// hashAgentSecretForRegistration 注册时落库密钥的哈希注入点（测试可换实现
-// 覆盖哈希失败分支；bcrypt 对合法输入不失败，错误分支仅供测试覆盖）。
+// hashAgentSecretForRegistration injection point for the hash of the on-disk secret at registration (tests can swap
+// the implementation to cover the hash-failure branch; bcrypt never fails on valid input, that error branch is for test coverage only).
 var hashAgentSecretForRegistration = storage.HashAgentSecret
 
-// wsReadLimit 注册前后统一单帧上限：防未认证客户端发巨型帧撑爆内存。
-// 合法最大入站帧 = 1MB 文件/备份分块 base64（≈1.37MB）+ JSON 包装，
-// 4MB 留余量（api_files.go/api_backups.go 的「agent 上限 1MB」口径）。
+// wsReadLimit a uniform single-frame cap before and after registration: prevents unauthenticated clients from sending
+// giant frames to exhaust memory. The largest legal inbound frame = base64 of a 1MB file/backup chunk (~1.37MB) + JSON
+// wrapper, 4MB leaves headroom (matching the "agent limit 1MB" wording in api_files.go/api_backups.go).
 const wsReadLimit = 4 << 20
 
-// wsRegisterReadTimeout 首帧（注册帧）等待时限：防未认证客户端连上不发
-// 首帧永久占住 goroutine/连接（slowloris）。包级变量仅为测试可注入，
-// 默认值即生产取值。
+// wsRegisterReadTimeout the wait limit for the first frame (registration frame): prevents unauthenticated clients from
+// connecting and sending nothing, pinning goroutines/connections forever (slowloris). Package-level variable only so
+// tests can inject; the default value is the production value.
 var wsRegisterReadTimeout = 30 * time.Second
 
-// agentRegistrationPolicy nil 安全的准入策略读取：测试直构 Server 无 cfg、
-// 历史配置文件无该段时按零值处理（默认拒绝，见 2026-10-18 审核表一#1）。
+// agentRegistrationPolicy nil-safe admission policy read: when a test-built Server has no cfg or a legacy config
+// file has no such section, zero values are used (deny by default, see 2026-10-18 audit table 1#1).
 func (s *Server) agentRegistrationPolicy() config.AgentRegistrationConfig {
 	if s.cfg == nil || s.cfg.Server == nil || s.cfg.Server.AgentRegistration == nil {
 		return config.AgentRegistrationConfig{}
@@ -51,19 +51,19 @@ func getEnv(key, defaultValue string) string {
 	return defaultValue
 }
 
-// isOriginAllowed 检查 WebSocket 升级请求的 Origin 是否在白名单内
+// isOriginAllowed checks whether the Origin of a WebSocket upgrade request is in the whitelist
 func isOriginAllowed(r *http.Request) bool {
 	allowed := os.Getenv("ALLOWED_ORIGINS")
 	if allowed == "" {
-		// 未配置白名单时允许所有来源（开发模式）
+		// Allow all origins when no whitelist is configured (dev mode)
 		log.Println("WARNING: ALLOWED_ORIGINS not set, accepting all WebSocket origins. Configure this in production!")
 		return true
 	}
 	origin := r.Header.Get("Origin")
-	// 空 Origin = 非浏览器客户端（cockpit-agent 等不出于浏览器，不发 Origin 头）。
-	// 白名单是防浏览器侧跨站 WS 的；把这类客户端一并拒绝会让生产
-	// （ALLOWED_ORIGINS 必配）下 agent 握手 403/bad handshake。浏览器永远带 Origin，
-	// 仍走下方白名单。
+	// Empty Origin = non-browser client (cockpit-agent etc. do not run in a browser, so it sends no Origin header).
+	// The whitelist guards against browser-side cross-site WS; rejecting such clients too would break agent
+	// handshakes in production (where ALLOWED_ORIGINS is mandatory) with 403/bad handshake. Browsers always
+	// send an Origin, so they still go through the whitelist below.
 	if origin == "" {
 		return true
 	}
@@ -76,7 +76,7 @@ func isOriginAllowed(r *http.Request) bool {
 	return false
 }
 
-// handleWebSocket 处理 WebSocket 连接
+// handleWebSocket handles a WebSocket connection
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -84,12 +84,12 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 升级后立即设单帧上限与首帧时限（未认证面防巨型帧/慢连接占位）。
-	// 上限对连接终身生效：注册后 agent 合法帧均 ≤1.4MB，见 wsReadLimit。
+	// Right after upgrade, set the single-frame cap and first-frame deadline (unauthenticated side: giant frames/slow connections).
+	// The cap applies for the lifetime of the connection: legal agent frames after registration are all <=1.4MB, see wsReadLimit.
 	conn.SetReadLimit(wsReadLimit)
 	_ = conn.SetReadDeadline(time.Now().Add(wsRegisterReadTimeout))
 
-	// 等待注册消息
+	// Wait for the registration message
 	msg, err := s.codec.ReadMessage(conn)
 	if err != nil {
 		log.Printf("Read register message failed: %v", err)
@@ -103,7 +103,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 解析注册信息
+	// Parse the registration info
 	reg, err := decodeRegisterForWebSocket(msg)
 	if err != nil {
 		log.Printf("Parse register payload failed: %v", err)
@@ -125,21 +125,21 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 注册通过：解除首帧时限，长连接靠心跳判活，不设常驻读限
+	// Registration passed: clear the first-frame deadline; the long-lived connection relies on heartbeats for liveness, no standing read limit
 	_ = conn.SetReadDeadline(time.Time{})
 
 	log.Printf("Agent registered: %s at %s/%s", agent.ID, reg.Location.Region, reg.Location.Zone)
 
-	// 发送注册响应
+	// Send the registration response
 	resp := protocol.NewMessage(protocol.MessageTypeRegister, s.registerRespPayload(agent))
 	s.codec.WriteMessage(conn, resp)
 
-	// 启动读写循环
+	// Start read/write loops
 	go s.readLoop(agent)
 	go s.writeLoop(agent)
 
-	// 服务健康探针配置补推（service-health D3）：注册上线即对齐配置——
-	// 保存时 agent 离线的配置在这里落到 agent 侧
+	// Service health probe config top-up (service-health D3): on registration, align the agent with config --
+	// configs saved while the agent was offline land on the agent side here
 	s.goBg(func() { s.pushServiceHealthConfig(agent.ID) })
 }
 
@@ -150,11 +150,11 @@ func decodeRegisterForWebSocket(msg *protocol.Message) (protocol.RegisterPayload
 	return protocol.DecodeRegister(msg)
 }
 
-// wsRegistryLookup registry 活跃连接查询。包级变量仅为测试可注入：
-// 后注册者跳过 Get 检查即可确定性复现「检查时不存在、注册时已被
-// 抢先」的 TOCTOU 后半程——真实并发下该窗口极窄，高负载（CI race
-// 检测）后到者几乎总被 Get 先拦成 duplicate_connection，赌调度
-// 会 flaky。
+// wsRegistryLookup registry active-connection lookup. Package-level variable only so tests can inject:
+// a later registrant skipping the Get check deterministically reproduces the TOCTOU second half of
+// "absent at check time, already registered first" -- the window is extremely narrow under real concurrency,
+// and under high load (CI race
+// detection) the latecomer is nearly always caught by Get first as duplicate_connection, making a scheduling gamble flaky.
 var wsRegistryLookup = func(r *Registry, agentID string) (*Agent, bool) {
 	return r.Get(agentID)
 }
@@ -172,7 +172,7 @@ func (s *Server) registerAgentConnection(conn *websocket.Conn, reg *protocol.Reg
 		return nil, rejection, nil
 	}
 
-	// Registry 中的 Agent 均为活跃连接，已有记录时拒绝重复连接。
+	// Agents in the Registry are all active connections; reject a duplicate when a record already exists.
 	if _, exists := wsRegistryLookup(s.registry, reg.AgentID); exists {
 		return nil, &registrationRejection{
 			code:    "duplicate_connection",
@@ -190,8 +190,8 @@ func (s *Server) registerAgentConnection(conn *websocket.Conn, reg *protocol.Reg
 		}, nil
 	}
 
-	// 新注册且携带 secret 的 agent：落库其哈希（enrollment 或 dev 模式
-	// 自带密钥均适用；存量记录由 persistRegisteredAgent 保留原哈希）。
+	// Newly registered agent carrying a secret: persist its hash (applies both to enrollment and dev-mode
+	// built-in keys; existing records keep their original hash in persistRegisteredAgent).
 	enrollSecret := ""
 	if existingAgent == nil && reg.Secret != "" {
 		enrollSecret = reg.Secret
@@ -214,9 +214,9 @@ func (s *Server) authenticateAgentRegistration(reg *protocol.RegisterPayload) (*
 	existingAgent, err := s.db.GetAgent(reg.AgentID)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
-			// 2026-10-18 审核表一#1：未知 agent 默认拒绝。放行仅两条
-			// 显式路径——allow_unknown（开发环境）或携带 enrollment_secret
-			// 的首次注册（常量时间比较，防时序侧信道）。
+			// 2026-10-18 audit table 1#1: unknown agents are rejected by default. Only two explicit
+			// paths pass -- allow_unknown (dev environment) or first registration carrying an enrollment_secret
+			// (constant-time comparison, timing side-channel resistant).
 			if policy.AllowUnknown {
 				return nil, nil, nil
 			}
@@ -234,8 +234,8 @@ func (s *Server) authenticateAgentRegistration(reg *protocol.RegisterPayload) (*
 	}
 
 	if existingAgent.SecretHash == "" {
-		// 历史存量 agent 未配置密钥：默认拒绝（可被冒充的入口，表一#1），
-		// 兼容旧部署走显式 allow_secretless。
+		// Legacy agents with no secret configured: rejected by default (a spoofable entry point, table 1#1);
+		// legacy deployments may use the explicit allow_secretless.
 		if policy.AllowSecretless {
 			log.Printf("Agent %s has no secret configured; reconnected under allow_secretless", reg.AgentID)
 			return existingAgent, nil, nil
@@ -269,8 +269,8 @@ func (s *Server) persistRegisteredAgent(agent *Agent, existingAgent *storage.Age
 	case existingAgent != nil && existingAgent.SecretHash != "":
 		storageAgent.SecretHash = existingAgent.SecretHash
 	case enrollSecret != "":
-		// 新 agent 经 enrollment_secret 准入：把其哈希落库，重连走
-		// 既有 per-agent 校验（enrollment 口令轮换不影响已注册 agent）。
+		// New agent admitted via enrollment_secret: persist its hash; reconnection goes through
+		// the existing per-agent check (rotating the enrollment passphrase does not affect registered agents).
 		hash, err := hashAgentSecretForRegistration(enrollSecret)
 		if err != nil {
 			return fmt.Errorf("hash enrollment secret for agent %s: %w", agent.ID, err)
@@ -280,7 +280,7 @@ func (s *Server) persistRegisteredAgent(agent *Agent, existingAgent *storage.Age
 	return s.db.UpsertAgent(storageAgent)
 }
 
-// sendRegisterError 发送注册错误响应
+// sendRegisterError sends a registration error response
 func (s *Server) sendRegisterError(conn *websocket.Conn, code, message string) {
 	resp := protocol.NewMessage(protocol.MessageTypeError, map[string]interface{}{
 		"code":    code,
@@ -289,11 +289,11 @@ func (s *Server) sendRegisterError(conn *websocket.Conn, code, message string) {
 	s.codec.WriteMessage(conn, resp)
 }
 
-// readLoop 读取循环
+// readLoop the read loop
 func (s *Server) readLoop(agent *Agent) {
 	defer func() {
 		s.registry.Unregister(agent.ID)
-		// 更新数据库状态为离线
+		// Update the database status to offline
 		if err := s.db.UpdateAgentStatus(agent.ID, "offline", time.Now()); err != nil {
 			log.Printf("Agent %s failed to update offline status: %v", agent.ID, err)
 		}
@@ -310,7 +310,7 @@ func (s *Server) readLoop(agent *Agent) {
 	}
 }
 
-// writeLoop 写入循环
+// writeLoop the write loop
 func (s *Server) writeLoop(agent *Agent) {
 	defer agent.Conn.Close()
 

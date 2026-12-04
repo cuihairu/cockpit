@@ -7,22 +7,22 @@ import (
 	"time"
 )
 
-// cron 下次触发计算（见 docs/guide/cron-design.md M2 D14-D16）：
-// 解析域与 validateCronExpr 同源（cronFieldRe 形态 + cronFieldRanges 范围 +
-// cronAtExtensions 白名单），在服务器本地时区逐分钟扫描。
+// cron next-run computation (see docs/guide/cron-design.md M2 D14-D16):
+// the parse domains share the same source as validateCronExpr (cronFieldRe shape +
+// cronFieldRanges ranges + cronAtExtensions whitelist), scanning minute by minute in the server local timezone.
 
-// cronSchedule 展开后的字段位集合（bit0 对应字段最小值：dom bit0=1 日等）
+// cronSchedule expanded per-field bit sets (bit0 corresponds to the field minimum: dom bit0=1 day, etc.)
 type cronSchedule struct {
 	min    uint64 // 60 bit
 	hour   uint32 // 24 bit
-	dom    uint32 // 31 bit（1..31 日）
-	mon    uint16 // 12 bit（1..12 月）
-	dow    uint8  // 7 bit（0..6，0=周日；7 已归一）
+	dom    uint32 // 31 bit (1..31 days)
+	mon    uint16 // 12 bit (1..12 months)
+	dow    uint8  // 7 bit (0..6, 0=Sunday; 7 already normalized)
 	domAny bool
 	dowAny bool
 }
 
-// cronAtSchedule @ 简写 → 等价 5 字段（crontab(5) 语义）；@reboot 单独处理
+// cronAtSchedule @ shorthands → equivalent 5 fields (crontab(5) semantics); @reboot handled separately
 var cronAtSchedule = map[string]string{
 	"@hourly":   "0 * * * *",
 	"@daily":    "0 0 * * *",
@@ -32,14 +32,14 @@ var cronAtSchedule = map[string]string{
 	"@annually": "0 0 1 1 *",
 }
 
-// nextCronRun 计算 expr 在 from 之后的下一次触发（服务器本地时区），
-// 返回 unix 秒；@reboot / 解析失败 / 5 年内无触发返回 0
+// nextCronRun computes the next trigger of expr after from (server local timezone),
+// returning unix seconds; @reboot / parse failure / no trigger within 5 years return 0
 func nextCronRun(expr string, from time.Time) int64 {
 	s, err := parseCronSchedule(expr)
 	if err != nil {
 		return 0
 	}
-	// 从下一整分钟开始（当前分钟正在过的不算「下一次」）
+	// Start from the next whole minute (the currently passing minute does not count as "next")
 	t := from.Truncate(time.Minute).Add(time.Minute)
 	limit := from.AddDate(5, 0, 0)
 	for t.Before(limit) {
@@ -51,7 +51,7 @@ func nextCronRun(expr string, from time.Time) int64 {
 	return 0
 }
 
-// matches Vixie cron 触发判定：dom/dow 都受限时 OR，任一为 * 时 AND
+// matches Vixie cron trigger decision: OR when both dom/dow are restricted, AND when either is *
 func (s *cronSchedule) matches(t time.Time) bool {
 	if s.mon&(1<<uint(t.Month())) == 0 {
 		return false
@@ -60,7 +60,7 @@ func (s *cronSchedule) matches(t time.Time) bool {
 	dowHit := s.dow&(1<<uint(t.Weekday())) != 0
 	switch {
 	case s.domAny && s.dowAny:
-		// 两边都任意恒真
+		// both sides unrestricted, always true
 	case s.domAny:
 		if !dowHit {
 			return false
@@ -78,7 +78,7 @@ func (s *cronSchedule) matches(t time.Time) bool {
 		s.min&(1<<uint(t.Minute())) != 0
 }
 
-// parseCronSchedule 表达式 → 位集合；语法域与 validateCronExpr 一致
+// parseCronSchedule expression → bit sets; syntax domains match validateCronExpr
 func parseCronSchedule(expr string) (*cronSchedule, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -149,7 +149,7 @@ func parseCronSchedule(expr string) (*cronSchedule, error) {
 				case 4:
 					d := v
 					if d == 7 {
-						d = 0 // dow 7 视同 0（周日）；不修改 v 以免连累步长推进
+						d = 0 // dow 7 is treated as 0 (Sunday); v is not modified to avoid disturbing step advancement
 					}
 					s.dow |= 1 << uint(d)
 				}

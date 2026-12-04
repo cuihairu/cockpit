@@ -8,15 +8,15 @@ import (
 	"github.com/cuihairu/cockpit/internal/vault"
 )
 
-// vaultRefPrefix yaml secret 字段的 vault 引用前缀（vault-design.md V6 第二波，
-// 决策 D-2026-10-12-1）：值形如 "vault:dns/cloudflare" 的字段在启动时经
-// provider 解析为条目 value。优先级 env > yaml > vault——env 覆盖发生在
-// config.Load（applyEnv），vault 引用只在 env 未覆盖该字段时存活；不做约定
-// 路径隐式回填（隐式会让「vault 有没有条目」悄悄改变配置语义）。解析失败
-// 启动即终止（V7 不降级），错误消息只含字段名与 path、不含任何凭据内容。
+// vaultRefPrefix vault reference prefix for yaml secret fields (vault-design.md V6 second wave,
+// decision D-2026-10-12-1): a field whose value looks like "vault:dns/cloudflare" is resolved to the entry
+// value via the provider at startup. Precedence env > yaml > vault -- env override happens at
+// config.Load (applyEnv); a vault reference only survives when env does not override that field; no implicit
+// backfill from conventional paths (implicit would let "whether the vault has an entry" silently change config semantics). Parse failure
+// terminates at startup (V7 no degradation); error messages contain only the field name and path, no credential content.
 const vaultRefPrefix = "vault:"
 
-// resolveVaultRef 解析单字段引用；非引用原样返回。错误只带 path。
+// resolveVaultRef resolves a single-field reference; non-references are returned as-is. Errors carry only path.
 func resolveVaultRef(p vault.Provider, raw string) (string, error) {
 	if !strings.HasPrefix(raw, vaultRefPrefix) {
 		return raw, nil
@@ -35,9 +35,9 @@ func resolveVaultRef(p vault.Provider, raw string) (string, error) {
 	return e.Value, nil
 }
 
-// applyVaultSecretRefs 把 cfg 中全部 vault: 引用一次性解析为明文（只在
-// 内存 config 流转，V6 第二波：DNS/overlay/notification/SMTP）。任一引用
-// 解析失败即返回错误，由启动路径终止进程。
+// applyVaultSecretRefs resolves all vault: references in cfg to plaintext at once (flowing only in
+// the in-memory config, V6 second wave: DNS/overlay/notification/SMTP). If any reference
+// fails to resolve it returns an error, and the startup path terminates the process.
 func applyVaultSecretRefs(cfg *config.Config, p vault.Provider) error {
 	if cfg == nil || p == nil {
 		return nil

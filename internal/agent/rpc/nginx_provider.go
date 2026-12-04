@@ -15,33 +15,33 @@ import (
 
 // ============ Nginx Proxy Provider ============
 //
-// Nginx 站点可视化下发（见 proxy-design.md）：cockpit 只管理自己名下的
-// conf 片段（confDir/cockpit-site-*.conf），用户已有配置零接触（D2）。
-// 站点元数据内嵌在文件头注释里（D3），回读自己渲染的产物，无需解析
-// nginx 语法。应用流程「nginx -t → 写 → reload，失败回滚」（D4）保证
-// apply 失败站点照旧。
+// Nginx site visualization delivery (see proxy-design.md): cockpit manages only its own
+// conf fragments (confDir/cockpit-site-*.conf), leaving user configuration untouched (D2).
+// Site metadata is embedded in the file header comment (D3); on read-back it re-reads its
+// own rendered output, no need to parse nginx syntax. The apply flow "nginx -t -> write -> reload, roll
+// back on failure" (D4) ensures that a failed apply still leaves the site in its old state.
 
 const (
-	// nginxTestTimeout nginx -t / reload 单命令超时
+	// nginxTestTimeout per-command timeout for nginx -t / reload
 	nginxTestTimeout = 10 * time.Second
-	// nginxMetaPrefix 片段文件首行注释前缀
+	// nginxMetaPrefix leading-comment prefix of a fragment file
 	nginxMetaPrefix = "# cockpit:meta "
-	// nginxMaxExtra extra 指令直通上限
+	// nginxMaxExtra passthrough cap for extra directives
 	nginxMaxExtra = 4 * 1024
 )
 
 var (
-	// proxyNameRe 站点名（文件名一部分），同 backupNameRe
+	// proxyNameRe site name (part of the file name), same as backupNameRe
 	proxyNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	// proxyDomainRe 域名/通配符（server_name 单值）
+	// proxyDomainRe domain/wildcard (single server_name value)
 	proxyDomainRe = regexp.MustCompile(`^[A-Za-z0-9*.\-]{1,253}$`)
-	// proxyUpstreamRe 上游 host:port
+	// proxyUpstreamRe upstream host:port
 	proxyUpstreamRe = regexp.MustCompile(`^[A-Za-z0-9.:\-]{1,253}$`)
-	// proxyFileRe 片段文件名（列目录后过滤）
+	// proxyFileRe fragment file name (filter after listing the directory)
 	proxyFileRe = regexp.MustCompile(`^cockpit-site-([a-z0-9][a-z0-9_-]{0,63})\.conf$`)
 )
 
-// ProxySite 一个反代站点的声明
+// ProxySite declaration of one reverse-proxy site
 type ProxySite struct {
 	Name        string   `json:"name"`
 	ServerNames []string `json:"serverNames"`
@@ -53,7 +53,7 @@ type ProxySite struct {
 	Extra       string   `json:"extra,omitempty"`
 }
 
-// validate 站点参数校验（server 侧同规则，双端防御）
+// validate site parameter validation (the server side uses the same rules, defense on both ends)
 func (s *ProxySite) validate() error {
 	if !proxyNameRe.MatchString(s.Name) {
 		return fmt.Errorf("invalid site name %q", s.Name)
@@ -84,7 +84,7 @@ func (s *ProxySite) validate() error {
 	return nil
 }
 
-// Commander 外部命令执行抽象（测试注入用）
+// Commander abstraction for running external commands (for test injection)
 type Commander func(ctx context.Context, name string, args ...string) (stdout []byte, stderr []byte, err error)
 
 func defaultCommander(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
@@ -96,20 +96,20 @@ func defaultCommander(ctx context.Context, name string, args ...string) ([]byte,
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
-// NginxConfig provider 配置（测试注入）
+// NginxConfig provider configuration (for test injection)
 type NginxConfig struct {
-	ConfDir string    // 片段目录，默认 /etc/nginx/conf.d
-	Run     Commander // 命令执行器，默认 exec
+	ConfDir string    // fragment directory, default /etc/nginx/conf.d
+	Run     Commander // command runner, default exec
 }
 
-// NginxProvider Nginx 反代管理 Provider
+// NginxProvider Nginx reverse-proxy management Provider
 type NginxProvider struct {
 	confDir  string
 	run      Commander
-	baseline BaselineRecorder // 漂移基线挂钩（见 drift-design.md D7），nil 不记录
+	baseline BaselineRecorder // drift baseline hook (see drift-design.md D7), nil means no recording
 }
 
-// SetBaseline 注入漂移基线挂钩（providers.go 接线用）
+// SetBaseline injects the drift baseline hook (wired up in providers.go)
 func (p *NginxProvider) SetBaseline(b BaselineRecorder) { p.baseline = b }
 
 func NewNginxProvider(cfg NginxConfig) *NginxProvider {
@@ -164,7 +164,7 @@ func siteFromParams(params map[string]interface{}) (*ProxySite, error) {
 	return &site, nil
 }
 
-// DetectNginx 探测 nginx 可执行与版本；未安装返回空版本
+// DetectNginx probes the nginx executable and its version; returns an empty version when not installed
 func DetectNginx() (version string, ok bool) {
 	if _, err := exec.LookPath("nginx"); err != nil {
 		return "", false
@@ -175,7 +175,7 @@ func DetectNginx() (version string, ok bool) {
 	if err != nil && stderr == nil {
 		return "", false
 	}
-	// nginx -v 把版本打到 stderr：nginx version: nginx/1.24.0
+	// nginx -v prints the version to stderr: nginx version: nginx/1.24.0
 	line := strings.TrimSpace(string(stderr))
 	if _, ver, found := strings.Cut(line, "nginx/"); found {
 		return "nginx/" + strings.Fields(ver)[0], true
@@ -183,9 +183,9 @@ func DetectNginx() (version string, ok bool) {
 	return "nginx", true
 }
 
-// ============ RPC 实现 ============
+// ============ RPC implementation ============
 
-// Status nginx 安装状态概览
+// Status nginx installation status overview
 func (p *NginxProvider) Status() (interface{}, error) {
 	sites, err := p.loadSites()
 	if err != nil {
@@ -197,7 +197,7 @@ func (p *NginxProvider) Status() (interface{}, error) {
 	}
 	version, ok := DetectNginx()
 	return map[string]interface{}{
-		"backend":    "nginx", // web 状态卡按 backend 显示（M2 D16）
+		"backend":    "nginx", // the web status card renders by backend (M2 D16)
 		"installed":  ok,
 		"version":    version,
 		"confDir":    p.confDir,
@@ -206,7 +206,7 @@ func (p *NginxProvider) Status() (interface{}, error) {
 	}, nil
 }
 
-// Sites 列出 cockpit 名下站点（解析 meta 注释）
+// Sites lists the sites owned by cockpit (parses the meta comment)
 func (p *NginxProvider) Sites() (interface{}, error) {
 	sites, err := p.loadSites()
 	if err != nil {
@@ -226,7 +226,7 @@ func (p *NginxProvider) Sites() (interface{}, error) {
 	return map[string]interface{}{"sites": out}, nil
 }
 
-// GetSite 查看站点元数据与渲染后的配置全文
+// GetSite shows the site metadata plus the full rendered config
 func (p *NginxProvider) GetSite(name string) (interface{}, error) {
 	if !proxyNameRe.MatchString(name) {
 		return nil, fmt.Errorf("invalid site name %q", name)
@@ -242,8 +242,8 @@ func (p *NginxProvider) GetSite(name string) (interface{}, error) {
 	return map[string]interface{}{"name": name, "site": site, "content": string(content)}, nil
 }
 
-// ApplySite 校验 → nginx -t → 写片段 → reload；nginx -t 失败不落盘，
-// reload 失败回滚旧内容（D4）。
+// ApplySite validate -> nginx -t -> write fragment -> reload; an nginx -t failure writes nothing,
+// a reload failure rolls back the old content (D4).
 func (p *NginxProvider) ApplySite(site *ProxySite) (interface{}, error) {
 	if err := site.validate(); err != nil {
 		return nil, err
@@ -253,7 +253,7 @@ func (p *NginxProvider) ApplySite(site *ProxySite) (interface{}, error) {
 	}
 
 	path := p.sitePath(site.Name)
-	var previous []byte // nil = 原本不存在
+	var previous []byte // nil = did not exist before
 	if b, err := os.ReadFile(path); err == nil {
 		previous = b
 	}
@@ -262,23 +262,23 @@ func (p *NginxProvider) ApplySite(site *ProxySite) (interface{}, error) {
 		return nil, fmt.Errorf("write config: %w", err)
 	}
 	if err := p.reload(); err != nil {
-		// 回滚：原来有内容恢复之，原本没有则删掉新文件
+		// rollback: restore the original content if there was one, otherwise remove the new file
 		if previous != nil {
 			_ = os.WriteFile(path, previous, 0o644)
 		} else {
 			_ = os.Remove(path)
 		}
-		_ = p.reload() // 回滚后尽力恢复线上状态；失败也不再遮掩原错误
+		_ = p.reload() // best-effort restore of the live state after rollback; a failure no longer masks the original error
 		return nil, fmt.Errorf("reload failed (config rolled back): %w", err)
 	}
-	// 写入并 reload 成功后登记基线（基线 = 线上实际生效的内容，D8）
+	// record the baseline after write and reload succeeded (baseline = the content actually live, D8)
 	if p.baseline != nil {
 		p.baseline.Record("nginx", site.Name, written)
 	}
 	return map[string]interface{}{"name": site.Name, "file": filepath.Base(path)}, nil
 }
 
-// DeleteSite 删片段文件 → reload；reload 失败恢复文件
+// DeleteSite remove the fragment file -> reload; restore the file if reload fails
 func (p *NginxProvider) DeleteSite(name string) (interface{}, error) {
 	if !proxyNameRe.MatchString(name) {
 		return nil, fmt.Errorf("invalid site name %q", name)
@@ -302,13 +302,13 @@ func (p *NginxProvider) DeleteSite(name string) (interface{}, error) {
 	return map[string]interface{}{}, nil
 }
 
-// ============ 内部 ============
+// ============ internals ============
 
 func (p *NginxProvider) sitePath(name string) string {
 	return filepath.Join(p.confDir, "cockpit-site-"+name+".conf")
 }
 
-// loadSites 扫描片段目录，解析每个文件头部的 meta；损坏条目跳过
+// loadSites scans the fragment directory, parses the meta in each file header; corrupted entries are skipped
 func (p *NginxProvider) loadSites() ([]ProxySite, error) {
 	matches, err := filepath.Glob(filepath.Join(p.confDir, "cockpit-site-*.conf"))
 	if err != nil {
@@ -327,14 +327,14 @@ func (p *NginxProvider) loadSites() ([]ProxySite, error) {
 		}
 		site, err := parseMeta(b)
 		if err != nil {
-			continue // meta 损坏（可能被手工改过）不中断列表
+			continue // corrupted meta (possibly hand-edited) does not interrupt the listing
 		}
 		sites = append(sites, *site)
 	}
 	return sites, nil
 }
 
-// testConfig nginx -t 语法校验；失败带 stderr 摘要返回（不落盘的前提）
+// testConfig nginx -t syntax check; on failure returns a summary with stderr (the precondition for not writing)
 func (p *NginxProvider) testConfig() error {
 	ctx, cancel := context.WithTimeout(context.Background(), nginxTestTimeout)
 	defer cancel()
@@ -345,7 +345,7 @@ func (p *NginxProvider) testConfig() error {
 	return fmt.Errorf("nginx -t failed: %s", commandErrSummary(stderr, err))
 }
 
-// commandErrSummary 提取命令失败的可读摘要（stderr 优先，截断 2KB）
+// commandErrSummary extracts a readable summary of a command failure (stderr first, truncated to 2KB)
 func commandErrSummary(stderr []byte, err error) string {
 	summary := strings.TrimSpace(string(stderr))
 	if len(summary) > 2048 {
@@ -357,7 +357,7 @@ func commandErrSummary(stderr []byte, err error) string {
 	return summary
 }
 
-// reload 平滑重载：systemctl 优先，失败 fallback nginx -s reload（D5）
+// reload graceful reload: systemctl first, falling back to nginx -s reload on failure (D5)
 func (p *NginxProvider) reload() error {
 	ctx, cancel := context.WithTimeout(context.Background(), nginxTestTimeout)
 	defer cancel()
@@ -366,7 +366,7 @@ func (p *NginxProvider) reload() error {
 		if err == nil {
 			return nil
 		}
-		// 「单元不存在 / 无 systemd 运行」时改走信号，其余失败直接报错
+		// switch to the signal path on "unit does not exist / systemd not running"; other failures error out directly
 		if !systemctlMissing(string(stderr)) {
 			return fmt.Errorf("systemctl reload nginx: %s", commandErrSummary(stderr, err))
 		}
@@ -378,15 +378,15 @@ func (p *NginxProvider) reload() error {
 	return nil
 }
 
-// systemctlMissing systemctl reload 输出「没有该单元」类错误时改走信号
+// systemctlMissing switches to the signal path when systemctl reload reports "no such unit"-style errors
 func systemctlMissing(stderr string) bool {
 	s := strings.ToLower(stderr)
 	return strings.Contains(s, "not found") || strings.Contains(s, "不存在") ||
-		strings.Contains(s, "failed to connect") || // 无 systemd 运行（容器内）
-		strings.Contains(s, "not been booted") // systemctl 二进制在但 systemd 未运行（容器手装 systemd 包）
+		strings.Contains(s, "failed to connect") || // systemd not running (inside a container)
+		strings.Contains(s, "not been booted") // systemctl binary present but systemd not running (systemd package hand-installed in a container)
 }
 
-// parseMeta 从片段内容首行解析 meta 注释
+// parseMeta parses the meta comment from the first line of the fragment content
 func parseMeta(content []byte) (*ProxySite, error) {
 	text := string(content)
 	line := text
@@ -403,7 +403,7 @@ func parseMeta(content []byte) (*ProxySite, error) {
 	return &site, nil
 }
 
-// renderSite 渲染片段：首行 meta 注释 + server 块（https 时附带 80 跳转块）
+// renderSite renders a fragment: first-line meta comment + server block (with an 80-redirect block for https)
 func renderSite(s *ProxySite) string {
 	meta, _ := json.Marshal(s)
 	var b strings.Builder
@@ -412,7 +412,7 @@ func renderSite(s *ProxySite) string {
 	b.WriteString("\n\n")
 
 	if s.Scheme == "https" {
-		// 80 → https 301
+		// port 80 -> 301 to https
 		b.WriteString("server {\n    listen 80;\n")
 		for _, d := range s.ServerNames {
 			b.WriteString(fmt.Sprintf("    server_name %s;\n", d))

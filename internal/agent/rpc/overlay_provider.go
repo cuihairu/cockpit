@@ -15,23 +15,23 @@ import (
 
 // ============ Overlay Provider ============
 //
-// 组网工具运行态只读观测（见 docs/guide/overlay-design.md）：
-// ZeroTier / Tailscale / WireGuard 走本机 CLI，frp 走版本 + 进程 + 可选
-// admin API（COCKPIT_FRPC_ADMIN / COCKPIT_FRPS_ADMIN，host:port）。
-// 输出全部白名单构造（D6），单工具失败不影响其余（D5）。
+// Read-only observation of overlay-network tool runtime (see docs/guide/overlay-design.md):
+// ZeroTier / Tailscale / WireGuard go through local CLIs, frp goes through version + process + optional
+// admin API (COCKPIT_FRPC_ADMIN / COCKPIT_FRPS_ADMIN, host:port).
+// All output is whitelist-built (D6), one tool failing does not affect the others (D5).
 
 const (
-	// overlayCmdTimeout 单条 CLI 命令超时（D10）
+	// overlayCmdTimeout per CLI command timeout (D10)
 	overlayCmdTimeout = 5 * time.Second
-	// overlayMaxPeers 每工具 peers 输出上限（D5）
+	// overlayMaxPeers per-tool peers output cap (D5)
 	overlayMaxPeers = 200
-	// overlayMaxOutput 单命令输出上限
+	// overlayMaxOutput per-command output cap
 	overlayMaxOutput = 1 << 20
-	// overlayAdminTimeout frp admin API 超时
+	// overlayAdminTimeout frp admin API timeout
 	overlayAdminTimeout = 3 * time.Second
 )
 
-// overlay CLI 命令名做成变量仅为测试可注入
+// overlay CLI command names become variables only so tests can inject them
 var (
 	overlayZTCliBin     = "zerotier-cli"
 	overlayZTDaemonBin  = "zerotier-one"
@@ -43,14 +43,14 @@ var (
 	overlayPgrepBin     = "pgrep"
 )
 
-// OverlayProvider 组网工具观测
+// OverlayProvider overlay-network tool observation
 type OverlayProvider struct {
 	run Commander
-	// identityFn join/leave 成功后刷新身份（M3 D26），见 SetOverlayIdentityFn
+	// identityFn refreshes identity after a successful join/leave (M3 D26), see SetOverlayIdentityFn
 	identityFn func() map[string]interface{}
 }
 
-// NewOverlayProvider 创建 provider；run 为 nil 时使用真实命令执行
+// NewOverlayProvider creates the provider; uses real command execution when run is nil
 func NewOverlayProvider(run Commander) *OverlayProvider {
 	if run == nil {
 		run = defaultCommander
@@ -58,10 +58,10 @@ func NewOverlayProvider(run Commander) *OverlayProvider {
 	return &OverlayProvider{run: run}
 }
 
-// Type RPC provider 类型
+// Type RPC provider type
 func (p *OverlayProvider) Type() string { return "overlay" }
 
-// Call RPC 分发
+// Call RPC dispatch
 func (p *OverlayProvider) Call(action string, params map[string]interface{}) (interface{}, error) {
 	switch action {
 	case "status":
@@ -79,7 +79,7 @@ func (p *OverlayProvider) Call(action string, params map[string]interface{}) (in
 	}
 }
 
-// overlayTool 单工具观测快照（设计文档数据模型）
+// overlayTool per-tool observation snapshot (the design doc's data model)
 type overlayTool struct {
 	Tool       string                   `json:"tool"`
 	Status     string                   `json:"status"` // ok | degraded | error | unavailable
@@ -91,7 +91,7 @@ type overlayTool struct {
 	Extra      map[string]interface{}   `json:"extra,omitempty"`
 }
 
-// Status 一次返回全部工具快照
+// Status returns snapshots of all tools at once
 func (p *OverlayProvider) Status() (interface{}, error) {
 	tools := []overlayTool{
 		*p.readZeroTier(),
@@ -102,12 +102,12 @@ func (p *OverlayProvider) Status() (interface{}, error) {
 	return map[string]interface{}{"tools": tools}, nil
 }
 
-// toolCtx 单命令执行上下文
+// toolCtx execution context for a single command
 func toolCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), overlayCmdTimeout)
 }
 
-// degrade 将工具标记为 error 并附摘要
+// degrade marks the tool as error and attaches a summary
 func degrade(t *overlayTool, what string, err error) *overlayTool {
 	t.Status, t.Error = "error", what+": "+err.Error()
 	return t
@@ -115,8 +115,8 @@ func degrade(t *overlayTool, what string, err error) *overlayTool {
 
 // ============ ZeroTier ============
 
-// readZeroTier zerotier-cli -j info / listnetworks / listpeers。
-// 版本与 daemon 在线态取自 info（无需单独 -v，且天然校验 daemon 可达）。
+// readZeroTier zerotier-cli -j info / listnetworks / listpeers.
+// Version and daemon online state come from info (no separate -v needed, and it inherently checks daemon reachability).
 func (p *OverlayProvider) readZeroTier() *overlayTool {
 	t := &overlayTool{Tool: "zerotier", Status: "ok"}
 
@@ -160,8 +160,8 @@ func (p *OverlayProvider) readZeroTier() *overlayTool {
 
 // ============ Tailscale ============
 
-// readTailscale tailscale status --json --peers（旧版不认 --peers 时回退）。
-// 版本/本机网络取自同一份输出，Self 映射为一条 network。
+// readTailscale tailscale status --json --peers (falls back when older versions do not know --peers).
+// Version/local network come from the same output, Self maps to one network.
 func (p *OverlayProvider) readTailscale() *overlayTool {
 	t := &overlayTool{Tool: "tailscale", Status: "ok"}
 
@@ -170,7 +170,7 @@ func (p *OverlayProvider) readTailscale() *overlayTool {
 	out, _, err := p.run(ctx, overlayTailscaleBin, "status", "--json", "--peers")
 	if err != nil {
 		if !errors.Is(err, exec.ErrNotFound) {
-			// 旧版不认 --peers，回退基础形式再试一次
+			// older versions do not know --peers, retry once with the basic form
 			ctx2, cancel2 := toolCtx()
 			defer cancel2()
 			out, _, err = p.run(ctx2, overlayTailscaleBin, "status", "--json")
@@ -195,7 +195,7 @@ func (p *OverlayProvider) readTailscale() *overlayTool {
 
 // ============ WireGuard ============
 
-// readWireGuard wg show all dump。接口与 peer 全部来自同一份 dump。
+// readWireGuard wg show all dump. Interfaces and peers all come from the same dump.
 func (p *OverlayProvider) readWireGuard() *overlayTool {
 	t := &overlayTool{Tool: "wireguard", Status: "ok"}
 
@@ -205,8 +205,8 @@ func (p *OverlayProvider) readWireGuard() *overlayTool {
 	if err != nil {
 		return toolUnavailable(t, err)
 	}
-	// wireguard-tools 输出形如 "wireguard-tools v1.0.2020511"（Windows）或
-	// "wireguard-tools v1.0.2"（Linux），去掉前缀保留版本
+	// wireguard-tools output looks like "wireguard-tools v1.0.2020511" (Windows) or
+	// "wireguard-tools v1.0.2" (Linux); strip the prefix and keep the version
 	if v := strings.TrimSpace(string(out)); v != "" {
 		t.Version = strings.TrimPrefix(v, "wireguard-tools ")
 	}
@@ -223,9 +223,9 @@ func (p *OverlayProvider) readWireGuard() *overlayTool {
 
 // ============ frp ============
 
-// readFRP frpc/frps 版本 + 进程存活 + 可选 admin API（D7）。
-// 零配置即有基本观测；配置 COCKPIT_FRPC_ADMIN / COCKPIT_FRPS_ADMIN 后
-// 追加隧道级状态。
+// readFRP frpc/frps version + process liveness + optional admin API (D7).
+// Basic observation exists with zero config; after COCKPIT_FRPC_ADMIN / COCKPIT_FRPS_ADMIN is configured,
+// tunnel-level status is added on top.
 func (p *OverlayProvider) readFRP() *overlayTool {
 	t := &overlayTool{Tool: "frp", Status: "ok"}
 	extra := map[string]interface{}{}
@@ -234,7 +234,7 @@ func (p *OverlayProvider) readFRP() *overlayTool {
 	defer cancel()
 	out, _, frpcErr := p.run(ctx, overlayFrpcBin, "-v")
 	if frpcErr != nil {
-		// frpc 不可用，看 frps；两者都缺失时以 frpc 的错误分流 unavailable/error
+		// frpc is unavailable, check frps; when both are missing, frpc's error decides unavailable vs error
 		ctxF, cancelF := toolCtx()
 		defer cancelF()
 		out2, _, frpsErr := p.run(ctxF, overlayFrpsBin, "-v")
@@ -276,7 +276,7 @@ func (p *OverlayProvider) readFRP() *overlayTool {
 	return t
 }
 
-// processRunning pgrep -x 进程存活检查；pgrep 不存在或无匹配均视为未运行
+// processRunning pgrep -x process liveness check; a missing pgrep or no match both count as not running
 func (p *OverlayProvider) processRunning(name string) bool {
 	ctx, cancel := toolCtx()
 	defer cancel()
@@ -284,8 +284,8 @@ func (p *OverlayProvider) processRunning(name string) bool {
 	return err == nil
 }
 
-// fetchFRPAdminTunnelCount 从 frp admin API /api/status 统计隧道/代理条数。
-// 各版本返回结构有差异（顶层按类型分组的列表），此处只数行不透传原始结构。
+// fetchFRPAdminTunnelCount counts tunnel/proxy entries from the frp admin API /api/status.
+// Return structures differ across versions (top-level lists grouped by type), so this only counts rows and never passes through the raw structure.
 func fetchFRPAdminTunnelCount(addr string) (int, error) {
 	client := &http.Client{Timeout: overlayAdminTimeout}
 	url := "http://" + strings.TrimPrefix(strings.TrimPrefix(addr, "http://"), "https://") + "/api/status"
@@ -315,9 +315,9 @@ func fetchFRPAdminTunnelCount(addr string) (int, error) {
 	return count, nil
 }
 
-// fetchFRPSAdminProxyCount frps 管理面代理数：/api/serverinfo 的 proxyTypeCount
-// 求和。frps 没有 frpc 的 /api/status（真机 frp 0.61.2 实证 404——那是 frpc
-// 的路由），frps dashboard 的稳定路由是 /api/serverinfo。
+// fetchFRPSAdminProxyCount frps management-plane proxy count: the sum of /api/serverinfo's
+// proxyTypeCount. frps does not have frpc's /api/status (verified as 404 on a real frp 0.61.2 box -- that route
+// belongs to frpc); frps dashboard's stable route is /api/serverinfo.
 func fetchFRPSAdminProxyCount(addr string) (int, error) {
 	client := &http.Client{Timeout: overlayAdminTimeout}
 	url := "http://" + strings.TrimPrefix(strings.TrimPrefix(addr, "http://"), "https://") + "/api/serverinfo"
@@ -346,9 +346,9 @@ func fetchFRPSAdminProxyCount(addr string) (int, error) {
 	return count, nil
 }
 
-// ============ 小工具 ============
+// ============ small helpers ============
 
-// toolUnavailable 命令不存在 → unavailable（其余 → error）
+// toolUnavailable command not found -> unavailable (anything else -> error)
 func toolUnavailable(t *overlayTool, err error) *overlayTool {
 	if errors.Is(err, exec.ErrNotFound) || isNotFoundErr(err) {
 		t.Status = "unavailable"
@@ -357,13 +357,13 @@ func toolUnavailable(t *overlayTool, err error) *overlayTool {
 	return degrade(t, "execute", err)
 }
 
-// isNotFoundErr 判定注入 Commander 返回的 exec.Error（exec.LookPath 失败形态）
+// isNotFoundErr recognizes the exec.Error returned by an injected Commander (the exec.LookPath failure shape)
 func isNotFoundErr(err error) bool {
 	var execErr *exec.Error
 	return errors.As(err, &execErr) && errors.Is(execErr.Err, exec.ErrNotFound)
 }
 
-// toIfacePeers overlayPeer 切片 → 通用 map 切片（wireguard interfaces peers 复用结构）
+// toIfacePeers overlayPeer slice -> generic map slice (reused by wireguard interfaces peers)
 func toIfacePeers(peers []overlayPeer) []map[string]interface{} {
 	out := make([]map[string]interface{}, 0, len(peers))
 	for _, p := range peers {
@@ -400,7 +400,7 @@ func toIfacePeers(peers []overlayPeer) []map[string]interface{} {
 	return out
 }
 
-// clipPeers 截断 map 型 peers 列表
+// clipPeers truncates a map-typed peers list
 func clipPeers(peers []map[string]interface{}, max int) []map[string]interface{} {
 	if len(peers) > max {
 		return peers[:max]
@@ -408,7 +408,7 @@ func clipPeers(peers []map[string]interface{}, max int) []map[string]interface{}
 	return peers
 }
 
-// itoa 小整数转字符串（避免仅为一处引入 strconv）
+// itoa small integer to string (avoids pulling in strconv for a single call site)
 func itoa(n int) string {
 	return fmt.Sprintf("%d", n)
 }

@@ -8,12 +8,12 @@ import (
 	"time"
 )
 
-// ============ Overlay 输出解析 ============
+// ============ Overlay output parsing ============
 //
-// 全部为纯函数，输入 CLI/admin API 原始输出，输出白名单构造的展示结构
-// （D6）：wg dump 的私钥/预共享密钥列永不进入返回值。
+// All are pure functions: raw CLI/admin API output in, whitelist-built display structures
+// out (D6): the private-key/preshared-key columns of wg dump never enter the return values.
 
-// overlayPeer 对端节点（tools[].peers 与 interfaces[].peers 同构）
+// overlayPeer peer node (tools[].peers and interfaces[].peers share the same shape)
 type overlayPeer struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name,omitempty"`
@@ -27,7 +27,7 @@ type overlayPeer struct {
 	LastHandshake string   `json:"lastHandshake,omitempty"` // RFC3339 UTC
 }
 
-// clipOutput 输出截断保护（按行边界，同 logs 的纪律）
+// clipOutput output truncation guard (on line boundaries, same discipline as logs)
 func clipOutput(out []byte) []byte {
 	if len(out) <= overlayMaxOutput {
 		return out
@@ -41,7 +41,7 @@ func clipOutput(out []byte) []byte {
 
 // ============ ZeroTier ============
 
-// parseZeroTierInfo 解析 zerotier-cli -j info
+// parseZeroTierInfo parses zerotier-cli -j info
 func parseZeroTierInfo(out []byte) (version string, online bool, err error) {
 	var info struct {
 		Version string `json:"version"`
@@ -53,7 +53,7 @@ func parseZeroTierInfo(out []byte) (version string, online bool, err error) {
 	return info.Version, info.Online, nil
 }
 
-// parseZeroTierNetworks 解析 zerotier-cli -j listnetworks
+// parseZeroTierNetworks parses zerotier-cli -j listnetworks
 func parseZeroTierNetworks(out []byte) []map[string]interface{} {
 	var nets []struct {
 		NWID   string   `json:"nwid"`
@@ -80,9 +80,9 @@ func parseZeroTierNetworks(out []byte) []map[string]interface{} {
 	return result
 }
 
-// parseZeroTierPeers 解析 zerotier-cli -j listpeers。
-// online = 存在 active path；endpoint 取 preferred 且 active 的一条，
-// 否则取任一 active。
+// parseZeroTierPeers parses zerotier-cli -j listpeers.
+// online = an active path exists; endpoint takes the preferred and active one,
+// otherwise any active one.
 func parseZeroTierPeers(out []byte) []overlayPeer {
 	var peers []struct {
 		Address string `json:"address"`
@@ -126,8 +126,8 @@ func parseZeroTierPeers(out []byte) []overlayPeer {
 
 // ============ Tailscale ============
 
-// parseTailscaleStatus 解析 tailscale status --json。
-// Self 映射为一条 network，Peer map 展开为 peers。
+// parseTailscaleStatus parses tailscale status --json.
+// Self maps to one network, the Peer map expands into peers.
 func parseTailscaleStatus(out []byte) (version string, networks []map[string]interface{}, peers []overlayPeer, err error) {
 	var st struct {
 		Version      string `json:"Version"`
@@ -172,7 +172,7 @@ func parseTailscaleStatus(out []byte) (version string, networks []map[string]int
 		} else {
 			peer.ID = p.HostName
 		}
-		// zero time = 从未握手，不输出
+		// zero time = never handshaked, not emitted
 		if !p.LastHandshake.IsZero() && p.LastHandshake.Unix() > 0 {
 			peer.LastHandshake = p.LastHandshake.UTC().Format(time.RFC3339)
 		}
@@ -183,22 +183,22 @@ func parseTailscaleStatus(out []byte) (version string, networks []map[string]int
 
 // ============ WireGuard ============
 
-// wgHandshakeTime 最近握手被视为在线的窗口
+// wgHandshakeTime the window within which the latest handshake counts as online
 var wgHandshakeOnline = 3 * time.Minute
 
-// parseWGDump 解析 wg show all dump。
+// parseWGDump parses wg show all dump.
 //
-// dump 行格式（tab 分隔，首列为 interface 名）：
+// dump line format (tab separated, first column is the interface name):
 //
-//	interface 行: <iface> <private-key> <public-key> <listen-port> <fwmark>
-//	              （wireguard-tools v1.0.20200513+ 有 public-key 列；
-//	              旧版为 <iface> <private-key> <listen-port> <fwmark>）
-//	peer 行:      <iface> <public-key> <preshared-key> <endpoint>
+//	interface line: <iface> <private-key> <public-key> <listen-port> <fwmark>
+//	              (wireguard-tools v1.0.20200513+ has a public-key column;
+//	              older versions are <iface> <private-key> <listen-port> <fwmark>)
+//	peer line:      <iface> <public-key> <preshared-key> <endpoint>
 //	              <allowed-ips> <latest-handshake> <rx> <tx> <keepalive>
 //
-// 私钥与预共享密钥列（各行的敏感列）不进入返回值：interface 行只取
-// listen-port——fwmark 恒为末列，port 取倒数第二列，两代布局兼容
-// （字段数 >= 9 视为 peer 行，其余按 interface 行处理）。
+// the private-key and preshared-key columns (the sensitive column of each line) never enter the return values: the interface
+// line only takes listen-port -- fwmark is always the last column, port comes from the second-to-last, so both layouts work
+// (>= 9 fields counts as a peer line, the rest are handled as interface lines).
 func parseWGDump(out []byte, now time.Time) []map[string]interface{} {
 	type wgIface struct {
 		name   string
@@ -225,7 +225,7 @@ func parseWGDump(out []byte, now time.Time) []map[string]interface{} {
 			order = append(order, ifaceName)
 		}
 		if len(fields) >= 9 {
-			// peer 行：白名单取 [1]pubkey [3]endpoint [4]allowed [5]handshake [6]rx [7]tx
+			// peer line: whitelist takes [1]pubkey [3]endpoint [4]allowed [5]handshake [6]rx [7]tx
 			peer := overlayPeer{ID: fields[1], Endpoint: fields[3]}
 			if ips := fields[4]; ips != "" && ips != "(none)" {
 				peer.VirtualIPs = strings.Split(ips, ",")
@@ -238,9 +238,9 @@ func parseWGDump(out []byte, now time.Time) []map[string]interface{} {
 			iface.peers = append(iface.peers, peer)
 			continue
 		}
-		// interface 行：只取 listen-port（倒数第二列，fwmark 恒为末列——
-		// 新版布局 port 在 fields[3]、旧版在 fields[2]）；
-		// private-key/public-key 列丢弃
+		// interface line: only take listen-port (second-to-last column, fwmark is always the last column --
+		// new layout has port at fields[3], old layout at fields[2]);
+		// private-key/public-key columns are dropped
 		if len(fields) >= 3 {
 			iface.listen = fields[len(fields)-2]
 		}

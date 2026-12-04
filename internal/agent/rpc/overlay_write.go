@@ -10,70 +10,70 @@ import (
 	"time"
 )
 
-// ============ Overlay M3：网络加入/离开 + daemon 服务管理 ============
+// ============ Overlay M3: network join/leave + daemon service management ============
 //
-// 独立部署路线（overlay-design.md M3，D21-D27）：daemon 归 systemd，
-// agent 只管理不宿主——本文件只做 CLI/systemctl 的调用者与状态读取者，
-// 不 spawn/托管任何 daemon 进程。命令 argv 直传不过 shell（D10 纪律），
-// 写操作双端校验（server 先挡一道，这里再挡一道，D23）。
+// Standalone deployment route (overlay-design.md M3, D21-D27): daemons belong to systemd,
+// the agent only manages and never hosts -- this file is only a caller of CLI/systemctl and a reader of state,
+// it never spawns/hosts any daemon process. Command argv passes straight through without a shell (D10 discipline),
+// write operations are validated on both ends (the server blocks first, then here again, D23).
 
 const (
-	// overlayJoinTimeout join/leave/systemctl 单命令超时（D23/D27）
+	// overlayJoinTimeout per-command timeout for join/leave/systemctl (D23/D27)
 	overlayJoinTimeout = 5 * time.Second
 )
 
-// overlayZTNetIDRe ZeroTier 网络 ID：16 位 hex（与 server 端同规则，D23）
+// overlayZTNetIDRe ZeroTier network ID: 16 hex digits (same rule as the server side, D23)
 var overlayZTNetIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// overlayTailnetNameRe Tailscale tailnet 名：`-` 或完整 tailnet DNS 后缀
-// （≥2 级标签，小写字母数字、点/连字符，各级标签字母或数字开头）。
-// 整体锚定——交替分支若不整体加括号，`^-|xxx` 的后半段会退化成无锚
-// 子串匹配，任何含合法域名的字符串都能混过校验。server 端同规则（D24/D29）
+// overlayTailnetNameRe Tailscale tailnet name: `-` or a full tailnet DNS suffix
+// (>= 2 labels, lowercase alphanumerics, dots/hyphens, each label starting with a letter or digit).
+// Anchored as a whole -- if the alternation branches are not wrapped as one group, the latter half of `^-|xxx` degrades into an unanchored
+// substring match and any string containing a valid domain name could slip past validation. Same rule on the server side (D24/D29)
 var overlayTailnetNameRe = regexp.MustCompile(`^(-|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+)$`)
 
-// overlayDaemonUnit 工具 → systemd 单元名硬白名单（D27）。
-// 只允许这两个单元：overlay 页绝不能成为动任意 systemd 单元的口子
-// （通用 service provider 是给 /services 页的，权限资源不同）。
+// overlayDaemonUnit tool -> systemd unit-name hard whitelist (D27).
+// Only these two units are allowed: the overlay page must never become a door to touching arbitrary systemd units
+// (the generic service provider belongs to the /services page, a different permission resource).
 var overlayDaemonUnit = map[string]string{
 	"zerotier":  "zerotier-one.service",
 	"tailscale": "tailscaled.service",
 }
 
-// overlayServiceActions systemctl 动词白名单（D27）
+// overlayServiceActions systemctl verb whitelist (D27)
 var overlayServiceActions = map[string]bool{
 	"start": true, "stop": true, "enable": true, "disable": true,
 }
 
-// overlayDetectSystemd 平台 systemd 探测（var 仅为测试可注入，同上方
-// bin 名先例——CI 容器无 /run/systemd/system，daemon/service 的 systemd
-// 分支必须能脱离真机环境断言）
+// overlayDetectSystemd platform systemd probe (the var is only for test injection, same precedent as the
+// bin names above -- CI containers lack /run/systemd/system, so the systemd branches of daemon/service
+// must be assertable without a real machine)
 var overlayDetectSystemd = DetectSystemd
 
-// overlayStatusSnapshot join/leave 成功后回带快照的取数点（var 仅为测试
-// 可注入，同 overlayDetectSystemd 先例——Status 是全降级设计、从不返回
-// 错误，下方 refresh-failure 分支是防御性兜底，只有注入桩才能覆盖）
+// overlayStatusSnapshot fetch point that returns a snapshot after a successful join/leave (the var is only for
+// test injection, same precedent as overlayDetectSystemd -- Status is fully degrade-by-design and never returns
+// errors, the refresh-failure branch below is a defensive fallback that only a stub injection can cover)
 var overlayStatusSnapshot = func(p *OverlayProvider) (interface{}, error) { return p.Status() }
 
-// SetOverlayIdentityFn 注入 join/leave 成功后刷新身份用的提取函数
-// （D26；detector.OverlayIdentity 在 providers.go 注入）。未注入时
-// 响应不带 identity 键——server 跳过 registry 更新，其余语义不变。
+// SetOverlayIdentityFn injects the extractor used to refresh identity after a successful join/leave
+// (D26; detector.OverlayIdentity is injected in providers.go). When not injected the
+// response carries no identity key -- the server skips the registry update, all other semantics unchanged.
 func (p *OverlayProvider) SetOverlayIdentityFn(fn func() map[string]interface{}) {
 	p.identityFn = fn
 }
 
-// Join 加入网络：zerotier-cli join <16hex> / tailscale up（D23/D24）
+// Join joins a network: zerotier-cli join <16hex> / tailscale up (D23/D24)
 func (p *OverlayProvider) Join(tool, netID string) (interface{}, error) {
 	return p.changeNetwork("join", tool, netID)
 }
 
-// Leave 离开网络：zerotier-cli leave <16hex> / tailscale down（D23/D24）
+// Leave leaves a network: zerotier-cli leave <16hex> / tailscale down (D23/D24)
 func (p *OverlayProvider) Leave(tool, netID string) (interface{}, error) {
 	return p.changeNetwork("leave", tool, netID)
 }
 
-// changeNetwork join/leave 共同流程：校验 → 执行 → 回带最新快照 + 身份。
-// 失败不拉快照（命令都没成，快照只会掩盖错误）；成功回快照使前端免
-// 二次请求（D26）。
+// changeNetwork the shared join/leave flow: validate -> execute -> return the latest snapshot + identity.
+// On failure no snapshot is fetched (the command did not even succeed, a snapshot would only mask the error);
+// on success the snapshot comes back so the frontend avoids a second request (D26).
 func (p *OverlayProvider) changeNetwork(verb, tool, netID string) (interface{}, error) {
 	switch tool {
 	case "zerotier":
@@ -84,8 +84,8 @@ func (p *OverlayProvider) changeNetwork(verb, tool, netID string) (interface{}, 
 		if err != nil {
 			return nil, fmt.Errorf("zerotier-cli %s %s: %s", verb, netID, commandErrSummary(stderr, err))
 		}
-		// zerotier-cli 应答码：200 成功；101 = 已在网（leave 侧为 101 not
-		// joined），语义上都是幂等达成，不当失败（D23）
+		// zerotier-cli response codes: 200 success; 101 = already in the network (on the leave side it is 101 not
+		// joined); both are semantically idempotent success, not treated as failure (D23)
 		if code := strings.TrimSpace(string(out)); !strings.HasPrefix(code, "200") && !strings.HasPrefix(code, "101") {
 			return nil, fmt.Errorf("zerotier-cli %s %s: unexpected response %q", verb, netID, clipLine(code, 120))
 		}
@@ -94,14 +94,14 @@ func (p *OverlayProvider) changeNetwork(verb, tool, netID string) (interface{}, 
 			return nil, fmt.Errorf("invalid tailnet name %q", netID)
 		}
 		if verb == "leave" {
-			// down：断连但保留登录态，再 join 可回；绝不用 logout
-			// （清凭据 → 交互重认证，破坏性翻倍，D24）
+			// down: disconnects but keeps the login state, a later join can come back; never use logout
+			// (it clears credentials -> interactive re-authentication, doubly destructive, D24)
 			if _, stderr, err := p.overlayRun(overlayTailscaleBin, "down"); err != nil {
 				return nil, fmt.Errorf("tailscale down: %s", commandErrSummary(stderr, err))
 			}
 		} else {
-			// up 未登录时是交互式认证流（打印 auth URL 等浏览器），
-			// 非交互执行必挂——先验 BackendState，未登录拒绝并回引导（D24）
+			// up when not logged in is an interactive auth flow (prints the auth URL and waits for a browser),
+			// non-interactive execution always hangs -- check BackendState first, reject with guidance when not logged in (D24)
 			state, dnsName, err := p.tailscaleBackend()
 			if err != nil {
 				return nil, err
@@ -119,7 +119,7 @@ func (p *OverlayProvider) changeNetwork(verb, tool, netID string) (interface{}, 
 			}
 		}
 	default:
-		// wireguard/frp 无 join/leave 语义（D25），未知工具一并拒绝
+		// wireguard/frp have no join/leave semantics (D25), unknown tools are rejected the same way
 		return nil, fmt.Errorf("tool %s does not support join/leave (supported: zerotier, tailscale)", tool)
 	}
 
@@ -136,8 +136,8 @@ func (p *OverlayProvider) changeNetwork(verb, tool, netID string) (interface{}, 
 	return data, nil
 }
 
-// tailscaleBackend 读 BackendState 与 Self.DNSName（join 前置校验，D24）。
-// status 命令失败原样报错——前置检查失败就是不能 join，无需二次包装。
+// tailscaleBackend reads BackendState and Self.DNSName (pre-join validation, D24).
+// A failing status command is reported as-is -- if the pre-check fails, join simply cannot proceed; no re-wrapping needed.
 func (p *OverlayProvider) tailscaleBackend() (state, dnsName string, err error) {
 	out, stderr, err := p.overlayRun(overlayTailscaleBin, "status", "--json")
 	if err != nil {
@@ -158,11 +158,11 @@ func (p *OverlayProvider) tailscaleBackend() (state, dnsName string, err error) 
 	return st.BackendState, dnsName, nil
 }
 
-// tailnetFromDNSName 从 "host.tailnet-name.ts.net." 提取 tailnet DNS
-// 后缀（去掉主机名首段，剩 "tailnet-name.ts.net"，即 Tailscale 的 tailnet
-// 标识形态，与 join 入参 networkId 同口径）。标签不足 3 段（主机名 +
-// ≥2 段后缀都凑不齐）返回空串——调用方据此跳过一致性比较（旧版/自建
-// coordination server 的 DNSName 形态不保证，宁可不比不可错杀）。
+// tailnetFromDNSName extracts the tailnet DNS suffix from "host.tailnet-name.ts.net."
+// (drops the leading hostname segment, leaving "tailnet-name.ts.net", which is Tailscale's
+// tailnet identifier form, same convention as the join input networkId). Fewer than 3 labels
+// (hostname + >= 2 suffix segments cannot even be assembled) returns an empty string -- callers skip the consistency
+// comparison on that (the DNSName shape of legacy/self-hosted coordination servers is not guaranteed; better not to compare than to wrongly kill).
 func tailnetFromDNSName(dnsName string) string {
 	dnsName = strings.TrimSuffix(dnsName, ".")
 	parts := strings.Split(dnsName, ".")
@@ -172,8 +172,8 @@ func tailnetFromDNSName(dnsName string) string {
 	return strings.Join(parts[1:], ".")
 }
 
-// Daemon 读各工具 daemon/服务状态（D27）：CLI 存在性 + 版本 + systemd
-// 单元存在性与运行态。非 systemd 平台 unit 字段缺席（降级而非报错）。
+// Daemon reads each tool's daemon/service state (D27): CLI presence + version + systemd
+// unit existence and running state. On non-systemd platforms the unit fields are absent (degradation, not an error).
 func (p *OverlayProvider) Daemon() (interface{}, error) {
 	return map[string]interface{}{"tools": []map[string]interface{}{
 		p.daemonZeroTier(),
@@ -205,9 +205,9 @@ func (p *OverlayProvider) daemonTailscale() map[string]interface{} {
 	return m
 }
 
-// daemonBase 安装态 + systemd 单元态 + 缺装引导。installed 只判 CLI
-// （daemon 二进制与包同装，无独立探测价值——如 tailscale/tailscaled
-// 是两个路径但同一包，zerotier-cli 与 zerotier-one 同包）。
+// daemonBase install state + systemd unit state + missing-install guidance. installed only checks the CLI
+// (the daemon binary ships in the same package, no independent probe value -- e.g. tailscale/tailscaled
+// are two paths but one package, zerotier-cli and zerotier-one are the same package).
 func (p *OverlayProvider) daemonBase(tool, cliBin, daemonBin string) map[string]interface{} {
 	m := map[string]interface{}{"tool": tool, "installed": false}
 	if _, err := exec.LookPath(cliBin); err != nil {
@@ -221,7 +221,7 @@ func (p *OverlayProvider) daemonBase(tool, cliBin, daemonBin string) map[string]
 		return m
 	}
 	unit := overlayDaemonUnit[tool]
-	// is-enabled 对不存在单元退出码 1；先 cat 判存在，再取两态
+	// is-enabled exits 1 for a nonexistent unit; check existence with cat first, then take both states
 	if _, _, err := p.overlayRun("systemctl", "cat", unit); err == nil {
 		m["unitExists"] = true
 		m["active"] = p.systemdFlag("is-active", unit)
@@ -232,8 +232,8 @@ func (p *OverlayProvider) daemonBase(tool, cliBin, daemonBin string) map[string]
 	return m
 }
 
-// systemdFlag is-active/is-enabled 退出码 0 = true（inactive/disabled/
-// static 均非 0 退出，语义即 false，输出不参与判定）
+// systemdFlag is-active/is-enabled exit code 0 = true (inactive/disabled/
+// static all exit non-zero, semantically false, output does not participate in the decision)
 func (p *OverlayProvider) systemdFlag(verb, unit string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), overlayJoinTimeout)
 	defer cancel()
@@ -241,8 +241,8 @@ func (p *OverlayProvider) systemdFlag(verb, unit string) bool {
 	return err == nil
 }
 
-// Service 启停/自启管理（D27）：工具 → 单元名硬白名单 + 动词白名单，
-// argv 直传 systemctl。
+// Service start/stop/enable management (D27): tool -> unit-name hard whitelist + verb whitelist,
+// argv passed straight to systemctl.
 func (p *OverlayProvider) Service(tool, action string) (interface{}, error) {
 	unit, ok := overlayDaemonUnit[tool]
 	if !ok {
@@ -263,8 +263,8 @@ func (p *OverlayProvider) Service(tool, action string) (interface{}, error) {
 	return map[string]interface{}{"tool": tool, "unit": unit, "action": action}, nil
 }
 
-// overlayInstallGuide 缺装引导文案（静态字符串，不执行探测——agent
-// 包管理器形态各异，面板只做安装路径提示）
+// overlayInstallGuide missing-install guidance text (static strings, no probing executed -- agent
+// package managers vary in shape, the panel only hints at install paths)
 func overlayInstallGuide(tool string) string {
 	switch tool {
 	case "zerotier":
@@ -275,15 +275,15 @@ func overlayInstallGuide(tool string) string {
 	return ""
 }
 
-// overlayRun join/leave/service 的命令执行：argv 直传（D10），独立短超时。
-// 与读观测同一 Commander 注入点——测试注入假执行器即可断言 argv。
+// overlayRun command execution for join/leave/service: argv passed straight through (D10), separate short timeout.
+// Uses the same Commander injection point as read observation -- a test injects a fake executor and can assert argv.
 func (p *OverlayProvider) overlayRun(name string, args ...string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), overlayJoinTimeout)
 	defer cancel()
 	return p.run(ctx, name, args...)
 }
 
-// firstLine 输出首行（TrimSpace 后），全空返回 ""
+// firstLine first line of the output (after TrimSpace), returns "" when all blank
 func firstLine(out []byte) string {
 	s := strings.TrimSpace(string(out))
 	if s == "" {
@@ -295,7 +295,7 @@ func firstLine(out []byte) string {
 	return s
 }
 
-// clipLine 短摘要截断（错误文本用，避免把整段响应塞进错误消息）
+// clipLine truncates to a short summary (for error text, avoids stuffing the whole response into the error message)
 func clipLine(s string, n int) string {
 	if len(s) <= n {
 		return s

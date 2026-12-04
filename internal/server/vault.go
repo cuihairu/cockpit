@@ -10,13 +10,13 @@ import (
 	"github.com/cuihairu/cockpit/internal/vault"
 )
 
-// systemVaultAuditUser provider 级审计的用户名占位（进程自身操作，
-// 非 HTTP 请求发起；用户级动作由既有 vault-token 门单独审计）。
+// systemVaultAuditUser username placeholder for provider-level audit (operations by the process itself,
+// not initiated by an HTTP request; user-level actions are audited separately by the existing vault-token gate).
 const systemVaultAuditUser = "cockpit"
 
-// initVault 构建密码箱 provider（vault-design.md V4/V7）：默认 local，
-// 未知 provider 返回错误由启动路径终止进程（不降级）。本地实现挂
-// vault_entries 表（经同一 sqlite）与审计钩子。
+// initVault builds the vault provider (vault-design.md V4/V7): defaults to local,
+// an unknown provider returns an error and the startup path terminates the process (no degradation). The local implementation attaches to
+// the vault_entries table (via the same sqlite) and audit hooks.
 func initVault(cfg *config.VaultConfig, db *storage.DB, logger *audit.Logger) (vault.Provider, error) {
 	name := "local"
 	var ttl time.Duration
@@ -40,9 +40,9 @@ func initVault(cfg *config.VaultConfig, db *storage.DB, logger *audit.Logger) (v
 	vault.Register("local", func(map[string]string) (vault.Provider, error) {
 		return vault.NewLocal(db.Gorm(), ttl, hook)
 	})
-	// persona（只读 Connect API 实现，接口映射见 docs/guide/persona-vault-mapping.md）：
-	// endpoint/token/timeout 进 cfg map，session_ttl 未设回退全局；校验在
-	// NewPersona 内做（provider=persona 选中时启动即报错，fail-fast 不降级）。
+	// persona (read-only Connect API implementation, interface mapping see docs/guide/persona-vault-mapping.md):
+	// endpoint/token/timeout go into the cfg map, an unset session_ttl falls back to the global one; validation is done in
+	// NewPersona (when provider=persona is selected it errors at startup, fail-fast without degradation).
 	personaCfg := map[string]string{}
 	personaTTL := ttl
 	if cfg != nil && cfg.Providers != nil && cfg.Providers.Persona != nil {

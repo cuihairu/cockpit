@@ -8,11 +8,11 @@ import (
 	"syscall"
 )
 
-// newJobCmd 构造 unix 侧执行命令：sh -c，且进程组隔离——
-// CommandContext 默认只在超时时杀直接子进程（sh），sh 派生的孙进程
-// 会继续运行并把输出管道握到结束，CombinedOutput 因此无法按时返回。
-// Setpgid 让 sh 成为进程组首领，Cancel 改为杀整组：sleep 这类孙进程
-// 一并被 SIGKILL，管道立刻 EOF，超时语义才是真的超时。
+// newJobCmd builds the unix-side execution command: sh -c with process-group isolation —
+// by default CommandContext only kills the direct child (sh) on timeout; grandchildren spawned
+// by sh keep running and hold the output pipe open to the end, so CombinedOutput cannot return in time.
+// Setpgid makes sh the process-group leader and Cancel kills the whole group instead: grandchildren like sleep
+// get SIGKILLed too, the pipe hits EOF immediately, and the timeout semantics become a real timeout.
 func newJobCmd(ctx context.Context, command string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

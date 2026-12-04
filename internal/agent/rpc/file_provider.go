@@ -16,26 +16,26 @@ import (
 
 // ============ File Provider ============
 //
-// Agent 主机远程文件管理：浏览 / 分块读 / 写（覆盖与追加）/ 建目录 / 删除 /
-// 改名。全文件系统可见（Agent 本有终端，等价能力，见 file-manager-design.md D1），
-// 安全靠路径校验与 symlink 拒绝（D7）。全部同步 RPC——单块 ≤1MB 的分块模型
-// 把每次调用压在 30s 超时内，大文件由 server 循环分块拉取（下载流转发）。
+// Remote file management on the agent host: browse / chunked read / write (overwrite and append) / mkdir / delete /
+// rename. Whole filesystem visible (the agent has a terminal, an equivalent capability; see file-manager-design.md D1),
+// safety via path validation and symlink refusal (D7). All synchronous RPC — the ≤1MB chunk model keeps
+// each call within the 30s timeout; large files are pulled chunk-by-chunk in a server loop (download relay).
 
 const (
-	// fileReadChunkLimit file.read 单块字节上限（server 侧用 256KB 分块拉）
+	// fileReadChunkLimit file.read per-chunk byte limit (server pulls in 256KB chunks)
 	fileReadChunkLimit = 1024 * 1024
-	// fileWriteChunkLimit file.write 单块字节上限（base64 解码后）
+	// fileWriteChunkLimit file.write per-chunk byte limit (after base64 decoding)
 	fileWriteChunkLimit = 1024 * 1024
 )
 
-// FileReadChunkLimit / FileWriteChunkLimit 供 capability metadata 与 server 校验复用
+// FileReadChunkLimit / FileWriteChunkLimit shared by capability metadata and server-side validation
 func FileReadChunkLimit() int  { return fileReadChunkLimit }
 func FileWriteChunkLimit() int { return fileWriteChunkLimit }
 
-// fileNameRe rename 目标：纯文件名，不含路径分隔符
+// fileNameRe rename target: plain file name, no path separators
 var fileNameRe = regexp.MustCompile(`^[^/\x00]{1,255}$`)
 
-// FileProvider 远程文件管理 Provider（无状态，全平台注册）
+// FileProvider remote file management Provider (stateless, registered on all platforms)
 type FileProvider struct{}
 
 func NewFileProvider() *FileProvider { return &FileProvider{} }
@@ -67,8 +67,8 @@ func (p *FileProvider) Call(action string, params map[string]interface{}) (inter
 	}
 }
 
-// cleanAbsPath 路径安全校验：Clean 后必须是绝对路径且不为根目录。
-// 拒绝相对路径与 `..` 形态（Clean 已消解内部 `..`，残留者必然非绝对）。
+// cleanAbsPath path safety check: after Clean it must be absolute and not the root directory.
+// Rejects relative paths and `..` forms (Clean already dissolves inner `..`; anything left is necessarily non-absolute).
 func cleanAbsPath(path, what string) (string, error) {
 	cleaned := filepath.Clean(path)
 	if !filepath.IsAbs(cleaned) {
@@ -80,7 +80,7 @@ func cleanAbsPath(path, what string) (string, error) {
 	return cleaned, nil
 }
 
-// lstatEntry 取条目信息，symlink 返回链接目标（不跟随）
+// lstatEntry gets entry info; for symlinks returns the link target (does not follow)
 func lstatEntry(path string) (os.FileInfo, bool, string, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -96,7 +96,7 @@ func lstatEntry(path string) (os.FileInfo, bool, string, error) {
 	return info, isSymlink, target, nil
 }
 
-// List 列目录直属条目（不递归），目录优先 + 名称排序
+// List lists the direct entries of a directory (no recursion), directories first + name sort
 func (p *FileProvider) List(dir string) (interface{}, error) {
 	cleaned, err := cleanAbsPath(dir, "dir")
 	if err != nil {
@@ -111,7 +111,7 @@ func (p *FileProvider) List(dir string) (interface{}, error) {
 		full := filepath.Join(cleaned, e.Name())
 		info, isSymlink, target, err := lstatEntry(full)
 		if err != nil {
-			continue // 竞态删除等瞬时错误跳过
+			continue // skip transient errors such as removal by a race
 		}
 		isDir := info.IsDir()
 		uid, gid := fileStatOwner(full)
@@ -129,7 +129,7 @@ func (p *FileProvider) List(dir string) (interface{}, error) {
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i]["isDir"] != out[j]["isDir"] {
-			return out[i]["isDir"].(bool) // 目录在前
+			return out[i]["isDir"].(bool) // directories first
 		}
 		return out[i]["name"].(string) < out[j]["name"].(string)
 	})
@@ -139,7 +139,7 @@ func (p *FileProvider) List(dir string) (interface{}, error) {
 	}, nil
 }
 
-// Read 分块读普通文件（symlink 拒绝，D7）。与 backup.read 同构。
+// Read reads a chunk of a regular file (symlink refusal, D7). Same shape as backup.read.
 func (p *FileProvider) Read(params map[string]interface{}) (interface{}, error) {
 	path, err := cleanAbsPath(paramString(params, "path"), "path")
 	if err != nil {
@@ -187,8 +187,8 @@ func (p *FileProvider) Read(params map[string]interface{}) (interface{}, error) 
 	}, nil
 }
 
-// Write 写文件：truncate=true 覆盖/新建，false 追加（上传分块续传，文件须已存在）。
-// symlink 拒绝（防经链接写穿）；返回写入后的文件总大小。
+// Write writes a file: truncate=true overwrite/create, false append (chunked upload resume, file must exist).
+// Symlink refusal (prevents writing through the link); returns the total file size after writing.
 func (p *FileProvider) Write(params map[string]interface{}) (interface{}, error) {
 	path, err := cleanAbsPath(paramString(params, "path"), "path")
 	if err != nil {
@@ -211,8 +211,8 @@ func (p *FileProvider) Write(params map[string]interface{}) (interface{}, error)
 			return nil, fmt.Errorf("path is a directory: %s", path)
 		}
 	} else if os.IsNotExist(err) {
-		// 追加模式要求文件已存在：分块上传首块建文件，后续块若发现
-		// 目标丢失（被删/被移走），继续追加会产出损坏的文件碎片
+		// Append mode requires the file to exist: the first chunk of a chunked upload creates
+		// the file; if later chunks find the target gone (deleted/moved), appending would yield corrupt fragments
 		if !truncate {
 			return nil, fmt.Errorf("append target does not exist: %s", path)
 		}
@@ -223,8 +223,8 @@ func (p *FileProvider) Write(params map[string]interface{}) (interface{}, error)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create parent dir: %w", err)
 	}
-	// mode 可选：0/缺省 = 0644（既有行为）；白名单只放私钥 0600 与常规 0644，
-	// 防误设 0777 之类（ACME 部署用它写私钥，见 acme-design.md D14）
+	// mode optional: 0/omitted = 0644 (existing behavior); the whitelist allows only private-key 0600 and regular 0644,
+	// preventing accidental 0777 and the like (ACME deployment uses it to write private keys, see acme-design.md D14)
 	perm := os.FileMode(0o644)
 	explicit := false
 	if raw, ok := params["mode"]; ok && raw != nil && raw != float64(0) {
@@ -250,8 +250,8 @@ func (p *FileProvider) Write(params map[string]interface{}) (interface{}, error)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
 	}
-	// 已存在文件的权限不受 OpenFile perm 影响：显式 0600（私钥部署覆盖写）
-	// 需要补 chmod 落准；缺省路径不 chmod，保持既有行为（设备文件等特殊目标）
+	// Permissions of an existing file ignore the OpenFile perm: explicit 0600 (private-key deployment overwrite)
+	// needs a follow-up chmod to land; the default path skips chmod, preserving existing behavior (device files, other special targets)
 	if explicit {
 		if err := f.Chmod(perm); err != nil {
 			f.Close()
@@ -269,7 +269,7 @@ func (p *FileProvider) Write(params map[string]interface{}) (interface{}, error)
 	return map[string]interface{}{"size": info.Size()}, nil
 }
 
-// Mkdir 新建目录（支持多级）；已存在报错，防误把已有目录当新建
+// Mkdir creates a directory (multi-level supported); errors if it already exists, preventing mistaking an existing directory for a new one
 func (p *FileProvider) Mkdir(path string) (interface{}, error) {
 	cleaned, err := cleanAbsPath(path, "path")
 	if err != nil {
@@ -284,7 +284,7 @@ func (p *FileProvider) Mkdir(path string) (interface{}, error) {
 	return map[string]interface{}{}, nil
 }
 
-// Delete 删除文件或递归删目录；symlink 只删链接本身（Remove 不跟随）
+// Delete removes a file or recursively removes a directory; for symlinks only the link itself is removed (Remove does not follow)
 func (p *FileProvider) Delete(path string) (interface{}, error) {
 	cleaned, err := cleanAbsPath(path, "path")
 	if err != nil {
@@ -296,7 +296,7 @@ func (p *FileProvider) Delete(path string) (interface{}, error) {
 	return map[string]interface{}{}, nil
 }
 
-// Rename 同目录内改名：name 只允许纯文件名，目标已存在拒绝（不静默覆盖）
+// Rename renames within the same directory: name must be a plain file name; existing target rejected (no silent overwrite)
 func (p *FileProvider) Rename(path, name string) (interface{}, error) {
 	cleaned, err := cleanAbsPath(path, "path")
 	if err != nil {
@@ -315,13 +315,13 @@ func (p *FileProvider) Rename(path, name string) (interface{}, error) {
 	return map[string]interface{}{"path": target}, nil
 }
 
-// ============ 权限编辑（见 file-manager-design.md M4，D20-D21） ============
+// ============ Permission editing (see file-manager-design.md M4, D20-D21) ============
 
-// fileMaxID uid/gid 上限（uint32 语义）
+// fileMaxID uid/gid upper bound (uint32 semantics)
 const fileMaxID = 1<<32 - 1
 
-// chmodChownTarget 校验路径并拒绝 symlink（D7 延伸：对链接 chmod/chown
-// 会作用到目标，给「不跟随」纪律开例外）
+// chmodChownTarget validates the path and refuses symlinks (D7 extension: chmod/chown on
+// a link would act on its target, making an exception to the "do not follow" discipline)
 func chmodChownTarget(path string) (string, os.FileInfo, error) {
 	cleaned, err := cleanAbsPath(path, "path")
 	if err != nil {
@@ -337,7 +337,7 @@ func chmodChownTarget(path string) (string, os.FileInfo, error) {
 	return cleaned, info, nil
 }
 
-// numParam 取数字参数（JSON number 必为 float64），要求非负整数
+// numParam takes a numeric param (JSON numbers are always float64), requiring a non-negative integer
 func numParam(params map[string]interface{}, key string, max float64) (float64, error) {
 	raw, ok := params[key]
 	if !ok || raw == nil {
@@ -350,7 +350,7 @@ func numParam(params map[string]interface{}, key string, max float64) (float64, 
 	return v, nil
 }
 
-// Chmod 修改权限位（0-0o777，不碰 setuid/sticky）
+// Chmod changes permission bits (0-0o777, does not touch setuid/sticky)
 func (p *FileProvider) Chmod(params map[string]interface{}) (interface{}, error) {
 	cleaned, _, err := chmodChownTarget(paramString(params, "path"))
 	if err != nil {
@@ -366,7 +366,7 @@ func (p *FileProvider) Chmod(params map[string]interface{}) (interface{}, error)
 	return map[string]interface{}{"mode": fmt.Sprintf("%04o", int(mode))}, nil
 }
 
-// Chown 修改属主 uid/gid（不做用户名解析——跨机用户名空间不可靠）
+// Chown changes owner uid/gid (no username resolution — username namespaces are unreliable across machines)
 func (p *FileProvider) Chown(params map[string]interface{}) (interface{}, error) {
 	cleaned, _, err := chmodChownTarget(paramString(params, "path"))
 	if err != nil {
@@ -386,29 +386,29 @@ func (p *FileProvider) Chown(params map[string]interface{}) (interface{}, error)
 	return map[string]interface{}{"uid": int(uid), "gid": int(gid)}, nil
 }
 
-// ============ 文本搜索（见 file-manager-design.md M2，D10-D11） ============
+// ============ Text search (see file-manager-design.md M2, D10-D11) ============
 
 const (
-	// fileSearchMaxDepth 递归深度上限
+	// fileSearchMaxDepth recursion depth limit
 	fileSearchMaxDepth = 8
-	// fileSearchMaxFiles 扫描文件总数上限（防大目录树）
+	// fileSearchMaxFiles total scanned file limit (guards against large directory trees)
 	fileSearchMaxFiles = 5000
-	// fileSearchMaxMatches 命中条数上限（达到即停）
+	// fileSearchMaxMatches match count limit (stop once reached)
 	fileSearchMaxMatches = 200
-	// fileSearchMaxFileSize 单文件参与搜索的大小上限（与编辑器 read 上限一致）
+	// fileSearchMaxFileSize per-file size limit for participating in search (aligned with the editor read limit)
 	fileSearchMaxFileSize = 1024 * 1024
-	// fileSearchMaxQuery 关键词长度上限
+	// fileSearchMaxQuery keyword length limit
 	fileSearchMaxQuery = 256
-	// fileSearchLineMaxChars 命中行文本截断长度
+	// fileSearchLineMaxChars truncation length for matched line text
 	fileSearchLineMaxChars = 200
 )
 
-// fileSearchTimeout 单次搜索总超时（var：测试注入短超时以覆盖 deadline 分支）
+// fileSearchTimeout total timeout for a single search (var: tests inject a short timeout to cover the deadline branch)
 var fileSearchTimeout = 15 * time.Second
 
-// Search 目录内递归文本搜索：纯文本 contains（D10，防 ReDoS 与 logs grep 同纪律）、
-// 默认大小写不敏感；跳过 symlink/二进制/大文件（D11），各上限置 truncated。
-// 命中即停返回已得结果——搜索是浏览性质操作，部分结果同样可用。
+// Search recursive text search within a directory: plain-text contains (D10, ReDoS-proof, same discipline as logs grep),
+// case-insensitive by default; skips symlink/binary/large files (D11), setting truncated at each limit.
+// Stops at the match cap and returns what it has — search is a browsing-type operation; partial results are equally usable.
 func (p *FileProvider) Search(params map[string]interface{}) (interface{}, error) {
 	dir, err := cleanAbsPath(paramString(params, "dir"), "dir")
 	if err != nil {
@@ -441,30 +441,30 @@ func (p *FileProvider) Search(params map[string]interface{}) (interface{}, error
 	rootDepth := strings.Count(dir, string(filepath.Separator))
 	deadline := time.Now().Add(fileSearchTimeout)
 
-	// walkFn 只返回 nil/SkipAll/SkipDir，WalkDir 结果无需再检查
+	// walkFn only returns nil/SkipAll/SkipDir, so the WalkDir result needs no further checking
 	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil // 无权限目录等瞬时错误跳过，不中断整体搜索
+			return nil // skip transient errors like unreadable directories, do not abort the whole search
 		}
 		if time.Now().After(deadline) {
 			st.truncated = true
 			return filepath.SkipAll
 		}
-		// WalkDir 的 path 恒在 dir 之下，Rel 不会失败
+		// WalkDir's path is always under dir, so Rel cannot fail
 		rel, _ := filepath.Rel(dir, path)
 		if d.IsDir() {
 			base := d.Name()
 			if rel != "." && (base == ".git" || base == "node_modules") {
 				return filepath.SkipDir
 			}
-			// 深度按根目录的层级数起算，超限整枝跳过
+			// depth is counted from the root directory's level; over-limit subtrees are pruned
 			if rel != "." && strings.Count(path, string(filepath.Separator))-rootDepth > fileSearchMaxDepth {
 				st.truncated = true
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		// 只搜普通文件：symlink（WalkDir Lstat 语义）与设备等一律跳过（D7 延伸）
+		// only search regular files: symlinks (WalkDir Lstat semantics), devices, etc. are all skipped (D7 extension)
 		if !d.Type().IsRegular() {
 			return nil
 		}
@@ -480,7 +480,7 @@ func (p *FileProvider) Search(params map[string]interface{}) (interface{}, error
 		}
 		matches, scannedLine := searchInFile(path, needle, caseSensitive, maxResults-len(st.matches))
 		for _, m := range matches {
-			m["path"] = rel // 相对 dir 呈现
+			m["path"] = rel // presented relative to dir
 		}
 		st.matches = append(st.matches, matches...)
 		if scannedLine {
@@ -500,7 +500,7 @@ func (p *FileProvider) Search(params map[string]interface{}) (interface{}, error
 	}, nil
 }
 
-// searchInFile 单文件行扫描，返回命中（相对信息由调用方补）与是否二进制跳过
+// searchInFile scans one file line by line, returning matches (caller fills in the relative info) and whether it was skipped as binary
 func searchInFile(path, needle string, caseSensitive bool, budget int) (matches []map[string]interface{}, binarySkipped bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -508,7 +508,7 @@ func searchInFile(path, needle string, caseSensitive bool, budget int) (matches 
 	}
 	defer f.Close()
 
-	// 二进制探测：首 512 字节含 NUL 即跳过（git 同款启发式）
+	// binary detection: skip if the first 512 bytes contain NUL (same heuristic as git)
 	head := make([]byte, 512)
 	n, _ := f.Read(head)
 	if bytes.IndexByte(head[:n], 0) >= 0 {

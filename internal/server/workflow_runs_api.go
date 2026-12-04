@@ -1,5 +1,5 @@
-// Workflow run 台账/详情/取消 HTTP 面（自 api_workflow.go 按职责拆分）：
-// 台账与详情读取、取消（终态条件写 + 在途 step Job 联动击杀）。
+// Workflow run ledger/detail/cancel HTTP surface (split out from api_workflow.go by responsibility):
+// ledger and detail reads, cancel (terminal conditional write + in-flight step Job linked kill).
 package server
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// handleWorkflowRunsList 某定义的 run 台账
+// handleWorkflowRunsList the run ledger for a given definition
 func (s *Server) handleWorkflowRunsList(w http.ResponseWriter, r *http.Request, id string) {
 	if _, err := s.db.GetWorkflow(id); err != nil {
 		s.handleError(w, r, http.StatusNotFound, "workflow not found")
@@ -39,11 +39,11 @@ func (s *Server) handleWorkflowRunGet(w http.ResponseWriter, r *http.Request, id
 	s.writeJSON(w, http.StatusOK, toWorkflowRunView(run))
 }
 
-// handleWorkflowRunCancel 取消 run（W3 停推进 + M2c C8 击杀在途）：置
-// cancelled——编排器在下一步推进前检查该状态即停；在途 step Job 经
-// job.cancel 联动击杀（失控命令不再跑满超时），被击杀 Job 的回写命中
-// runWorkflowStep 的 C7 取消守卫，步骤快照记 cancelled + stopReason
-// "run cancelled"（与 F5 未跑目标同口径）。
+// handleWorkflowRunCancel cancel a run (W3 stop advance + M2c C8 kill in-flight): set
+// cancelled -- the orchestrator checks this status before advancing the next step and stops; in-flight step Jobs go through
+// job.cancel linked kill (a runaway command no longer runs to its full timeout), the killed Job's write-back hits
+// runWorkflowStep's C7 cancel guard, the step snapshot records cancelled + stopReason
+// "run cancelled" (same semantics as F5 not-run targets).
 func (s *Server) handleWorkflowRunCancel(w http.ResponseWriter, r *http.Request, id string) {
 	run, err := s.db.GetWorkflowRun(id)
 	if err != nil {
@@ -55,16 +55,16 @@ func (s *Server) handleWorkflowRunCancel(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	username := actorName(r)
-	// 审计写先于终态 UPDATE（写序不变式同 finishWorkflowRun：观察终态 ⟹
-	// 无 run 行后续写——本 handler 不再碰 run 行）
+	// Audit write precedes the terminal UPDATE (same write-order invariant as finishWorkflowRun: observing the terminal state implies
+	// no later write to the run row -- this handler no longer touches the run row)
 	s.audit.LogResource(username, audit.ActionWorkflowCancel, audit.ResourceWorkflow, id,
 		map[string]interface{}{"workflow": run.WorkflowName},
 		s.getClientIP(r), r.UserAgent())
 	run.Status = storage.WorkflowRunStatusCancelled
 	finished := time.Now()
 	run.FinishedAt = &finished
-	// 条件终态写（M2c，同 finishWorkflowRun 口径）：仅当仍 running 生效——
-	// 取消与步骤自然终态竞态下先落者胜，后到者如实 409
+	// Conditional terminal write (M2c, same semantics as finishWorkflowRun): only applies while still running --
+	// under the cancel vs. step-natural-terminal race the first to land wins, the latecomer gets an honest 409
 	hit, err := s.db.FinishWorkflowRun(id, storage.WorkflowRunStatusCancelled, finished)
 	if err != nil {
 		s.handleError(w, r, http.StatusInternalServerError, "failed to cancel run")
@@ -74,25 +74,25 @@ func (s *Server) handleWorkflowRunCancel(w http.ResponseWriter, r *http.Request,
 		s.handleError(w, r, http.StatusConflict, "run is not running")
 		return
 	}
-	// C8：联动击杀在途 step Job（最佳努力——个别目标不可达仅记日志，
-	// run 已落终态不回滚）
+	// C8: linked kill of in-flight step Jobs (best-effort -- unreachable individual targets only log,
+	// the run is already terminal and is not rolled back)
 	s.cancelRunJobs(id)
 	s.writeJSON(w, http.StatusOK, toWorkflowRunView(run))
 }
 
-// cancelRunJobs 击杀 run 的在途 step Job（M2c C8）：running 逐个 job.cancel +
-// 条件 UPDATE 落 cancelled；pending（建行未派发的微秒窗口）DB-only 条件取消，
-// 防取消后台账留无终态的孤儿 pending 行。不另发 cancel 审计（其 exec 回写
-// 已有 job_run 审计）。
+// cancelRunJobs kills a run's in-flight step Jobs (M2c C8): running ones get per-job job.cancel +
+// a conditional UPDATE to cancelled; pending (the microsecond window between row creation and dispatch) gets DB-only conditional cancel,
+// preventing the cancel ledger from leaving orphan pending rows with no terminal state. No separate cancel audit is emitted (its exec write-back
+// already has a job_run audit).
 func (s *Server) cancelRunJobs(runID string) {
 	s.cancelRunJobsStatus(runID, storage.JobStatusRunning)
 	s.cancelRunJobsStatus(runID, storage.JobStatusPending)
 }
 
-// cancelRunJobsStatus 击杀 run 的指定在途态 step Job：running 走 job.cancel +
-// 条件 UPDATE（C8 主体）；pending 直接条件取消即可，0 行命中说明恰好翻转为
-// running（取消与 dispatch 竞态）——落到 running 击杀路径兜底（C6 同款
-// fallthrough，agent 侧未知 ID 幂等，最坏 cancel 先于 exec 到达被无操作）。
+// cancelRunJobsStatus kills a run's step Jobs in a given in-flight status: running go through job.cancel +
+// a conditional UPDATE (the core of C8); pending can be directly conditionally cancelled, 0 rows hit means it just flipped to
+// running (cancel vs. dispatch race) -- the running kill path is the fallback (same C6-style
+// fallthrough, unknown IDs are idempotent on the agent side, worst case the cancel arrives before exec and is a no-op).
 func (s *Server) cancelRunJobsStatus(runID, status string) {
 	jobs, err := s.db.ListJobsFiltered(status, "", "", runID, 50)
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *Server) cancelRunJobsStatus(runID, status string) {
 			if hit == 1 {
 				continue
 			}
-			// 已翻转 running → RPC 击杀兜底
+			// flipped to running -> RPC kill fallback
 		}
 		if _, err := s.CallAgent(job.Target, jobCancelMethod,
 			map[string]interface{}{"id": job.ID}); err != nil {
@@ -123,7 +123,7 @@ func (s *Server) cancelRunJobsStatus(runID, status string) {
 	}
 }
 
-// actorName 提取请求用户名（无 auth 上下文回退 unknown；后台 goroutine 传 nil）
+// actorName extracts the request username (falls back to unknown with no auth context; background goroutines pass nil)
 func actorName(r *http.Request) string {
 	if r == nil {
 		return "workflow"

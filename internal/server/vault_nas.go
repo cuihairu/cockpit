@@ -6,13 +6,13 @@ import (
 	"time"
 )
 
-// nasVaultPrefix vault 条目前缀：nas/<name>（vault-design.md V6 第一波②）
+// nasVaultPrefix vault entry prefix: nas/<name> (vault-design.md V6 first wave 2)
 const nasVaultPrefix = "nas/"
 
-// vaultNasTargets 读 vault nas/ 条目，组装 agent 推送形状（与
-// COCKPIT_NAS_TARGETS JSON 同形，rpc.NasTarget）。vault provider 未配置
-// 返回 false（调用方区分「无 vault」与「vault 为空」）；单条读取失败降级跳过。
-// 明文只在返回值内存态流转，不落日志。
+// vaultNasTargets reads vault nas/ entries and assembles the agent push shape (the same
+// shape as COCKPIT_NAS_TARGETS JSON, rpc.NasTarget). If the vault provider is not configured
+// it returns false (callers distinguish "no vault" from "vault empty"); a single read failure degrades by skipping.
+// Plaintext only flows in-memory in the return value, never logged.
 func (s *Server) vaultNasTargets() ([]map[string]interface{}, bool) {
 	if s.vaultProvider == nil {
 		return nil, false
@@ -43,8 +43,8 @@ func (s *Server) vaultNasTargets() ([]map[string]interface{}, bool) {
 	return targets, true
 }
 
-// pushNasTargets vault nas/ 条目推送到单 agent（nas.set_targets RPC）。
-// agent 未注册 nas provider 时 RPC 报错降级 false（能力引导走注册响应）。
+// pushNasTargets pushes vault nas/ entries to a single agent (nas.set_targets RPC).
+// When the agent has not registered the nas provider the RPC errors and degrades to false (capability guidance goes through the registration response).
 func (s *Server) pushNasTargets(agentID string) bool {
 	targets, hasVault := s.vaultNasTargets()
 	if !hasVault || len(targets) == 0 {
@@ -56,16 +56,16 @@ func (s *Server) pushNasTargets(agentID string) bool {
 	return true
 }
 
-// pushNasTargetsAll 条目变更后对全部在线 agent 补推（fire-and-forget；
-// 离线 agent 下次注册时经注册响应拿到最新目标）。
+// pushNasTargetsAll re-pushes to all online agents after an entry change (fire-and-forget;
+// offline agents get the latest targets via the registration response on next registration).
 func (s *Server) pushNasTargetsAll() {
 	for _, a := range s.registry.List() {
 		s.pushNasTargets(a.ID)
 	}
 }
 
-// registerRespPayload 组装注册响应载荷；vault 里有 nas/ 条目时随响应下发
-// NAS 目标引导（vault-design.md V6），并在 agent 连接对象上打标（纳入巡检）。
+// registerRespPayload assembles the registration response payload; when the vault has nas/ entries it delivers
+// NAS target guidance with the response (vault-design.md V6), and marks the agent connection object (included in reconciliation).
 func (s *Server) registerRespPayload(agent *Agent) map[string]interface{} {
 	payload := map[string]interface{}{
 		"status":            "accepted",
@@ -80,7 +80,7 @@ func (s *Server) registerRespPayload(agent *Agent) map[string]interface{} {
 	return payload
 }
 
-// nasScanAgents NAS 巡检目标：声明 nas 能力或收到 vault 目标引导的 agent。
+// nasScanAgents NAS reconciliation targets: agents that declare the nas capability or received vault target guidance.
 func (s *Server) nasScanAgents() []*Agent {
 	var agents []*Agent
 	for _, a := range s.registry.List() {

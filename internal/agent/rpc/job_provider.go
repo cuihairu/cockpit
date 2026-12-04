@@ -9,27 +9,27 @@ import (
 	"time"
 )
 
-// Job Provider：控制面的统一执行通道（设计见 docs/guide/jobs-design.md）。
+// Job Provider: the control plane's unified execution channel (design in docs/guide/jobs-design.md).
 //
-// 当前仅含 exec：在 Agent 本机带超时执行一条命令，返回退出码与输出尾部
-// （截断上限与 server 侧 Job 行列对齐）。非零退出码与执行失败均以业务
-// 字段形式返回（exit_code / error），RPC 层不视为协议错误——server 据此
-// 落 job 状态（exit 0 → success，否则 failed，输出仍带回展示）。
+// Currently exec only: run one command with a timeout on the agent host, returning the exit code and the
+// output tail (truncation limit aligned with the server-side Job row). Both non-zero exit codes and execution
+// failures are returned as business fields (exit_code / error); the RPC layer does not treat them as protocol
+// errors — the server derives job state from them (exit 0 → success, otherwise failed, output still returned).
 type JobProvider struct {
 	mu       sync.Mutex            // guards sessions
-	sessions map[string]jobSession // jobId → ctx cancel；exec 期间持有，结束后注销
+	sessions map[string]jobSession // jobId → ctx cancel; held during exec, unregistered when done
 }
 
 type jobSession struct {
 	cancel context.CancelFunc
 }
 
-// NewJobProvider 创建 Job Provider（exec 平台无关，无条件注册）
+// NewJobProvider creates the Job Provider (exec is platform-agnostic, registered unconditionally)
 func NewJobProvider() *JobProvider { return &JobProvider{sessions: make(map[string]jobSession)} }
 
 func (p *JobProvider) Type() string { return "job" }
 
-// Call 分发 <job>.<action>；当前含 exec、cancel（M2c）
+// Call dispatches <job>.<action>; currently exec and cancel (M2c)
 func (p *JobProvider) Call(action string, params map[string]interface{}) (interface{}, error) {
 	switch action {
 	case "exec":
@@ -42,32 +42,32 @@ func (p *JobProvider) Call(action string, params map[string]interface{}) (interf
 }
 
 const (
-	// jobExecMaxTimeout 命令超时上限（秒），防误配把 agent 挂死
+	// jobExecMaxTimeout command timeout cap (seconds), prevents misconfig from hanging the agent
 	jobExecMaxTimeout = 300
-	// jobExecMaxCommand 命令长度上限
+	// jobExecMaxCommand command length cap
 	jobExecMaxCommand = 16 * 1024
-	// jobExecMaxOutput 输出保留上限：只留尾部（与 storage.JobMaxOutput 对齐）
+	// jobExecMaxOutput retained-output cap: keep the tail only (aligned with storage.JobMaxOutput)
 	jobExecMaxOutput = 64 * 1024
 )
 
-// ExecParams 入参：command（必填）、timeout_s（可选，缺省 60，上限
-// jobExecMaxTimeout）。其余字段忽略（保留给后续 job.* 动作）。
+// ExecParams input params: command (required), timeout_s (optional, default 60, cap
+// jobExecMaxTimeout). Other fields are ignored (reserved for future job.* actions).
 type ExecParams struct {
 	Command  string `json:"command"`
 	TimeoutS int    `json:"timeout_s"`
-	// ID 是 job 唯一标识（server 下发 job.exec 时必带，用于 cancel 定位句柄）。
-	// 旧版本 server 可能不传此字段；无 id 则不注册句柄表，cancel 幂等空操作。
+	// ID is the unique job identifier (required with job.exec from the server, used by cancel to
+	// locate the handle). Older servers may omit it; without an id no handle registers, cancel is an idempotent no-op.
 	ID string `json:"id,omitempty"`
 }
 
-// Exec 执行结果：exit_code（-1 = 启动失败/超时被杀）、output（截断尾部）、
-// truncated、error（异常说明，成功为空）、duration_ms
+// Exec result: exit_code (-1 = start failure/killed on timeout), output (truncated tail),
+// truncated, error (failure description, empty on success), duration_ms
 func (p *JobProvider) Exec(params map[string]interface{}) (interface{}, error) {
 	var ep ExecParams
 	if v, ok := params["command"].(string); ok {
 		ep.Command = v
 	}
-	// timeout_s 经 RPC JSON 解码为 float64；直调测试传 int。两者都收
+	// timeout_s decodes as float64 over RPC JSON; direct-call tests pass int. Accept both
 	if v, ok := params["timeout_s"].(float64); ok {
 		if v > 0 {
 			ep.TimeoutS = int(v)
@@ -77,7 +77,7 @@ func (p *JobProvider) Exec(params map[string]interface{}) (interface{}, error) {
 			ep.TimeoutS = v
 		}
 	}
-	// id 由 server 提供；存在性非硬依赖（旧调用不含 id 也合法）
+	// id is provided by the server; its presence is not a hard dependency (old calls without id are also valid)
 	if v, ok := params["id"].(string); ok {
 		ep.ID = v
 	}
@@ -97,11 +97,11 @@ func (p *JobProvider) Exec(params map[string]interface{}) (interface{}, error) {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(ep.TimeoutS)*time.Second)
-	// WithTimeout 的 timer 必须释放。即使 cmd 已返回，不 cancel 也会把
-	// timer 挂满 per-job 超时（G7）。
+	// The WithTimeout timer must be released. Even after cmd has returned, not canceling keeps
+	// the timer alive for the full per-job timeout (G7).
 	defer cancel()
 
-	// 按 id 注册句柄（取消信号查找用）；无 id 或注册冲突不阻塞主流程
+	// register the handle by id (used to find the cancel signal); no id or a registration conflict never blocks the main flow
 	p.registerSession(ep.ID, cancel)
 
 	cmd := newJobCmd(ctx, ep.Command)
@@ -110,11 +110,11 @@ func (p *JobProvider) Exec(params map[string]interface{}) (interface{}, error) {
 	out, err := cmd.CombinedOutput()
 	duration := time.Since(start)
 
-	// 注销句柄（无论成功/失败/超时）。注意：注销前不再调用 cancel，cmd 已
-	// 终结上下文；注销顺序 LIFO（注册先 → 注销先）
+	// unregister the handle (success/failure/timeout alike). Note: do not call cancel before unregistering, cmd has
+	// already terminated the context; unregistering is LIFO (first registered → first unregistered)
 	p.unregisterSession(ep.ID)
 
-	// 截断到尾部（保留末尾 64KB——错误信息通常在尾部）
+	// truncate to the tail (keep the last 64KB — error info is usually at the tail)
 	truncated := false
 	if len(out) > jobExecMaxOutput {
 		out = out[len(out)-jobExecMaxOutput:]
@@ -142,13 +142,13 @@ func (p *JobProvider) Exec(params map[string]interface{}) (interface{}, error) {
 		}
 		return res, nil
 	}
-	// 正常结束时 CombinedOutput 可能为空；退出码 0
+	// on normal completion CombinedOutput may be empty; exit code 0
 	res["exit_code"] = 0
 	return res, nil
 }
 
-// Cancel 终止在途 job（C1-C5）：按 id 找到 ctx cancel 并触发之（进程组 SIGKILL）；
-// 未知 id 返回成功空操作（幂等语义，C5）——让 server 无法区分「已停」与「早已结束」。
+// Cancel terminates an in-flight job (C1-C5): find the ctx cancel by id and trigger it (process-group SIGKILL);
+// an unknown id returns a successful no-op (idempotent semantics, C5) — the server cannot tell "just stopped" from "long finished".
 func (p *JobProvider) Cancel(params map[string]interface{}) (interface{}, error) {
 	id, _ := params["id"].(string)
 	if id == "" {
@@ -158,14 +158,14 @@ func (p *JobProvider) Cancel(params map[string]interface{}) (interface{}, error)
 	sess, ok := p.sessions[id]
 	p.mu.Unlock()
 	if !ok {
-		// 已注销（exec 自然结束）或未注册（无 id 的旧调用）；幂等成功
+		// already unregistered (exec finished naturally) or never registered (old calls without id); idempotent success
 		return map[string]interface{}{"cancelled": false}, nil
 	}
 	sess.cancel()
 	return map[string]interface{}{"cancelled": true}, nil
 }
 
-// registerSession 将 exec 的 ctx cancel 注入句柄表（线程安全）；id 为空或已存在即忽略。
+// registerSession injects the exec ctx cancel into the handle table (thread-safe); empty or duplicate id is ignored.
 func (p *JobProvider) registerSession(id string, cancel context.CancelFunc) {
 	if id == "" {
 		return
@@ -177,7 +177,7 @@ func (p *JobProvider) registerSession(id string, cancel context.CancelFunc) {
 	}
 }
 
-// unregisterSession 移除句柄表条目（exec 结束后调用）。
+// unregisterSession removes the handle table entry (called after exec finishes).
 func (p *JobProvider) unregisterSession(id string) {
 	if id == "" {
 		return
@@ -187,7 +187,7 @@ func (p *JobProvider) unregisterSession(id string) {
 	delete(p.sessions, id)
 }
 
-// trimExecErr 错误串瘦身（exec 错误可能带完整命令原文与路径噪音）
+// trimExecErr slims the error string (exec errors may carry the full original command and path noise)
 func trimExecErr(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 512 {

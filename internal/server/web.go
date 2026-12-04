@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// spaHandler 返回静态文件 handler，未配置 StaticDir 时返回 API 提示
+// spaHandler returns the static file handler, or an API hint when StaticDir is not configured
 func (s *Server) spaHandler() http.Handler {
 	staticDir := s.staticDir()
 	if staticDir == "" {
@@ -24,13 +24,13 @@ func (s *Server) spaHandler() http.Handler {
 	fileServer := http.FileServer(http.Dir(staticDir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		// 跳过 API 和 WebSocket 路径
+		// Skip API and WebSocket paths
 		if strings.HasPrefix(path, "/api/") || path == "/ws" {
 			http.NotFound(w, r)
 			return
 		}
 
-		// 清理路径，防止目录遍历
+		// Clean the path to prevent directory traversal
 		cleanPath := filepath.Clean(strings.TrimPrefix(path, "/"))
 		if cleanPath == "." || cleanPath == ".." {
 			cleanPath = "index.html"
@@ -38,7 +38,7 @@ func (s *Server) spaHandler() http.Handler {
 
 		fsPath := filepath.Join(staticDir, cleanPath)
 		if info, err := os.Stat(fsPath); err == nil && !info.IsDir() {
-			// index.html 不缓存（SPA 入口，hash 变了旧页面就废了）
+			// index.html is not cached (SPA entry point; once the hash changes the old page is dead)
 			if cleanPath == "index.html" {
 				w.Header().Set("Cache-Control", "no-cache")
 			}
@@ -46,14 +46,14 @@ func (s *Server) spaHandler() http.Handler {
 			return
 		}
 
-		// SPA fallback: 文件不存在则返回 index.html（不缓存）
+		// SPA fallback: if the file does not exist, return index.html (uncached)
 		w.Header().Set("Cache-Control", "no-cache")
 		r.URL.Path = "/"
 		fileServer.ServeHTTP(w, r)
 	})
 }
 
-// staticDir 获取静态文件目录，优先环境变量，其次配置文件
+// staticDir returns the static file directory, preferring the environment variable, then the config file
 func (s *Server) staticDir() string {
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
 		return dir

@@ -14,30 +14,30 @@ import (
 
 // ============ Logs Provider ============
 //
-// 远程日志查询器（见 logs-design.md）：查询式（pull 型），agent 不采集不存储，
-// 每次查询实时执行 journalctl / docker logs。源名单白名单校验 + argv 直传
-// 不经 shell（D5 纵深防御），输出经 grep 过滤与 1MB 截断。
+// Remote log query provider (see logs-design.md): query-style (pull), the agent neither collects nor stores,
+// each query runs journalctl / docker logs live. Source name whitelist validation + argv passed
+// directly, no shell (D5 defense in depth), output goes through grep filtering and 1MB truncation.
 
 const (
-	// logsMaxBytes 单次查询输出上限（超限截断到最后一行边界）
+	// logsMaxBytes per-query output cap (over-limit truncation lands at the last line boundary)
 	logsMaxBytes = 1 << 20
-	// logsDefaultTail / logsMaxTail 默认与最大返回行数
+	// logsDefaultTail / logsMaxTail default and max number of returned lines
 	logsDefaultTail = 200
 	logsMaxTail     = 2000
-	// logsMaxSinceMinutes since 上限（1440 = 24h），0 表示不限
+	// logsMaxSinceMinutes since cap (1440 = 24h), 0 means unlimited
 	logsMaxSinceMinutes = 1440
-	// logsMaxGrep 关键词长度上限
+	// logsMaxGrep keyword length cap
 	logsMaxGrep = 256
 )
 
-// logsCmdTimeout 单次查询/枚举命令超时
+// logsCmdTimeout per-query / enumeration command timeout
 const logsCmdTimeout = 30 * time.Second
 
-// logsSourceRe 日志源白名单：systemd unit 名（nginx.service / user@1000.service）
-// 与 docker 容器名（web-1）；不含斜杠/空白/shell 元字符
+// logsSourceRe log source whitelist: systemd unit names (nginx.service / user@1000.service)
+// and docker container names (web-1); no slashes/whitespace/shell metacharacters
 var logsSourceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{0,127}$`)
 
-// LogsQuery 一次日志查询的声明
+// LogsQuery a declaration of a single log query
 type LogsQuery struct {
 	Type         string `json:"type"` // systemd / docker
 	Source       string `json:"source"`
@@ -46,7 +46,7 @@ type LogsQuery struct {
 	Grep         string `json:"grep"`
 }
 
-// validate 查询参数校验（server 侧同规则，双端防御）
+// validate query parameter validation (same rules on the server side, defense on both ends)
 func (q *LogsQuery) validate() error {
 	if q.Type != "systemd" && q.Type != "docker" {
 		return fmt.Errorf("type must be systemd or docker, got %q", q.Type)
@@ -72,15 +72,15 @@ func (q *LogsQuery) validate() error {
 	return nil
 }
 
-// LogsProvider 日志查询 Provider
+// LogsProvider the log query Provider
 type LogsProvider struct {
 	run Commander
-	// detect 可注入的源探测（默认 DetectLogs 的 LookPath），测试用
+	// detect injectable source probing (defaults to DetectLogs' LookPath), used by tests
 	detect func() (journalctl, docker bool)
-	// fs 实时尾随会话状态（见 logs_follow.go，M2）
+	// fs real-time follow session state (see logs_follow.go, M2)
 	fs *followState
-	// followCmdFn 跟随命令构造（默认 startFollowCmd 走真实 journalctl/docker），
-	// 测试注入假命令
+	// followCmdFn follow command construction (defaults to startFollowCmd driving the real journalctl/docker),
+	// tests inject a fake command
 	followCmdFn func(ctx context.Context, q *LogsQuery) (*exec.Cmd, *bufio.Reader, error)
 }
 
@@ -123,7 +123,7 @@ func (p *LogsProvider) Call(action string, params map[string]interface{}) (inter
 	}
 }
 
-// queryFromMap JSON 反序列化后的 map 形状 → LogsQuery（数字可能为 float64）
+// queryFromMap the map shape after JSON deserialization → LogsQuery (numbers may be float64)
 func queryFromMap(raw map[string]interface{}) (*LogsQuery, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
@@ -136,7 +136,7 @@ func queryFromMap(raw map[string]interface{}) (*LogsQuery, error) {
 	return &q, nil
 }
 
-// DetectLogs 探测 journalctl 与 docker 可用性
+// DetectLogs probes journalctl and docker availability
 func DetectLogs() (journalctl, docker bool) {
 	_, err := exec.LookPath("journalctl")
 	journalctl = err == nil
@@ -145,21 +145,21 @@ func DetectLogs() (journalctl, docker bool) {
 	return
 }
 
-// LogsAvailable 任一日志源可用（capability 探测用）
+// LogsAvailable whether any log source is available (for capability probing)
 func LogsAvailable() bool {
 	j, d := DetectLogs()
 	return j || d
 }
 
-// ============ RPC 实现 ============
+// ============ RPC implementation ============
 
-// Status 两类日志源可用性
+// Status availability of the two log source classes
 func (p *LogsProvider) Status() (interface{}, error) {
 	j, d := p.detect()
 	return map[string]interface{}{"journalctl": j, "docker": d}, nil
 }
 
-// Sources 运行中的 systemd 服务与 docker 容器（D10：只列运行中对象）
+// Sources running systemd services and docker containers (D10: only running objects listed)
 func (p *LogsProvider) Sources() (interface{}, error) {
 	result := map[string]interface{}{"systemd": []string{}, "docker": []string{}}
 
@@ -210,7 +210,7 @@ func (p *LogsProvider) listDockerContainers() ([]string, error) {
 	return names, nil
 }
 
-// parseFirstColumn 逐行取第一列，跳过空行（systemctl --no-legend --plain 输出）
+// parseFirstColumn takes the first column line by line, skipping empty lines (systemctl --no-legend --plain output)
 func parseFirstColumn(out string) []string {
 	var items []string
 	for _, line := range strings.Split(out, "\n") {
@@ -222,7 +222,7 @@ func parseFirstColumn(out string) []string {
 	return items
 }
 
-// Query 执行日志查询：命令构造 → 输出读取 → grep 过滤 → 截断（D4/D5）
+// Query runs a log query: command construction → output reading → grep filtering → truncation (D4/D5)
 func (p *LogsProvider) Query(q *LogsQuery) (interface{}, error) {
 	if err := q.validate(); err != nil {
 		return nil, err
@@ -237,7 +237,7 @@ func (p *LogsProvider) Query(q *LogsQuery) (interface{}, error) {
 	truncated := false
 	if len(lines) > logsMaxBytes {
 		cut := lines[:logsMaxBytes]
-		// 截断到最后一行边界（不含残行）
+		// truncate to the last line boundary (no partial line)
 		if idx := strings.LastIndexByte(cut, '\n'); idx > 0 {
 			cut = cut[:idx+1]
 		}
@@ -247,7 +247,7 @@ func (p *LogsProvider) Query(q *LogsQuery) (interface{}, error) {
 	return map[string]interface{}{"lines": lines, "truncated": truncated}, nil
 }
 
-// execQuery 按源类型构造并执行命令
+// execQuery constructs and runs the command by source type
 func (p *LogsProvider) execQuery(q *LogsQuery) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), logsCmdTimeout)
 	defer cancel()
@@ -271,8 +271,8 @@ func (p *LogsProvider) execQuery(q *LogsQuery) ([]byte, error) {
 	args = append(args, q.Source)
 	out, stderr, err := p.run(ctx, "docker", args...)
 	if err != nil {
-		// 容器已停止时 docker logs 仍能输出历史日志（exit 非零但 stdout 有内容）；
-		// 有输出就不当错误，避免查不到刚挂掉的容器
+		// when a container has stopped, docker logs can still output historical logs (non-zero exit but
+		// stdout has content); if there is output do not treat it as an error, so a just-died container stays queryable
 		if len(out) > 0 {
 			return out, nil
 		}
@@ -281,7 +281,7 @@ func (p *LogsProvider) execQuery(q *LogsQuery) ([]byte, error) {
 	return out, nil
 }
 
-// filter 逐行 contains 过滤；无关键词原样返回
+// filter per-line contains filtering; with no keyword, return as-is
 func (p *LogsProvider) filter(text, grep string) string {
 	if grep == "" {
 		return text

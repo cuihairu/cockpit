@@ -12,7 +12,7 @@ type OpenWrtProvider struct {
 	client *openwrt.Client
 }
 
-// NewOpenWrtProvider 创建 OpenWrt Provider
+// NewOpenWrtProvider creates the OpenWrt Provider
 func NewOpenWrtProvider(host string, port int, username, password string) *OpenWrtProvider {
 	cfg := openwrt.Config{
 		Host:        host,

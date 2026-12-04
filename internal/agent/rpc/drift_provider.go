@@ -15,53 +15,53 @@ import (
 	"time"
 )
 
-// 防漂移检测（见 docs/guide/drift-design.md）：
-// 基线 = cockpit 面板最后一次成功写入的内容（写路径挂钩 Record），检查时
-// 实时读盘比对 sha256。agent 本地 JSON 存储，server 不落库纯转发。
+// Drift detection (see docs/guide/drift-design.md):
+// baseline = the content of the last successful write from the cockpit panel (hooked on the write path via Record);
+// checks read the disk live and compare sha256. Stored as local JSON on the agent; the server just forwards, no DB.
 
-// baseline 文件默认路径（COCKPIT_DRIFT_BASELINE 覆盖）
+// baseline file default path (overridden by COCKPIT_DRIFT_BASELINE)
 const driftBaselineDefaultPath = "/var/lib/cockpit/drift-baseline.json"
 
-// drift check 单命令超时（仅 crontab -l 一处外呼）
+// drift check per-command timeout (only one external call, crontab -l)
 const driftCmdTimeout = 10 * time.Second
 
-// Record 存原文上限：超过只存 hash（diff 时报「基线过大无原文」），基线文件不膨胀
+// Record content storage cap: beyond it only the hash is stored (diff reports "baseline too large, no content"), the baseline file does not bloat
 const driftBaselineContentMax = 256 << 10
 
-// drift.diff 单侧内容上限（超过拒绝，避免 RPC 大包与前端渲染失控）
+// drift.diff per-side content cap (rejected beyond it, avoiding huge RPC payloads and runaway frontend rendering)
 const driftDiffMaxBytes = 256 << 10
 
-// drift.diff name 长度上限（server 同规则校验，双端防御）
+// drift.diff name length cap (validated by the same rule on server, defense on both ends)
 const driftMaxNameLen = 128
 
-// BaselineEntry 单条基线；Content 为写入时的原文（diff 视图用，omitempty
-// 兼容旧版本基线——旧记录无原文，drift.diff 明确报错引导重新保存）
+// BaselineEntry one baseline entry; Content is the verbatim content at write time (for the diff view; omitempty
+// for compatibility with old baselines — old records have no content, drift.diff errors explicitly and guides re-saving)
 type BaselineEntry struct {
 	SHA256    string `json:"sha256"`
 	UpdatedAt int64  `json:"updated_at"`
 	Content   string `json:"content,omitempty"`
 }
 
-// baselineFile 基线文件结构
+// baselineFile baseline file structure
 type baselineFile struct {
 	Version int                      `json:"version"`
 	Entries map[string]BaselineEntry `json:"entries"`
 }
 
-// BaselineRecorder 写路径挂钩接口：provider 写成功后 Record、删除成功后
-// Forget。实现必须并发安全且**不得让业务写路径失败**（内部吞错记日志）。
+// BaselineRecorder write-path hook interface: Record after a provider write succeeds, Forget after a
+// delete succeeds. Implementations must be concurrency-safe and **must never make the business write path fail** (swallow errors internally and log).
 type BaselineRecorder interface {
 	Record(kind, name string, content []byte)
 	Forget(kind, name string)
 }
 
-// DriftBaseline 基线存储：mutex + 临时文件 rename 原子替换
+// DriftBaseline baseline store: mutex + atomic replacement via temp-file rename
 type DriftBaseline struct {
 	mu   sync.Mutex
 	path string
 }
 
-// NewDriftBaseline path 为空时用默认路径（含 env 覆盖）
+// NewDriftBaseline uses the default path when path is empty (including env override)
 func NewDriftBaseline(path string) *DriftBaseline {
 	if path == "" {
 		path = os.Getenv("COCKPIT_DRIFT_BASELINE")
@@ -72,8 +72,8 @@ func NewDriftBaseline(path string) *DriftBaseline {
 	return &DriftBaseline{path: path}
 }
 
-// Record 记录/更新条目；失败仅记日志（写路径成功不能被基线失败拖垮）。
-// 原文随 hash 一并保存（diff 视图用，M3/D19）；超过上限只存 hash。
+// Record records/updates an entry; failure only logs (a successful write path must not be dragged down by baseline failure).
+// Content is stored along with the hash (for the diff view, M3/D19); beyond the cap only the hash is stored.
 func (b *DriftBaseline) Record(kind, name string, content []byte) {
 	sum := sha256.Sum256(content)
 	entry := BaselineEntry{
@@ -88,14 +88,14 @@ func (b *DriftBaseline) Record(kind, name string, content []byte) {
 	}
 }
 
-// Forget 删除条目；条目不存在属正常（幂等）
+// Forget deletes an entry; a missing entry is normal (idempotent)
 func (b *DriftBaseline) Forget(kind, name string) {
 	if err := b.update(kind+"/"+name, BaselineEntry{}, true); err != nil {
 		log.Printf("drift baseline forget %s/%s: %v", kind, name, err)
 	}
 }
 
-// snapshot 拷贝当前全部条目
+// snapshot copies all current entries
 func (b *DriftBaseline) snapshot() map[string]BaselineEntry {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -141,12 +141,12 @@ func (b *DriftBaseline) load() (baselineFile, error) {
 	return f, nil
 }
 
-// save 原子写：目录确保存在 → 临时文件 → rename（D3）
+// save atomic write: ensure dir exists → temp file → rename (D3)
 func (b *DriftBaseline) save(f baselineFile) error {
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return fmt.Errorf("create baseline dir: %w", err)
 	}
-	raw, _ := json.Marshal(f) // 纯标量结构体，Marshal 不会失败
+	raw, _ := json.Marshal(f) // pure scalar struct, Marshal cannot fail
 	tmp := b.path + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return fmt.Errorf("write baseline temp: %w", err)
@@ -158,15 +158,15 @@ func (b *DriftBaseline) save(f baselineFile) error {
 	return nil
 }
 
-// DriftConfig DriftProvider 配置（零值字段回退 env / 默认值）
+// DriftConfig DriftProvider configuration (zero-value fields fall back to env / defaults)
 type DriftConfig struct {
-	ConfDir    string    // nginx 片段目录，默认 /etc/nginx/conf.d
-	DynamicDir string    // traefik 动态目录，默认 /etc/traefik/dynamic
-	StacksDir  string    // stacks 根目录，默认 /var/lib/cockpit/stacks
-	CronRun    Commander // 非 nil 才检查 cron 段
+	ConfDir    string    // nginx snippet directory, default /etc/nginx/conf.d
+	DynamicDir string    // traefik dynamic directory, default /etc/traefik/dynamic
+	StacksDir  string    // stacks root directory, default /var/lib/cockpit/stacks
+	CronRun    Commander // the cron segment is checked only when non-nil
 }
 
-// DriftProvider drift.check：按类枚举当前对象，与基线比对出四态清单
+// DriftProvider drift.check: enumerates current objects per kind and compares against the baseline into a four-state list
 type DriftProvider struct {
 	baseline   *DriftBaseline
 	confDir    string
@@ -208,8 +208,8 @@ func NewDriftProvider(baseline *DriftBaseline, cfg DriftConfig) *DriftProvider {
 
 func (p *DriftProvider) Type() string { return "drift" }
 
-// SetCronRunner 启用 cron 段检查（crontab 命令可用时由 providers.go 调用；
-// 默认 Commander 为包内 exec 实现，故经方法注入而非 cfg）
+// SetCronRunner enables the cron segment check (called by providers.go when the crontab command is available;
+// the default Commander is the package's exec implementation, so it is injected via this method rather than cfg)
 func (p *DriftProvider) SetCronRunner() { p.cronRun = defaultCommander }
 
 func (p *DriftProvider) Call(action string, params map[string]interface{}) (interface{}, error) {
@@ -225,7 +225,7 @@ func (p *DriftProvider) Call(action string, params map[string]interface{}) (inte
 	}
 }
 
-// driftItem 检查结果单条（status 四态见设计 D5；读取失败为 error）
+// driftItem a single check result (status has four states, see design D5; read failure is error)
 type driftItem struct {
 	Kind        string `json:"kind"`
 	Name        string `json:"name"`
@@ -234,13 +234,13 @@ type driftItem struct {
 	CurrentSHA  string `json:"current_sha"`
 }
 
-// Check 全量检查：nginx 片段文件 / traefik 动态片段 / cron cockpit 段 /
-// stack compose+.env。检查只读，任何一类失败不影响其他类（该类报 error 条目）。
+// Check full check: nginx snippet files / traefik dynamic snippets / cron cockpit segment /
+// stack compose+.env. The check is read-only; any kind failing does not affect the others (that kind reports error entries).
 func (p *DriftProvider) Check() (interface{}, error) {
 	items := make([]driftItem, 0, 8)
-	seen := map[string]bool{} // 已枚举到的基线 key（用于补 missing）
+	seen := map[string]bool{} // baseline keys already enumerated (used to backfill missing)
 
-	// nginx：对片段文件原始字节 hash——meta 注释被改坏同样是漂移（D6）
+	// nginx: hash the snippet file's raw bytes — a corrupted meta comment is drift too (D6)
 	matches, _ := filepath.Glob(filepath.Join(p.confDir, "cockpit-site-*.conf"))
 	for _, m := range matches {
 		name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), "cockpit-site-"), ".conf")
@@ -252,7 +252,7 @@ func (p *DriftProvider) Check() (interface{}, error) {
 		items = append(items, p.compare("nginx", name, content, seen))
 	}
 
-	// traefik：动态目录片段原始字节 hash，与 nginx 同语义（M2 D15）
+	// traefik: hash dynamic-directory snippet raw bytes, same semantics as nginx (M2 D15)
 	tfMatches, _ := filepath.Glob(filepath.Join(p.dynamicDir, "cockpit-site-*.yml"))
 	for _, m := range tfMatches {
 		base := filepath.Base(m)
@@ -268,7 +268,7 @@ func (p *DriftProvider) Check() (interface{}, error) {
 		items = append(items, p.compare("traefik", name, content, seen))
 	}
 
-	// cron：cockpit 任务列表 marshal hash；外部条目不在检测范围（D2）
+	// cron: marshal hash of the cockpit job list; external entries are out of detection scope (D2)
 	if p.cronRun != nil {
 		content, err := p.readCrontab()
 		if err != nil {
@@ -280,7 +280,7 @@ func (p *DriftProvider) Check() (interface{}, error) {
 		}
 	}
 
-	// stack：逐目录查 compose.yml 与 .env（不存在属正常，不产生条目）
+	// stack: check compose.yml and .env per directory (absence is normal, no entry produced)
 	if entries, err := os.ReadDir(p.stacksDir); err == nil {
 		for _, e := range entries {
 			if !e.IsDir() || e.Name() == stackReservedDir {
@@ -296,14 +296,14 @@ func (p *DriftProvider) Check() (interface{}, error) {
 		}
 	}
 
-	// 反向补 missing：基线里有、本轮没枚举到（文件被手删）
+	// backfill missing in reverse: present in the baseline but not enumerated this round (file manually deleted)
 	for key, entry := range p.baseline.snapshot() {
 		if seen[key] {
 			continue
 		}
 		kind, name, ok := strings.Cut(key, "/")
 		if !ok || (kind != "nginx" && kind != "traefik" && kind != "stack") {
-			continue // cron 单条目无 missing 态（drifted 覆盖全删场景）
+			continue // the single cron entry has no missing state (drifted covers the all-deleted scenario)
 		}
 		items = append(items, driftItem{
 			Kind: kind, Name: name, Status: "missing", BaselineSHA: entry.SHA256,
@@ -316,14 +316,14 @@ func (p *DriftProvider) Check() (interface{}, error) {
 	}, nil
 }
 
-// compare 单对象比对：seen 登记基线 key，返回状态条目
+// compare compares a single object: registers the baseline key in seen, returns a status item
 func (p *DriftProvider) compare(kind, name string, current []byte, seen map[string]bool) driftItem {
 	sum := sha256.Sum256(current)
 	item := driftItem{Kind: kind, Name: name, CurrentSHA: hex.EncodeToString(sum[:])}
 
 	entry, has := p.baseline.snapshot()[kind+"/"+name]
 	if !has {
-		// cron 从未通过面板管过任务（空段且无基线）不产生噪音条目
+		// cron never managed any job via the panel (empty segment and no baseline) produces no noise entry
 		if kind == "cron" && string(current) == "[]" {
 			return driftItem{Kind: kind, Name: name, Status: "none"}
 		}
@@ -340,7 +340,7 @@ func (p *DriftProvider) compare(kind, name string, current []byte, seen map[stri
 	return item
 }
 
-// readCrontab crontab -l；无 crontab 视为空（与 CronProvider 同语义）
+// readCrontab crontab -l; no crontab is treated as empty (same semantics as CronProvider)
 func (p *DriftProvider) readCrontab() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), driftCmdTimeout)
 	defer cancel()
@@ -354,9 +354,9 @@ func (p *DriftProvider) readCrontab() (string, error) {
 	return string(out), nil
 }
 
-// Diff 单对象两侧全文（M3/D20）：expected=基线原文，current=实时读盘（取法与
-// check/Record 完全同源，保证 diff 与 hash 判定一致）。cron 两侧返回前美化
-// （json.Indent，仅展示层——hash/基线层保持 compact marshal 不动）。
+// Diff full text of both sides for one object (M3/D20): expected=baseline content, current=live disk read (taken exactly the
+// same way as check/Record, guaranteeing diff agrees with the hash verdict). For cron both sides are prettified before
+// returning (json.Indent, display layer only — the hash/baseline layer keeps compact marshal untouched).
 func (p *DriftProvider) Diff(kind, name string) (interface{}, error) {
 	if err := validDriftTarget(kind, name); err != nil {
 		return nil, err
@@ -390,9 +390,9 @@ func (p *DriftProvider) Diff(kind, name string) (interface{}, error) {
 	}, nil
 }
 
-// currentContent 实时读当前内容：nginx=片段文件原始字节（meta 改坏同样可见）、
-// stack=compose.yml/.env、cron=readCrontab→splitCockpit→json.Marshal（与
-// check 的 hash 输入同源）
+// currentContent reads current content live: nginx=snippet file raw bytes (a corrupted meta comment is visible too),
+// stack=compose.yml/.env, cron=readCrontab→splitCockpit→json.Marshal (same source as
+// check's hash input)
 func (p *DriftProvider) currentContent(kind, name string) ([]byte, error) {
 	switch kind {
 	case "nginx":
@@ -413,9 +413,9 @@ func (p *DriftProvider) currentContent(kind, name string) ([]byte, error) {
 	return nil, fmt.Errorf("unknown kind %q", kind)
 }
 
-// RecordCurrent 手动登记基线「以当前为准」（M4/D23）：实时读当前内容（与
-// check/diff 同源）后按 Record 语义登记原文。missing/error 场景读不到当前
-// 内容在此直接报错；>256KB 照 Record 规则只存 hash。
+// RecordCurrent manually records the baseline "current is authoritative" (M4/D23): reads the current content live (the same
+// source as check/diff), then records the content per Record semantics. In missing/error scenarios where current content
+// cannot be read, it errors right here; >256KB stores only the hash per the Record rule.
 func (p *DriftProvider) RecordCurrent(kind, name string) (interface{}, error) {
 	if err := validDriftTarget(kind, name); err != nil {
 		return nil, err
@@ -432,9 +432,9 @@ func (p *DriftProvider) RecordCurrent(kind, name string) (interface{}, error) {
 	}, nil
 }
 
-// validDriftTarget diff 目标校验（D20）：kind 白名单 + name 形态。server 同规则
-// 校验（双端防御）；stack name 形如 "<dir>/compose.yml" 或 "<dir>/.env"，文件名
-// 白名单从结构上排除穿越（dir 段禁分隔符与 . ..）。
+// validDriftTarget validates the diff target (D20): kind whitelist + name shape. The server validates with the same
+// rule (defense on both ends); a stack name looks like "<dir>/compose.yml" or "<dir>/.env"; the file-name
+// whitelist structurally excludes traversal (the dir segment forbids separators and . ..).
 func validDriftTarget(kind, name string) error {
 	switch kind {
 	case "nginx", "traefik":
@@ -471,8 +471,8 @@ func validDriftTarget(kind, name string) error {
 	return nil
 }
 
-// driftIndentJSON 展示层美化：json.Indent 失败（理论不可达，两侧都是 Marshal
-// 产物）退回原文，不让 diff 整体失败
+// driftIndentJSON display-layer prettify: on json.Indent failure (theoretically unreachable, both sides are Marshal
+// output) falls back to the raw text so the diff does not fail as a whole
 func driftIndentJSON(raw string) string {
 	var buf bytes.Buffer
 	if err := json.Indent(&buf, []byte(raw), "", "  "); err != nil {

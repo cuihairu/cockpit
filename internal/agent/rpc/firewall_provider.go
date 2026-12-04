@@ -11,38 +11,38 @@ import (
 
 // ============ Firewall Provider ============
 //
-// 防火墙规则集只读快照（见 docs/guide/firewall-design.md）：
-// 优先 nft -j list ruleset，nft 不可用回落 iptables-save /
-// ip6tables-save（D2/D4）；无工具或读数失败返回 available=false +
-// 原因（D8），不报错；字段白名单扁平结构（D5）。
+// Read-only firewall ruleset snapshot (see docs/guide/firewall-design.md):
+// prefer nft -j list ruleset, fall back to iptables-save /
+// ip6tables-save when nft is unavailable (D2/D4); missing tools or read failure
+// return available=false + reason (D8), not an error; whitelist field flat structure (D5).
 
 const (
-	// firewallReadTimeout 读数命令超时（D4）
+	// firewallReadTimeout read command timeout (D4)
 	firewallReadTimeout = 10 * time.Second
-	// firewallTotalTimeout 整次 RPC 整体上限
+	// firewallTotalTimeout overall bound for the whole RPC
 	firewallTotalTimeout = 30 * time.Second
-	// firewallMaxOutput 输出体积上限（D4）：nft 超限只回 meta 不解析
-	// （超大 JSON 无法安全半解析），iptables 按行界截断
+	// firewallMaxOutput output size limit (D4): nft over the limit only returns meta, no parsing
+	// (oversized JSON cannot be safely half-parsed), iptables truncates at a line boundary
 	firewallMaxOutput = 4 << 20
 )
 
-// 命令名/探测做成变量仅为测试可注入
+// command names / probing made into variables only for test injectability
 var (
 	firewallNftBin       = "nft"
 	firewallIptablesBin  = "iptables"
 	firewallIptablesSave = "iptables-save"
 	firewallIp6Save      = "ip6tables-save"
 	firewallLookPathFn   = exec.LookPath
-	// iptablesVersionRe 提取 variant：iptables v1.8.9 (nf_tables)
+	// iptablesVersionRe extracts the variant: iptables v1.8.9 (nf_tables)
 	iptablesVersionRe = regexp.MustCompile(`\((nf_tables|legacy)\)`)
 )
 
-// FirewallProvider 防火墙规则集观测，挂在 firewall capability 下（D1）
+// FirewallProvider firewall ruleset observation, mounted under the firewall capability (D1)
 type FirewallProvider struct {
 	run Commander
 }
 
-// NewFirewallProvider 创建 provider；run 为 nil 时使用真实命令执行
+// NewFirewallProvider creates the provider; when run is nil, real command execution is used
 func NewFirewallProvider(run Commander) *FirewallProvider {
 	if run == nil {
 		run = defaultCommander
@@ -50,10 +50,10 @@ func NewFirewallProvider(run Commander) *FirewallProvider {
 	return &FirewallProvider{run: run}
 }
 
-// Type RPC provider 类型（firewall capability）
+// Type RPC provider type (firewall capability)
 func (p *FirewallProvider) Type() string { return "firewall" }
 
-// Call RPC 分发
+// Call RPC dispatch
 func (p *FirewallProvider) Call(action string, _ map[string]interface{}) (interface{}, error) {
 	if action != "status" {
 		return nil, fmt.Errorf("unsupported action %q", action)
@@ -61,7 +61,7 @@ func (p *FirewallProvider) Call(action string, _ map[string]interface{}) (interf
 	return p.readFirewall()
 }
 
-// readFirewall 双后端选择 + 读数编排（D2）
+// readFirewall dual backend selection + read orchestration (D2)
 func (p *FirewallProvider) readFirewall() (interface{}, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), firewallTotalTimeout)
 	defer cancel()
@@ -79,15 +79,15 @@ func (p *FirewallProvider) readFirewall() (interface{}, error) {
 		if resp, ok := p.readNft(ctx); ok {
 			return resp, nil
 		}
-		// nft 在但读数失败：回落 iptables（可能是 nftables 内核组件缺、
-		// 权限差异等），两端全败才 available=false（D2）
+		// nft present but the read failed: fall back to iptables (possibly missing nftables kernel
+		// components, permission differences, etc.); only when both fail is available=false (D2)
 	}
 
 	resp := p.readIptables(ctx, hasIpt)
 	return resp, nil
 }
 
-// readNft nftables 读数；失败返回 ok=false 走回落
+// readNft reads nftables; on failure returns ok=false to take the fallback
 func (p *FirewallProvider) readNft(ctx context.Context) (map[string]interface{}, bool) {
 	cmdCtx, cancel := context.WithTimeout(ctx, firewallReadTimeout)
 	defer cancel()
@@ -102,7 +102,7 @@ func (p *FirewallProvider) readNft(ctx context.Context) (map[string]interface{},
 		"tables":         []firewallTable{}, "totalRules": 0, "truncated": false,
 	}
 	if len(out) > firewallMaxOutput {
-		// 超大 ruleset 不半解析：只回 meta（D4），错误说明带原样 stderr
+		// an oversized ruleset is not half-parsed: only meta is returned (D4), the error message carries the raw stderr
 		resp["truncated"] = true
 		resp["error"] = fmt.Sprintf("ruleset output %d bytes exceeds %d limit, summary only",
 			len(out), firewallMaxOutput)
@@ -120,7 +120,7 @@ func (p *FirewallProvider) readNft(ctx context.Context) (map[string]interface{},
 	return resp, true
 }
 
-// readIptables iptables-save（v4 + 可选 v6）读数
+// readIptables reads via iptables-save (v4 + optional v6)
 func (p *FirewallProvider) readIptables(ctx context.Context, hasIpt bool) map[string]interface{} {
 	resp := map[string]interface{}{
 		"available": true, "backend": "iptables",
@@ -138,7 +138,7 @@ func (p *FirewallProvider) readIptables(ctx context.Context, hasIpt bool) map[st
 	tables := []firewallTable{}
 	truncated := false
 
-	// v4 必须，失败则整包不可用；v6 尽力而为，缺/失败静默省略
+	// v4 is mandatory; failure makes the whole packet unavailable. v6 is best effort, missing/failing is silently omitted
 	tables4, total4, trunc, err := p.readSave(ctx, firewallIptablesSave, "ipv4")
 	if err != nil {
 		resp["available"] = false
@@ -168,7 +168,7 @@ func (p *FirewallProvider) readIptables(ctx context.Context, hasIpt bool) map[st
 	return resp
 }
 
-// readSave 单次 save 命令读数 + 截断语义（D4：按行界截断）
+// readSave reads a single save command + truncation semantics (D4: truncate at a line boundary)
 func (p *FirewallProvider) readSave(ctx context.Context, bin, family string) ([]firewallTable, int, bool, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, firewallReadTimeout)
 	defer cancel()
@@ -179,7 +179,7 @@ func (p *FirewallProvider) readSave(ctx context.Context, bin, family string) ([]
 	}
 	truncated := false
 	if len(out) > firewallMaxOutput {
-		// 行界截断：丢掉最后半行，保证不解析到坏行
+		// truncate at a line boundary: drop the trailing half line to avoid parsing a broken line
 		cut := out[:firewallMaxOutput]
 		if nl := strings.LastIndexByte(string(cut), '\n'); nl > 0 {
 			cut = cut[:nl]
@@ -191,7 +191,7 @@ func (p *FirewallProvider) readSave(ctx context.Context, bin, family string) ([]
 	return tables, total, truncated, nil
 }
 
-// iptablesVariant iptables --version 里的 (nf_tables)/(legacy)，取不到为空
+// iptablesVariant the (nf_tables)/(legacy) from iptables --version, empty when unavailable
 func (p *FirewallProvider) iptablesVariant() string {
 	cmdCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -205,7 +205,7 @@ func (p *FirewallProvider) iptablesVariant() string {
 	return ""
 }
 
-// binVersion 首行版本串（展示用，解析失败为空）
+// binVersion the first-line version string (for display, empty on parse failure)
 func (p *FirewallProvider) binVersion(bin string) string {
 	cmdCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -220,13 +220,13 @@ func (p *FirewallProvider) binVersion(bin string) string {
 	return line
 }
 
-// hasBin LookPath 探测
+// hasBin LookPath probe
 func (p *FirewallProvider) hasBin(bin string) bool {
 	_, err := firewallLookPathFn(bin)
 	return err == nil
 }
 
-// firewallErrSummary 错误摘要（stderr 首行优先，控制长度）
+// firewallErrSummary error summary (stderr first line preferred, length controlled)
 func firewallErrSummary(parts ...any) string {
 	for _, part := range parts {
 		switch v := part.(type) {

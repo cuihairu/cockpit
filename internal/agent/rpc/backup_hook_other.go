@@ -6,13 +6,13 @@ import (
 	"os/exec"
 )
 
-// hookCmd 构建 pre-hook 命令（非 unix 无进程组语义，直通；
-// backup capability 仅 linux 注册，此文件只为全平台编译通过）
+// hookCmd builds the pre-hook command (non-unix has no process-group semantics, pass-through;
+// the backup capability only registers on linux, this file exists just so all platforms compile)
 func hookCmd(command string) *exec.Cmd {
 	return exec.Command("sh", "-c", command)
 }
 
 func killHookGroup(cmd *exec.Cmd) {
-	// 无进程组：仅能终止 sh 自身，孙进程成为孤儿（能力未在非 unix 注册，不可达路径）
+	// No process group: can only kill sh itself; grandchildren become orphans (capability not registered on non-unix, unreachable path)
 	_ = cmd
 }

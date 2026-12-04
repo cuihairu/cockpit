@@ -9,13 +9,13 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 升级/回滚判定纯函数（P0 Agent 第四片，见 docs/design/agent-upgrade-rollback.md
-// §3.3 健康窗口/回退成功条件）。全部可单测，不触 DB。
+// Upgrade/rollback decision pure functions (P0 Agent fourth slice, see
+// docs/design/agent-upgrade-rollback.md §3.3 health window/rollback success conditions). All unit-testable, no DB access.
 
-// DefaultUpgradeHealthWindow 健康窗口默认值（设计 §3.3：120s）。
+// DefaultUpgradeHealthWindow default health window (design §3.3: 120s).
 const DefaultUpgradeHealthWindow = 120 * time.Second
 
-// upgradeHealthWindow 读取配置窗口（≤0 回默认）。
+// upgradeHealthWindow reads the configured window (<=0 falls back to default).
 func (s *Server) upgradeHealthWindow() time.Duration {
 	if s.cfg == nil || s.cfg.Upgrade == nil || s.cfg.Upgrade.HealthWindowS <= 0 {
 		return DefaultUpgradeHealthWindow
@@ -23,7 +23,7 @@ func (s *Server) upgradeHealthWindow() time.Duration {
 	return time.Duration(s.cfg.Upgrade.HealthWindowS) * time.Second
 }
 
-// upgradeMaxArtifactBytes 产物大小上界（配置 maxArtifactMB，默认 256MB）。
+// upgradeMaxArtifactBytes artifact size upper bound (config maxArtifactMB, default 256MB).
 func (s *Server) upgradeMaxArtifactBytes() int64 {
 	const def = 256 << 20
 	if s.cfg == nil || s.cfg.Upgrade == nil || s.cfg.Upgrade.MaxArtifactMB <= 0 {
@@ -32,16 +32,16 @@ func (s *Server) upgradeMaxArtifactBytes() int64 {
 	return int64(s.cfg.Upgrade.MaxArtifactMB) << 20
 }
 
-// versionFormatRe semver-lite 格式（v? 数字段点分），供产物版本校验。
+// versionFormatRe semver-lite format (v? dot-separated numeric segments), for artifact version validation.
 var versionFormatRe = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)*$`)
 
-// ValidUpgradeVersion 版本可解析（semver-lite 格式）。
+// ValidUpgradeVersion version is parseable (semver-lite format).
 func ValidUpgradeVersion(v string) bool {
 	return versionFormatRe.MatchString(v)
 }
 
-// validateArtifactMeta 产物元数据校验（设计 §3.1）：版本可解析、min_version
-// 满足、size 正且有上界、sha256 为 64 位 hex。返回人类可读错误。
+// validateArtifactMeta artifact metadata validation (design §3.1): version parseable,
+// min_version satisfied, size positive and bounded, sha256 is 64-char hex. Returns human-readable errors.
 func validateArtifactMeta(version, minVersion, sha256 string, size, maxBytes int64) error {
 	if !ValidUpgradeVersion(version) {
 		return fmt.Errorf("invalid version %q (want semver-lite, e.g. 1.2.0)", version)
@@ -70,14 +70,14 @@ func validateArtifactMeta(version, minVersion, sha256 string, size, maxBytes int
 	return nil
 }
 
-// upgradeNextStatus 纯判定：返回 (下一状态, 原因)；("", "") = 保持现状。
+// upgradeNextStatus pure decision: returns (next status, reason); ("", "") = keep current state.
 //
-//   - planned → deploying：产物已在创建时校验，巡检武装意图。
-//   - deploying：agent 上报目标版本 → verifying；窗口内未变保持；
-//     窗口过期且仍在原版本 → rolled_back（回退条件「版本仍为原版本」命中，
-//     agent 已在原版本即回退成功）；窗口过期且 agent 离线/异常版本 → failed。
-//   - verifying：能力契约失败 → rolled_back；稳定在目标版本满窗口 →
-//     succeeded；agent 回到原版本 → rolled_back；agent 离线/异常 → failed。
+//   - planned -> deploying: artifact already validated at creation, reconcile arms the intent.
+//   - deploying: agent reports target version -> verifying; unchanged within the window stays;
+//     window expired and still on the original version -> rolled_back (rollback condition "version still original" hit,
+//     agent already on the original version means rollback succeeded); window expired and agent offline/unexpected version -> failed.
+//   - verifying: capability contract failure -> rolled_back; stable at the target version for a full window ->
+//     succeeded; agent back to the original version -> rolled_back; agent offline/unexpected -> failed.
 func upgradeNextStatus(u *storage.AgentUpgrade, agentVersion string, window time.Duration, now time.Time, capOK bool) (string, string) {
 	switch u.Status {
 	case storage.UpgradeStatusPlanned:
@@ -120,7 +120,7 @@ func upgradeNextStatus(u *storage.AgentUpgrade, agentVersion string, window time
 	return "", ""
 }
 
-// upgradeCapabilityOK agent 上报能力是否满足意图要求的契约（空要求 = true）。
+// upgradeCapabilityOK whether the agent-reported capabilities satisfy the contract required by the intent (empty requirement = true).
 func upgradeCapabilityOK(reported []storage.Capability, required []string) bool {
 	if len(required) == 0 {
 		return true

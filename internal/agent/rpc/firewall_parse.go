@@ -7,13 +7,13 @@ import (
 	"strings"
 )
 
-// ============ 防火墙规则集解析 ============
+// ============ Firewall ruleset parsing ============
 //
-// docs/guide/firewall-design.md D5/D7：输出为白名单扁平规则列表，
-// 不透传原始 JSON；`cockpit:` 注释前缀识别为 cockpit 名下规则（D7，
-// 机制预留——cockpit 当前不创建任何规则）。
+// docs/guide/firewall-design.md D5/D7: output is a whitelist flat rules list,
+// raw JSON is not passed through; the `cockpit:` comment prefix identifies rules
+// owned by cockpit (D7, mechanism reserved — cockpit currently creates no rules).
 
-// cockpitCommentPrefix cockpit 名下规则的注释前缀（D7）
+// cockpitCommentPrefix comment prefix for rules owned by cockpit (D7)
 const cockpitCommentPrefix = "cockpit:"
 
 type firewallRule struct {
@@ -36,11 +36,11 @@ type firewallTable struct {
 	Chains []firewallChain `json:"chains"`
 }
 
-// ---------- nftables（nft -j list ruleset） ----------
+// ---------- nftables (nft -j list ruleset) ----------
 
-// parseNftRuleset 解析 nft -j JSON 输出为表/链/规则扁平结构。
-// nftables 顶层是对象数组（metainfo/table/chain/rule 混排），
-// chain/rule 通过 family+table(+chain) 名回挂。
+// parseNftRuleset parses nft -j JSON output into a flat table/chain/rule structure.
+// The nftables top level is an object array (metainfo/table/chain/rule interleaved),
+// chains/rules are reattached via family+table(+chain) names.
 func parseNftRuleset(out []byte) ([]firewallTable, int, error) {
 	var doc struct {
 		Nftables []map[string]json.RawMessage `json:"nftables"`
@@ -55,7 +55,7 @@ func parseNftRuleset(out []byte) ([]firewallTable, int, error) {
 	chains := map[tableKey]map[string]*firewallChain{}
 	total := 0
 
-	// chain 元数据先收全，rule 再挂（nft 输出 chain 不保证在 rule 前）
+	// collect chain metadata first, attach rules later (nft output does not guarantee chain comes before rule)
 	type chainKey struct{ family, table, name string }
 	chainMeta := map[chainKey]*firewallChain{}
 
@@ -91,12 +91,12 @@ func parseNftRuleset(out []byte) ([]firewallTable, int, error) {
 		if raw, ok := obj["rule"]; ok {
 			r, err := parseNftRule(raw)
 			if err != nil {
-				continue // 单规则坏对象跳过，不炸整包（smart D5 同则）
+				continue // skip a single bad rule object, do not blow up the whole packet (same rule as smart D5)
 			}
 			key := chainKey{r.family, r.table, r.chain}
 			meta := chainMeta[key]
 			if meta == nil {
-				// 无 chain 头的孤儿规则：补一个隐式链
+				// orphan rule with no chain header: synthesize an implicit chain
 				meta = &firewallChain{Name: r.chain}
 				chainMeta[key] = meta
 			}
@@ -105,7 +105,7 @@ func parseNftRuleset(out []byte) ([]firewallTable, int, error) {
 		}
 	}
 
-	// 元数据回挂到表结构，链名稳定排序保证输出可 diff
+	// reattach metadata to the table structure, sort chain names stably so output is diffable
 	for ck, meta := range chainMeta {
 		tk := tableKey{ck.family, ck.table}
 		idx, ok := tableIdx[tk]
@@ -131,13 +131,13 @@ func parseNftRuleset(out []byte) ([]firewallTable, int, error) {
 	return tables, total, nil
 }
 
-// nftParsedRule 解析期中间态（定位链 + 携带结果）
+// nftParsedRule intermediate state during parsing (locate chain + carry result)
 type nftParsedRule struct {
 	family, table, chain string
 	rule                 firewallRule
 }
 
-// parseNftRule 单条规则：expr 数组渲染为空格连接的摘要文本（D5）
+// parseNftRule a single rule: the expr array is rendered into a space-joined summary text (D5)
 func parseNftRule(raw json.RawMessage) (nftParsedRule, error) {
 	var r struct {
 		Family  string           `json:"family"`
@@ -168,7 +168,7 @@ func parseNftRule(raw json.RawMessage) (nftParsedRule, error) {
 			case "immediate":
 				parts = append(parts, renderNftImmediate(b))
 			default:
-				// limit/log/masquerade/reject/…：kind 即语义 token
+				// limit/log/masquerade/reject/…: kind is the semantic token
 				parts = append(parts, kind)
 			}
 		}
@@ -188,7 +188,7 @@ func parseNftRule(raw json.RawMessage) (nftParsedRule, error) {
 	return nftParsedRule{family: r.Family, table: r.Table, chain: r.Chain, rule: rule}, nil
 }
 
-// counterValues 提取 counter 表达式的包数/字节数
+// counterValues extracts packet/byte counts from a counter expression
 func counterValues(b map[string]any) (uint64, uint64) {
 	toU64 := func(v any) uint64 {
 		switch n := v.(type) {
@@ -207,7 +207,7 @@ func counterValues(b map[string]any) (uint64, uint64) {
 	return toU64(b["packets"]), toU64(b["bytes"])
 }
 
-// renderNftMatch 渲染 match 表达式：payload/meta 左值 + op + 右值
+// renderNftMatch renders a match expression: payload/meta left value + op + right value
 func renderNftMatch(b map[string]any) string {
 	if b == nil {
 		return ""
@@ -237,7 +237,7 @@ func renderNftMatch(b map[string]any) string {
 	return strings.TrimSpace(left + " " + op + " " + right)
 }
 
-// renderNftValue 右值：标量/数组/set 一律转可读文本
+// renderNftValue right value: scalar/array/set all converted to readable text
 func renderNftValue(v any) string {
 	switch t := v.(type) {
 	case nil:
@@ -264,7 +264,7 @@ func renderNftValue(v any) string {
 	return fmt.Sprintf("%v", v)
 }
 
-// renderNftVerdict verdict/jump/goto 表达式
+// renderNftVerdict verdict/jump/goto expressions
 func renderNftVerdict(b map[string]any) string {
 	if b == nil {
 		return ""
@@ -278,7 +278,7 @@ func renderNftVerdict(b map[string]any) string {
 	return "verdict"
 }
 
-// renderNftImmediate immediate 表达式：data 内可能是 verdict 或标量
+// renderNftImmediate immediate expressions: data may be a verdict or a scalar
 func renderNftImmediate(b map[string]any) string {
 	if b == nil {
 		return ""
@@ -293,12 +293,12 @@ func renderNftImmediate(b map[string]any) string {
 	return renderNftValue(data)
 }
 
-// ---------- iptables（iptables-save / ip6tables-save 文本） ----------
+// ---------- iptables (iptables-save / ip6tables-save text) ----------
 
-// parseIptablesSave 解析 iptables-save 文本；family 标记 v4/v6 由调用方
-// 传（iptables-save="ipv4"、ip6tables-save="ipv6"）。行式格式：
+// parseIptablesSave parses iptables-save text; the family marker v4/v6 is passed
+// by the caller (iptables-save="ipv4", ip6tables-save="ipv6"). Line-based format:
 //
-//	*table / :CHAIN POLICY [pkts:bytes] / -A CHAIN 规则体 / COMMIT
+//	*table / :CHAIN POLICY [pkts:bytes] / -A CHAIN rule body / COMMIT
 func parseIptablesSave(out []byte, family string) ([]firewallTable, int) {
 	tables := make([]firewallTable, 0, 4)
 	var cur *firewallTable
@@ -317,7 +317,7 @@ func parseIptablesSave(out []byte, family string) ([]firewallTable, int) {
 			cur = &tables[len(tables)-1]
 			chainIdx = map[string]int{}
 		case cur == nil:
-			// COMMIT / 空行 / 未进入表前的杂项
+			// COMMIT / blank lines / misc before entering any table
 		case strings.HasPrefix(line, ":"):
 			rest := strings.TrimPrefix(line, ":")
 			name := rest
@@ -329,7 +329,7 @@ func parseIptablesSave(out []byte, family string) ([]firewallTable, int) {
 					policy = strings.TrimSpace(policy[:br])
 				}
 				policy = strings.ToLower(policy)
-				if policy == "-" { // 自定义链无策略（iptables-save 记为 -）
+				if policy == "-" { // custom chain has no policy (iptables-save records it as -)
 					policy = ""
 				}
 			}

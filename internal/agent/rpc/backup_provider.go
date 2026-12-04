@@ -22,24 +22,24 @@ import (
 
 // ============ Backup Provider ============
 //
-// Agent 主机本地文件备份：把源路径列表打成一个 tar.gz 落到目标目录
-// （本机第二块盘 / NAS 挂载点），server 只做调度与历史记录，备份数据流
-// 不经 server（Agent 主动出站 WebSocket 传不了大数据，见 backup-design.md D1）。
-// 打包耗时分钟级，复用 stack provider 的异步任务模型规避 30s RPC 超时。
+// Local file backup on the agent host: packs the source path list into one tar.gz dropped into the
+// destination directory (a second local disk / NAS mount point); the server only does scheduling and
+// history records, the backup data flow never passes through the server (an agent's outbound WebSocket
+// cannot carry large data, see backup-design.md D1). Packing takes minutes; reuses the stack provider's async task model to dodge the 30s RPC timeout.
 
 var (
-	// backupNameRe 备份名（文件名前缀）约束，同 stackNameRe
+	// backupNameRe backup name (filename prefix) constraint, same as stackNameRe
 	backupNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	// backupFileNameRe backup.delete 只接受文件名（非路径），从根上杜绝穿越
+	// backupFileNameRe backup.delete accepts only a file name (not a path), ruling out traversal at the root
 	backupFileNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$`)
-	// backupRemoteDestRe rclone 远端目标 remote:path（M2 D22）：前段对应
-	// rclone.conf 的 section 名（字母数字开头，语法上不可能以 - 开头，
-	// 杜绝 exec 时被 rclone 误当 flag）；path 段禁空白与控制字符
+	// backupRemoteDestRe rclone remote target remote:path (M2 D22): the leading segment maps to
+	// a rclone.conf section name (starts alphanumeric, syntactically cannot start with -,
+	// preventing rclone from misreading it as a flag during exec); the path segment forbids whitespace and control characters
 	backupRemoteDestRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*:[^\x00-\x20\x7f]+$`)
 )
 
-// 文件/随机原语注入点：生产即标准库实现，仅供测试覆盖防御分支
-// （go1.26 crypto/rand 不失败、刚打开/创建的本地文件 stat/close 不失败）。
+// File/random primitive injection points: production is the stdlib implementation, only so tests can cover the defensive
+// branches (go1.26 crypto/rand never fails; stat/close of just-opened/created local files never fails).
 var (
 	randRead   = rand.Read
 	fileStat   = func(f *os.File) (os.FileInfo, error) { return f.Stat() }
@@ -48,18 +48,18 @@ var (
 )
 
 const (
-	backupLogLimit = 200 * 1024 // 任务日志环形缓冲上限
-	// BackupMaxTasks 并发备份任务上限（IO 密集，比 stack 保守）
+	backupLogLimit = 200 * 1024 // task log ring buffer cap
+	// BackupMaxTasks concurrent backup task cap (IO intensive, more conservative than stack)
 	BackupMaxTasks = 2
-	// backupReadChunkLimit backup.read 单块字节上限（server 侧实际用更小分块）
+	// backupReadChunkLimit per-chunk byte cap for backup.read (server actually uses smaller chunks)
 	backupReadChunkLimit = 1024 * 1024
 	backupTimeFormat     = "20060102-150405"
-	// backupHookMaxLen pre-hook 命令长度上限（与 BackupConfig.PreHook gorm size 一致）
+	// backupHookMaxLen pre-hook command length cap (matches the BackupConfig.PreHook gorm size)
 	backupHookMaxLen = 1024
 )
 
-// backupHookTimeout pre-hook 单次执行上限（M3 D29：dump 大库可能分钟级，
-// 但任务后面还有打包+推送）；var 便于测试注入
+// backupHookTimeout single pre-hook execution cap (M3 D29: dumping a large DB can take minutes,
+// but packing + push still follow in the task); a var for easy test injection
 var backupHookTimeout = 5 * time.Minute
 
 const (
@@ -68,22 +68,22 @@ const (
 	backupTaskFailed  = "failed"
 )
 
-// BackupConfig Backup Provider 配置
+// BackupConfig Backup Provider configuration
 type BackupConfig struct {
-	MaxTasks int              // 并发任务上限，默认 BackupMaxTasks
-	Now      func() time.Time // 可注入时钟
-	NewID    func() string    // 可注入任务 ID 生成器
+	MaxTasks int              // concurrent task cap, defaults to BackupMaxTasks
+	Now      func() time.Time // injectable clock
+	NewID    func() string    // injectable task ID generator
 }
 
-// BackupProvider 文件备份 Provider
+// BackupProvider file backup Provider
 type BackupProvider struct {
 	now       func() time.Time
 	newID     func() string
-	rcloneBin string // rclone 可执行文件，测试注入 fake（M2 D18）
+	rcloneBin string // rclone executable, tests inject a fake (M2 D18)
 
 	mu    sync.Mutex
 	tasks map[string]*backupTask
-	locks map[string]*sync.Mutex // 按备份名互斥：同一备份不允许并发（retention 清理会互踩）
+	locks map[string]*sync.Mutex // per-backup-name mutex: the same backup allows no concurrency (retention cleanup would trample each other)
 	sem   chan struct{}
 }
 
@@ -139,7 +139,7 @@ func (p *BackupProvider) Call(action string, params map[string]interface{}) (int
 	}
 }
 
-// backupTask 一次备份/恢复任务的内存态
+// backupTask in-memory state of one backup/restore task
 type backupTask struct {
 	ID           string
 	Action       string // backup / restore
@@ -147,19 +147,19 @@ type backupTask struct {
 	ConfigID     int64
 	Status       string
 	Error        string
-	File         string // 成功时的备份文件名（不含目录）
+	File         string // backup file name on success (no directory)
 	Size         int64
-	RemoteDest   string // rclone 远端目标，空=不推送（M2 D20）
-	RemoteStatus string // ok / failed（RemoteDest 启用时；失败不改任务终态，D21）
+	RemoteDest   string // rclone remote target, empty = no push (M2 D20)
+	RemoteStatus string // ok / failed (when RemoteDest is set; failure does not change the task's terminal status, D21)
 	RemoteError  string
 	Log          *cappedBuffer
 	StartedAt    time.Time
 	FinishedAt   time.Time
 }
 
-// ============ 动作实现 ============
+// ============ action implementations ============
 
-// RunBackup 校验参数后异步启动打包任务，立即返回 taskId
+// RunBackup validates params then starts the packing task asynchronously, returning taskId immediately
 func (p *BackupProvider) RunBackup(params map[string]interface{}) (interface{}, error) {
 	name := paramString(params, "name")
 	if !backupNameRe.MatchString(name) {
@@ -214,21 +214,21 @@ func (p *BackupProvider) RunBackup(params map[string]interface{}) (interface{}, 
 		defer func() { <-p.sem }()
 		defer lock.Unlock()
 
-		// M3 D26-D28：打包前执行数据库热备命令；失败即中止（不一致快照
-		// 不如不备），不进 pack、不推送远端、retention 不动
+		// M3 D26-D28: run the database hot-backup command before packing; failure aborts (an inconsistent
+		// snapshot is worse than none), no pack, no remote push, retention untouched
 		err := p.runHook(task, preHook)
 		var file string
 		var size int64
 		if err == nil {
 			file, size, err = p.pack(task, name, sources, destDir, retention)
 		}
-		// M2 D18：本地打包成功且有异地目标时追加 rclone 推送；
-		// 推送失败不改任务终态（D21），只记 RemoteStatus 供 server 通知
+		// M2 D18: when local packing succeeds and an offsite target exists, append the rclone push;
+		// push failure does not change the task's terminal status (D21), only records RemoteStatus for server notification
 		remoteStatus, remoteErr := "", error(nil)
 		if err == nil && remoteDest != "" {
 			remoteStatus, remoteErr = p.pushRemote(task, filepath.Join(destDir, file), remoteDest)
 		}
-		// 终态字段在锁内更新：GetTask 轮询（server 侧）会并发读取
+		// terminal-status fields are updated under the lock: GetTask polling (server side) reads them concurrently
 		p.mu.Lock()
 		task.FinishedAt = p.now()
 		task.File = file
@@ -250,7 +250,7 @@ func (p *BackupProvider) RunBackup(params map[string]interface{}) (interface{}, 
 	return map[string]interface{}{"taskId": task.ID, "status": "started"}, nil
 }
 
-// GetTask 查询任务状态（server 轮询用）
+// GetTask queries task status (used by server polling)
 func (p *BackupProvider) GetTask(taskID string) (map[string]interface{}, error) {
 	if taskID == "" {
 		return nil, fmt.Errorf("taskId required")
@@ -261,8 +261,8 @@ func (p *BackupProvider) GetTask(taskID string) (map[string]interface{}, error) 
 	if !ok {
 		return nil, fmt.Errorf("task not found: %s", taskID)
 	}
-	// 任务字段在锁内读取：执行协程会并发写终态（cappedBuffer 自持锁
-	// 只保护日志缓冲本身）
+	// task fields are read under the lock: the worker goroutine writes the terminal status concurrently (cappedBuffer's own
+	// lock protects only the log buffer itself)
 	return map[string]interface{}{
 		"taskId":       task.ID,
 		"action":       task.Action,
@@ -280,14 +280,14 @@ func (p *BackupProvider) GetTask(taskID string) (map[string]interface{}, error) 
 	}, nil
 }
 
-// BackupFile 目标目录下的备份产物
+// BackupFile a backup artifact in the destination directory
 type BackupFile struct {
 	Name  string `json:"name"`
 	Size  int64  `json:"size"`
 	Mtime int64  `json:"mtime"`
 }
 
-// ListFiles 列目录下的 *.tar.gz 普通文件（备份产物浏览）
+// ListFiles lists regular *.tar.gz files in the directory (backup artifact browsing)
 func (p *BackupProvider) ListFiles(dir string) (map[string]interface{}, error) {
 	dir = filepath.Clean(dir)
 	if !filepath.IsAbs(dir) {
@@ -315,9 +315,9 @@ func (p *BackupProvider) ListFiles(dir string) (map[string]interface{}, error) {
 	return map[string]interface{}{"files": files}, nil
 }
 
-// DeleteFile 删除目录下指定的备份文件；name 必须是纯文件名
-// pushRemote rclone copy 推送本地文件到远端（M2 D18/D24 共用）。
-// rclone 的失败原因在 stderr，摘要进日志与错误消息（exit status 无解释力）。
+// DeleteFile deletes the specified backup file in the directory; name must be a pure file name
+// pushRemote rclone copy pushes a local file to the remote (shared by M2 D18/D24).
+// rclone's failure reason is on stderr; a summary goes into the log and error message (exit status is uninformative).
 func (p *BackupProvider) pushRemote(task *backupTask, localPath, remoteDest string) (string, error) {
 	fmt.Fprintf(task.Log, "[remote] rclone copy → %s\n", remoteDest)
 	out, err := exec.Command(p.rcloneBin, "copy", "--transfers", "2", localPath, remoteDest).CombinedOutput()
@@ -341,9 +341,9 @@ func (p *BackupProvider) pushRemote(task *backupTask, localPath, remoteDest stri
 	return "ok", nil
 }
 
-// runHook 执行打包前置的数据库热备命令（M3 D26-D29）。sh -c 保留重定向与
-// 引号语义（cron 写回同为先例，agent 本就是受信控制面）；空命令快速返回。
-// 非零退出/超时返回错误，由调用方短路本次任务（D28：不一致快照不如不备）。
+// runHook runs the pre-packing database hot-backup command (M3 D26-D29). sh -c preserves redirect and
+// quoting semantics (cron write-back is precedent, the agent is a trusted control plane anyway); an empty command returns fast.
+// Non-zero exit/timeout returns an error and the caller short-circuits this task (D28: an inconsistent snapshot is worse than none).
 func (p *BackupProvider) runHook(task *backupTask, command string) error {
 	if command == "" {
 		return nil
@@ -365,7 +365,7 @@ func (p *BackupProvider) runHook(task *backupTask, command string) error {
 	select {
 	case err = <-done:
 	case <-ctx.Done():
-		killHookGroup(cmd) // 整组杀：CommandContext 只杀 sh，dump 孙进程会变孤儿
+		killHookGroup(cmd) // kill the whole group: CommandContext only kills sh, the dump grandchild would become an orphan
 		<-done
 		return fmt.Errorf("pre-hook timed out after %s", backupHookTimeout)
 	}
@@ -388,8 +388,8 @@ func (p *BackupProvider) runHook(task *backupTask, command string) error {
 	return nil
 }
 
-// SyncRemote 手动补传：把本地已有备份文件推到远端（M2 D24）。同步执行，
-// 单文件 copy 在 RPC 超时窗口内；幂等（rclone 对已存在同尺寸文件跳过）。
+// SyncRemote manual re-push: pushes an existing local backup file to the remote (M2 D24). Runs synchronously,
+// a single-file copy fits in the RPC timeout window; idempotent (rclone skips already-present same-size files).
 func (p *BackupProvider) SyncRemote(params map[string]interface{}) (interface{}, error) {
 	dir := paramString(params, "dir")
 	if !filepath.IsAbs(filepath.Clean(dir)) {
@@ -414,13 +414,13 @@ func (p *BackupProvider) SyncRemote(params map[string]interface{}) (interface{},
 	return map[string]interface{}{"synced": true}, nil
 }
 
-// RcloneAvailable 异地推送的执行前提（capability metadata 感知，M2 D23）
+// RcloneAvailable execution prerequisite for offsite push (capability metadata awareness, M2 D23)
 func RcloneAvailable() bool {
 	_, err := exec.LookPath("rclone")
 	return err == nil
 }
 
-// DeleteFile 删除目录内指定备份文件
+// DeleteFile deletes the specified backup file inside the directory
 func (p *BackupProvider) DeleteFile(dir, name string) (map[string]interface{}, error) {
 	dir = filepath.Clean(dir)
 	if !filepath.IsAbs(dir) {
@@ -429,7 +429,7 @@ func (p *BackupProvider) DeleteFile(dir, name string) (map[string]interface{}, e
 	if !backupFileNameRe.MatchString(name) {
 		return nil, fmt.Errorf("invalid backup file name: %q", name)
 	}
-	// name 被 backupFileNameRe 锚定（不含分隔符），Join 后恒留在 dir 内
+	// name is anchored by backupFileNameRe (no separators), so after Join it always stays inside dir
 	path := filepath.Join(dir, name)
 	if err := os.Remove(path); err != nil {
 		return nil, fmt.Errorf("remove %s: %w", name, err)
@@ -437,10 +437,10 @@ func (p *BackupProvider) DeleteFile(dir, name string) (map[string]interface{}, e
 	return map[string]interface{}{"deleted": name}, nil
 }
 
-// ============ 恢复（restore） ============
+// ============ restore ============
 
-// RunRestore 校验参数后异步解包备份文件到独立目录（M1.5，见 backup-design.md D9/D11）。
-// destDir 必须不存在或为空目录——恢复绝不覆盖现有数据，迁移回原位是用户显式动作。
+// RunRestore validates params then asynchronously unpacks the backup file into a separate directory (M1.5, see backup-design.md D9/D11).
+// destDir must not exist or be an empty directory — restore never overwrites existing data; moving back into place is an explicit user action.
 func (p *BackupProvider) RunRestore(params map[string]interface{}) (interface{}, error) {
 	dir := paramString(params, "dir")
 	name := paramString(params, "name")
@@ -466,7 +466,7 @@ func (p *BackupProvider) RunRestore(params map[string]interface{}) (interface{},
 		return nil, fmt.Errorf("destDir %s exists and is not empty; restore must target an empty directory", destDir)
 	}
 
-	// restore 与 backup 分开按名互斥（同 name 前缀），语义互不影响
+	// restore and backup lock by name separately (same name prefix); semantics do not affect each other
 	lock, ok := p.nameLock("restore:" + name)
 	if !ok {
 		return nil, fmt.Errorf("restore %s busy", name)
@@ -496,7 +496,7 @@ func (p *BackupProvider) RunRestore(params map[string]interface{}) (interface{},
 		defer lock.Unlock()
 
 		err := p.unpack(task, dir, name, destDir)
-		// 终态字段在锁内更新：GetTask 轮询会并发读取
+		// terminal-status fields are updated under the lock: GetTask polling reads them concurrently
 		p.mu.Lock()
 		task.Size = info.Size()
 		task.FinishedAt = p.now()
@@ -514,8 +514,8 @@ func (p *BackupProvider) RunRestore(params map[string]interface{}) (interface{},
 	return map[string]interface{}{"taskId": task.ID, "status": "started"}, nil
 }
 
-// unpack 把 {dir}/{name} 解包到 destDir。Zip Slip 防护：条目目标必须仍在
-// destDir 内；仅处理目录/普通文件/符号链接，其余类型跳过；单条目失败不中断。
+// unpack unpacks {dir}/{name} into destDir. Zip Slip protection: an entry's target must still be
+// inside destDir; only directories/regular files/symlinks are handled, other types skipped; one entry's failure does not abort.
 func (p *BackupProvider) unpack(task *backupTask, dir, name, destDir string) error {
 	f, err := os.Open(filepath.Join(dir, name))
 	if err != nil {
@@ -559,7 +559,7 @@ func (p *BackupProvider) unpack(task *backupTask, dir, name, destDir string) err
 	return nil
 }
 
-// unpackEntry 写入单个 tar 条目
+// unpackEntry writes a single tar entry
 func (p *BackupProvider) unpackEntry(tr *tar.Reader, hdr *tar.Header, target, destClean string) error {
 	switch hdr.Typeflag {
 	case tar.TypeDir:
@@ -578,8 +578,8 @@ func (p *BackupProvider) unpackEntry(tr *tar.Reader, hdr *tar.Header, target, de
 		}
 		return out.Close()
 	case tar.TypeSymlink:
-		// 符号链接目标必须解析回 destDir 内（拒绝绝对路径与 .. 逃逸），
-		// 否则后续条目以该链接为父路径写入时会把文件写到恢复目录之外（CWE-59）。
+		// a symlink target must resolve back inside destDir (absolute paths and .. escapes rejected),
+		// otherwise later entries writing through the link as parent path would place files outside the restore directory (CWE-59).
 		if filepath.IsAbs(hdr.Linkname) {
 			return fmt.Errorf("refuse absolute symlink %q", hdr.Linkname)
 		}
@@ -590,17 +590,17 @@ func (p *BackupProvider) unpackEntry(tr *tar.Reader, hdr *tar.Header, target, de
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return err
 		}
-		_ = os.Remove(target) // 空目录内重名链接（理论不可达）兜底
+		_ = os.Remove(target) // backstop for a duplicate link inside an empty directory (theoretically unreachable)
 		return os.Symlink(hdr.Linkname, target)
 	default:
 		return fmt.Errorf("unsupported entry type %q, skipped", string(rune(hdr.Typeflag)))
 	}
 }
 
-// ============ 分块读取（下载通道） ============
+// ============ chunked read (download channel) ============
 
-// ReadChunk 读取备份文件的一个字节块并 base64 编码，供 server 流式转发下载。
-// 单块上限 backupReadChunkLimit；offset 超出文件长度返回 eof=true 且空数据。
+// ReadChunk reads one byte chunk of the backup file and base64-encodes it for the server to stream-forward for download.
+// Per-chunk cap backupReadChunkLimit; offset beyond the file length returns eof=true with empty data.
 func (p *BackupProvider) ReadChunk(params map[string]interface{}) (interface{}, error) {
 	dir := paramString(params, "dir")
 	name := paramString(params, "name")
@@ -646,10 +646,10 @@ func (p *BackupProvider) ReadChunk(params map[string]interface{}) (interface{}, 
 	}, nil
 }
 
-// ============ 打包 ============
+// ============ packing ============
 
-// pack 逐源打包为 {destDir}/{name}-{timestamp}.tar.gz，随后按 retention 清理旧包。
-// 返回文件名与大小；出错时尽力删除半成品。
+// pack packs sources one by one into {destDir}/{name}-{timestamp}.tar.gz, then prunes old archives per retention.
+// Returns the file name and size; on error it best-effort deletes the half-written artifact.
 func (p *BackupProvider) pack(task *backupTask, name string, sources []string, destDir string, retention int) (string, int64, error) {
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return "", 0, fmt.Errorf("create dest dir: %w", err)
@@ -667,7 +667,7 @@ func (p *BackupProvider) pack(task *backupTask, name string, sources []string, d
 	}
 	if _, packErr := writeArchive(task, f, sources); packErr != nil {
 		f.Close()
-		os.Remove(outPath) // 半成品不留
+		os.Remove(outPath) // keep no half-written artifact
 		return "", 0, packErr
 	}
 	info, err := fileStat(f)
@@ -689,9 +689,9 @@ func (p *BackupProvider) pack(task *backupTask, name string, sources []string, d
 	return fileName, size, nil
 }
 
-// writeArchive 把全部 sources 写入 w。每个源以 basename 为顶层目录，
-// 避免多源互相覆盖；符号链接记录为链接本身不跟随；单个源失败跳过继续。
-// 返回写入的条目总数。
+// writeArchive writes all sources into w. Each source uses its basename as the top-level directory,
+// avoiding multiple sources overwriting each other; symlinks are recorded as links, not followed; one source's failure skips and continues.
+// Returns the total number of written entries.
 func writeArchive(task *backupTask, w io.Writer, sources []string) (int, error) {
 	gz := gzip.NewWriter(w)
 	gz.Name = "backup"
@@ -722,13 +722,13 @@ func writeArchive(task *backupTask, w io.Writer, sources []string) (int, error) 
 	return written, nil
 }
 
-// addSource 递归把一个源路径写入 tar，返回写入的条目数
+// addSource recursively writes one source path into the tar, returning the number of written entries
 func addSource(tw *tar.Writer, log io.Writer, src string) (int, error) {
 	src = filepath.Clean(src)
 	if !filepath.IsAbs(src) {
 		return 0, fmt.Errorf("source must be absolute")
 	}
-	if _, err := os.Lstat(src); err != nil { // Lstat：不跟随顶层符号链接
+	if _, err := os.Lstat(src); err != nil { // Lstat: do not follow the top-level symlink
 		return 0, err
 	}
 	top := filepath.Base(src)
@@ -737,18 +737,18 @@ func addSource(tw *tar.Writer, log io.Writer, src string) (int, error) {
 	err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			if path == src {
-				return err // 顶层失败才中断，子项失败跳过
+				return err // abort only on root failure, children failures are skipped
 			}
 			fmt.Fprintf(log, "[warn] %s: %v\n", path, err)
 			return nil
 		}
-		// Walk 自 src 根出发，path 恒在 src 树内，Rel 不会失败
+		// Walk starts from the src root, path is always inside the src tree, Rel cannot fail
 		rel, _ := filepath.Rel(src, path)
 		name := top
 		if rel != "." {
 			name = filepath.ToSlash(filepath.Join(top, rel))
 		}
-		// socket 等特殊类型 FileInfoHeader 不支持：记 warn 跳过，不中断打包
+		// special types like sockets are unsupported by FileInfoHeader: log a warn and skip, do not abort packing
 		hdr, err := tar.FileInfoHeader(info, "")
 		if err != nil {
 			fmt.Fprintf(log, "[warn] header %s: %v\n", path, err)
@@ -785,7 +785,7 @@ func addSource(tw *tar.Writer, log io.Writer, src string) (int, error) {
 	return count, err
 }
 
-// pruneOldBackups 按 mtime 保留最近 retention 个 {name}-*.tar.gz，删除更旧的
+// pruneOldBackups keeps the newest retention {name}-*.tar.gz by mtime, deletes older ones
 func (p *BackupProvider) pruneOldBackups(task *backupTask, destDir, name string, retention int) {
 	matches, err := filepath.Glob(filepath.Join(destDir, name+"-*.tar.gz"))
 	if err != nil || len(matches) <= retention {
@@ -810,7 +810,7 @@ func (p *BackupProvider) pruneOldBackups(task *backupTask, destDir, name string,
 
 // ============ helpers ============
 
-// backupSources 解析并校验 sources 数组
+// backupSources parses and validates the sources array
 func backupSources(params map[string]interface{}) ([]string, error) {
 	raw, _ := params["sources"].([]interface{})
 	if len(raw) == 0 {
@@ -850,7 +850,7 @@ func (p *BackupProvider) nameLock(name string) (*sync.Mutex, bool) {
 	return lock, true
 }
 
-// pruneTasksLocked 清理最早的已完成任务，调用方需持有 p.mu
+// pruneTasksLocked prunes the oldest finished tasks; the caller must hold p.mu
 func (p *BackupProvider) pruneTasksLocked() {
 	const keep = 50
 	if len(p.tasks) <= keep {

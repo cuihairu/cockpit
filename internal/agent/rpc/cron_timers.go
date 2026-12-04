@@ -8,20 +8,20 @@ import (
 	"time"
 )
 
-// systemd timer 只读列表（见 cron-design.md M3 D18-D20）：不走
-// `systemctl list-timers`（表格式输出列随版本变），两段式稳定 API——
-// list-unit-files 首列拿 unit 名，一条 show 全量属性查询后空行分段解析
-// （每段自带 Id=<unit>，按 Id 归属，错误段无 Id 跳过）。
+// systemd timer read-only listing (see cron-design.md M3 D18-D20): does not use
+// `systemctl list-timers` (its table columns vary by version); a two-phase stable API —
+// list-unit-files first column for unit names, one show query for all properties, then
+// blank-line-separated segment parsing (each segment carries its own Id=<unit>, attributed by Id, segments without Id skipped).
 
-// timerPropShow systemctl show 的属性子集（稳定 bus 属性名）
+// timerPropShow the property subset of systemctl show (stable bus property names)
 var timerPropShow = []string{
 	"Id", "Description", "ActiveState", "UnitFileState",
 	"LastTriggerUSec", "NextElapseUSecRealtime",
 	"TimersCalendar", "TimersMonotonic",
 }
 
-// ListTimers 列举系统 timer unit（只读）：unit 名 + 日程原文 + 触发时间。
-// show 失败的 unit（如模板 x@.timer）仅列名、属性留空，不致命。
+// ListTimers lists system timer units (read-only): unit name + schedule verbatim + trigger times.
+// Units whose show fails (e.g. template x@.timer) are listed by name only with empty properties, not fatal.
 func (p *CronProvider) ListTimers() (interface{}, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), nginxTestTimeout)
 	defer cancel()
@@ -34,7 +34,7 @@ func (p *CronProvider) ListTimers() (interface{}, error) {
 		return map[string]interface{}{"timers": []interface{}{}}, nil
 	}
 
-	// 一条 show 带全部 unit；模板单元等失败不影响其余段的 stdout
+	// one show covers all units; failures like template units do not affect the stdout of other segments
 	args := append([]string{"show", "--no-pager"}, units...)
 	for _, prop := range timerPropShow {
 		args = append(args, "-p", prop)
@@ -63,9 +63,9 @@ func (p *CronProvider) ListTimers() (interface{}, error) {
 	return map[string]interface{}{"timers": timers}, nil
 }
 
-// parseSystemdShow 解析多 unit 的 show 输出：段间空行分隔，段内
-// Key=Value，按段内 Id= 归属到 unit；错误段（如模板单元的
-// "Failed to get properties: ..."）不含 Id=，跳过
+// parseSystemdShow parses show output of multiple units: segments separated by blank lines, within
+// a segment Key=Value, attributed to a unit by the segment's Id=; error segments (e.g. a template unit's
+// "Failed to get properties: ...") contain no Id= and are skipped
 func parseSystemdShow(out string) map[string]map[string]string {
 	props := map[string]map[string]string{}
 	for _, block := range strings.Split(out, "\n\n") {
@@ -94,8 +94,8 @@ func parseSystemdShow(out string) map[string]map[string]string {
 	return props
 }
 
-// timerSchedule 日程原文：TimersCalendar 的 OnCalendar= 优先，
-// 否则拼 TimersMonotonic 各行（每行一个 { OnBootUSec=15min ; ... }）
+// timerSchedule schedule verbatim: TimersCalendar's OnCalendar= takes priority,
+// otherwise joins the TimersMonotonic lines (each line one { OnBootUSec=15min ; ... })
 func timerSchedule(m map[string]string) string {
 	if v, ok := cutTimerValue(m["TimersCalendar"], "OnCalendar="); ok {
 		return v
@@ -109,7 +109,7 @@ func timerSchedule(m map[string]string) string {
 	return strings.Join(parts, " | ")
 }
 
-// cutTimerKV 提取以 key 开头的 `K=v` 整段（保留键名，到 ` ;`/` }`/串尾）
+// cutTimerKV extracts the whole `K=v` segment starting at key (keeps the key name, up to ` ;`/` }`/end of string)
 func cutTimerKV(s, key string) (string, bool) {
 	i := strings.Index(s, key)
 	if i < 0 {
@@ -126,8 +126,8 @@ func cutTimerKV(s, key string) (string, bool) {
 	return strings.TrimSpace(rest[:end]), true
 }
 
-// cutTimerValue 从 systemd 结构化属性串 `{ K1=v1 ; K2=v2 }` 中提取
-// key 为前缀的首个值（到 ` ;` 或 ` }` 或串尾）
+// cutTimerValue extracts the first value whose key is a prefix from a systemd structured
+// property string `{ K1=v1 ; K2=v2 }` (up to ` ;` or ` }` or end of string)
 func cutTimerValue(s, key string) (string, bool) {
 	i := strings.Index(s, key)
 	if i < 0 {
@@ -144,10 +144,10 @@ func cutTimerValue(s, key string) (string, bool) {
 	return strings.TrimSpace(rest[:end]), true
 }
 
-// parseSystemdTime systemctl show 的时间值 → unix 秒：
-// "Sat 2026-09-19 17:10:29 UTC" 剥尾时区缩写后按本机本地时区解析
-// （systemctl 与 agent 同机同 TZ，墙钟一致）；"@1695..." = epoch 微秒；
-// n/a/空/解析失败归 0
+// parseSystemdTime systemctl show time value → unix seconds:
+// "Sat 2026-09-19 17:10:29 UTC" strips the trailing timezone abbreviation then parses as this machine's
+// local timezone (systemctl and the agent share one machine and TZ, wall clocks agree); "@1695..." = epoch microseconds;
+// n/a/empty/parse failure map to 0
 func parseSystemdTime(s string) int64 {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "n/a" {
@@ -159,7 +159,7 @@ func parseSystemdTime(s string) int64 {
 		}
 		return 0
 	}
-	// 剥尾时区缩写（纯字母 2-5 字符，如 UTC/CST/CEST）
+	// strip the trailing timezone abbreviation (2-5 letters only, e.g. UTC/CST/CEST)
 	if i := strings.LastIndexByte(s, ' '); i > 0 {
 		tz := s[i+1:]
 		if len(tz) >= 2 && len(tz) <= 5 && isAlphaTZ(tz) {
