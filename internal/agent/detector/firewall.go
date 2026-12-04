@@ -10,30 +10,30 @@ func init() {
 	Register(&FirewallDetector{})
 }
 
-// 探测函数做成包级变量仅为测试可注入（真 LookPath 过不了假路径）
+// The probe functions are package-level variables only so tests can inject them (a real LookPath cannot pass a fake path)
 var (
 	firewallLookPath = exec.LookPath
-	// firewallRunVersion 运行 `<bin> --version` 验证可执行
+	// firewallRunVersion runs `<bin> --version` to verify it is executable
 	firewallRunVersion = runFirewallVersion
 )
 
-// runFirewallVersion firewallRunVersion 默认实现。独立成具名函数使其可被
-// 直接测试覆盖（真二进制缺失的环境也能覆盖本分支）。
+// runFirewallVersion is the default implementation of firewallRunVersion. It is a standalone named function so it can be
+// covered directly by tests (this branch is also coverable in environments where the real binaries are missing).
 func runFirewallVersion(bin string) error {
 	return exec.Command(bin, "--version").Run()
 }
 
-// FirewallDetector 防火墙工具检测器（见 docs/guide/firewall-design.md D1）
+// FirewallDetector is the firewall tool detector (see docs/guide/firewall-design.md D1)
 type FirewallDetector struct{}
 
-// Name 检测器名称
+// Name returns the detector name
 func (d *FirewallDetector) Name() string { return "firewall" }
 
-// Priority 检测优先级
+// Priority is the detection priority
 func (d *FirewallDetector) Priority() int { return 30 }
 
-// Detect nft/iptables 任一可用即上报 firewall capability；两者皆缺返回
-// nil（页面走「无防火墙工具」空态，不报错，smart D1 同则）
+// Detect reports the firewall capability when either nft/iptables is available; when both are missing it returns
+// nil (the page then takes the no-firewall-tool empty state, no error; smart D1 follows the same rule)
 func (d *FirewallDetector) Detect() (*protocol.Capability, error) {
 	features := make(map[string]any)
 	if d.hasBin("nft") {
@@ -51,8 +51,8 @@ func (d *FirewallDetector) Detect() (*protocol.Capability, error) {
 	}, nil
 }
 
-// hasBin LookPath + 一次 --version 验证（nft/iptables 的 --version 均
-// 无需特权，不会误报权限问题）
+// hasBin does LookPath plus one --version verification (nft/iptables --version needs
+// no privilege at all, so it cannot false-report a permission problem)
 func (d *FirewallDetector) hasBin(bin string) bool {
 	if _, err := firewallLookPath(bin); err != nil {
 		return false

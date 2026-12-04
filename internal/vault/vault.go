@@ -1,6 +1,6 @@
-// Package vault 服务端凭据保管抽象（vault-design.md V1-V8）。
-// Provider 六操作（解锁/读/写/列/删除），KDF 与解锁会话口径收敛在本包，
-// 各实现不自带加密；明文只在内存态流转，绝不进日志/审计/错误消息。
+// Package vault the server-side credential-keeper abstraction (vault-design.md V1-V8).
+// The Provider's six operations (unlock/read/write/list/delete), KDF, and unlock-session semantics converge in this
+// package; implementations carry no encryption of their own; plaintext only ever flows in memory, never into logs/audit/error messages.
 package vault
 
 import (
@@ -9,16 +9,16 @@ import (
 	"sync"
 )
 
-// Entry 凭据条目。Value/Username 为明文，仅内存态流转。
+// Entry a credential entry. Value/Username are plaintext and only ever flow in memory.
 type Entry struct {
-	Path     string            // 唯一寻址：<域>/<名>，如 remote/<id>、nas/<name>
+	Path     string            // Unique addressing: <domain>/<name>, e.g. remote/<id>, nas/<name>
 	Kind     string            // password / private_key / api_token / pair
-	Username string            // 可选配套用户名
-	Value    string            // 明文值
-	Meta     map[string]string // 非敏感元数据（addr/type 等）
+	Username string            // Optional accompanying username
+	Value    string            // Plaintext value
+	Meta     map[string]string // Non-sensitive metadata (addr/type etc.)
 }
 
-// EntryMeta 列表出参形态——明文永不出库（V2）。
+// EntryMeta the list-argument shape——plaintext never leaves the store (V2).
 type EntryMeta struct {
 	Path        string    `json:"path"`
 	Kind        string    `json:"kind"`
@@ -27,12 +27,12 @@ type EntryMeta struct {
 	UpdatedAt   string    `json:"updatedAt"`
 }
 
-// Provider 密码箱提供商接口（V2）。错误只带 path 与原因类别，不带明文。
+// Provider the vault provider interface (V2). Errors carry only path and reason category, never plaintext.
 type Provider interface {
 	Name() string
-	// Unlock 解锁（幂等）：已解锁时重验口令并刷新会话。
+	// Unlock unlock (idempotent): when already unlocked, re-verifies the passphrase and refreshes the session.
 	Unlock(passphrase string) error
-	// Lock 立即失效会话。
+	// Lock invalidates the session immediately.
 	Lock()
 	Read(path string) (*Entry, error)
 	Write(path string, e *Entry) error
@@ -40,21 +40,21 @@ type Provider interface {
 	Delete(path string) error
 }
 
-// 错误类别（V2 红线：错误消息不含明文，调用方据类别决定降级或拒绝）。
+// error categories (V2 red line: error messages carry no plaintext; the caller decides down-grading or rejection based on the category).
 var (
 	ErrLocked          = errors.New("vault: locked")
 	ErrNotFound        = errors.New("vault: entry not found")
 	ErrUnknownProvider = errors.New("vault: unknown provider")
-	// ErrUnsupported 操作被 provider 不支持（如只读实现上的 Write/Delete）。
-	// 显式报错而非静默吞掉或降级（V7 红线：不降级）。
+	// ErrUnsupported the provider does not support the operation (e.g. Write/Delete on a read-only implementation).
+	// Fail explicitly rather than swallow it silently or down-grade (V7 red line: no down-grading).
 	ErrUnsupported = errors.New("vault: operation not supported by provider")
 )
 
-// AuditFunc 审计钩子（V2）：vault 包统一发审计，实现不得自行落日志。
-// action ∈ vault.unlock/read/write/delete；details 只含 path 与结果，无明文。
+// AuditFunc the audit hook (V2): the vault package emits audit uniformly; implementations must not log on their own.
+// action ∈ vault.unlock/read/write/delete; details contain only path and outcome, no plaintext.
 type AuditFunc func(action, path string, success bool)
 
-// Factory 由配置节构建 provider（V7 注册表）。
+// Factory builds a provider from a config section (V7 registry).
 type Factory func(cfg map[string]string) (Provider, error)
 
 var (
@@ -62,14 +62,14 @@ var (
 	registry = map[string]Factory{}
 )
 
-// Register 注册 provider 工厂（V7）。同名覆盖（测试可重置）。
+// Register registers a provider factory (V7). Same-name overwrites (tests can reset).
 func Register(name string, f Factory) {
 	regMu.Lock()
 	defer regMu.Unlock()
 	registry[name] = f
 }
 
-// New 按名字构建 provider；未知名字返回 ErrUnknownProvider（V7：启动即报错不降级）。
+// New builds a provider by name; an unknown name returns ErrUnknownProvider (V7: fail at startup rather than down-grade).
 func New(name string, cfg map[string]string) (Provider, error) {
 	regMu.Lock()
 	f, ok := registry[name]

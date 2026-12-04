@@ -18,9 +18,9 @@ func NewSyncer(db *storage.DB) *Syncer {
 	return &Syncer{db: db}
 }
 
-// locationOrUnknown 资源列地域落库语义（拍板 2026-10-08，todo Phase 2.2
-// region/zone 校验项）：为空允许——不拒绝同步，省略或空白统一标记
-// "unknown"（语义见 docs/guide/inventory.md「Inventory 文件」与 decision-log）。
+// locationOrUnknown resource-column location persistence semantics (decided 2026-10-08, todo Phase 2.2
+// region/zone validation item): empty is allowed——the sync is not rejected; omitted or blank is uniformly marked
+// "unknown" (semantics in docs/guide/inventory.md's "Inventory files" section and the decision-log).
 func locationOrUnknown(v string) string {
 	if v = strings.TrimSpace(v); v != "" {
 		return v
@@ -28,9 +28,9 @@ func locationOrUnknown(v string) string {
 	return "unknown"
 }
 
-// applyLocationLabels 把 region/zone 写进 labels 并返回该 map（拍板同上）：
-// 显式字段优先（非空白即写入）；为空时仅在用户未通过 labels 显式给出该键时
-// 补 "unknown"。nil map 入参时新建返回（map 赋值不回传，须由调用方接住）。
+// applyLocationLabels writes region/zone into labels and returns that map (same decision as above):
+// explicit fields take priority (any non-blank value is written); when empty, fills in "unknown" only if the user
+// did not already give the key explicitly via labels. A nil map argument is newly created and returned (map assignment does not propagate, so the caller must catch it).
 func applyLocationLabels(labels map[string]string, region, zone string) map[string]string {
 	if labels == nil {
 		labels = make(map[string]string)
@@ -97,14 +97,14 @@ func (s *Syncer) syncAgents(inv *Inventory) *ResourceResult {
 			IP:       agentLoc.IP,
 			Region:   agentLoc.Region,
 			Zone:     agentLoc.Zone,
-			// Status 留空：新建时落列默认 offline；已存在（可能已被
-			// websocket 注册标 online）不刷状态——UpsertAgent 只写非零字段
+			// Status left empty: on insert the column defaults to offline; an existing row (possibly already marked
+			// online by websocket registration) is not refreshed——UpsertAgent only writes non-zero fields
 
 		}
 
 		caps := agentLoc.Capabilities
 		if len(caps) == 0 {
-			// 当 inventory 未显式声明 capabilities 时，从 config 键推断
+			// When inventory does not declare capabilities explicitly, infer them from the config keys
 			caps = detectCapabilities(agentLoc.Config)
 		}
 		for _, cap := range caps {
@@ -115,7 +115,7 @@ func (s *Syncer) syncAgents(inv *Inventory) *ResourceResult {
 			})
 		}
 
-		// 先查存在性以准确区分 Created/Updated（避免依赖 BeforeCreate hook 时间戳的脆弱判断）
+		// Check existence first to accurately tell Created/Updated (avoid the fragile judgment relying on the BeforeCreate hook timestamp)
 		_, getErr := s.db.GetAgent(id)
 
 		if err := s.db.UpsertAgent(storageAgent); err != nil {
@@ -134,8 +134,8 @@ func (s *Syncer) syncAgents(inv *Inventory) *ResourceResult {
 	return result
 }
 
-// detectCapabilities 从 agent.Config 的键推断 capability 类型
-// 约定：config 含 "pve"/"docker"/"openwrt" 键时分别推断对应 capability
+// detectCapabilities infers capability types from the keys of agent.Config
+// convention: when config contains "pve"/"docker"/"openwrt" keys, infer the corresponding capability respectively
 func detectCapabilities(config map[string]any) []string {
 	if len(config) == 0 {
 		return nil
@@ -236,7 +236,7 @@ func (s *Syncer) syncComputeInstances(inv *Inventory) *ResourceResult {
 			continue
 		}
 
-		// 状态联动：关联 agent 在线则 running，否则 stopped
+		// Status linkage: if the associated agent is online then running, otherwise stopped
 		status := "stopped"
 		if inst.Agent != "" {
 			if agent, err := s.db.GetAgent(inst.Agent); err == nil && agent.Status == "online" {
@@ -299,7 +299,7 @@ func (s *Syncer) syncServices(inv *Inventory) *ResourceResult {
 			Labels:  svc.Labels,
 		}
 
-		// region/zone 落库语义（拍板 2026-10-08）：为空允许，标 unknown
+		// region/zone persistence semantics (decided 2026-10-08): empty is allowed, mark it unknown
 		storageSvc.Labels = applyLocationLabels(storageSvc.Labels, svc.Region, svc.Zone)
 
 		_, getErr := s.db.GetService(id)
@@ -338,7 +338,7 @@ func (s *Syncer) syncGateways(inv *Inventory) *ResourceResult {
 			Labels:   gw.Labels,
 		}
 
-		// region/zone 落库语义（拍板 2026-10-08）：为空允许，标 unknown
+		// region/zone persistence semantics (decided 2026-10-08): empty is allowed, mark it unknown
 		storageGw.Labels = applyLocationLabels(storageGw.Labels, gw.Region, gw.Zone)
 
 		_, getErr := s.db.GetGateway(id)
@@ -375,7 +375,7 @@ func (s *Syncer) syncStorages(inv *Inventory) *ResourceResult {
 			Labels:  st.Labels,
 		}
 
-		// region/zone 落库语义（拍板 2026-10-08）：为空允许，标 unknown
+		// region/zone persistence semantics (decided 2026-10-08): empty is allowed, mark it unknown
 		storageSt.Labels = applyLocationLabels(storageSt.Labels, st.Region, st.Zone)
 
 		_, getErr := s.db.GetStorage(id)

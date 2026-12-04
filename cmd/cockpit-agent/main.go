@@ -13,11 +13,11 @@ func main() {
 	os.Exit(run(os.Args, os.Stdout))
 }
 
-// version 默认值供本地开发构建；nightly 构建用
-// -ldflags "-X main.version=..." 注入。
+// version default serves local development builds; nightly builds inject it via
+// -ldflags "-X main.version=...".
 var version = "0.1.0"
 
-// run 命令分发，返回进程退出码（main 只做薄壳，逻辑全在此可测）
+// run dispatches commands and returns the process exit code (main is a thin shell, all logic lives here so it is testable)
 func run(args []string, stdout io.Writer) int {
 	if len(args) < 2 {
 		printUsage(stdout)
@@ -59,15 +59,15 @@ func printVersion(w io.Writer) {
 	fmt.Fprintf(w, "Cockpit Agent v%s\n", version)
 }
 
-// serviceRedirect SCM start 拦截决策（包级 var 供测试注入，同 goos 先例：
-// 非 Windows 平台 redirectServiceStart 恒 false，注入 true 才能覆盖命中分支）
+// serviceRedirect is the SCM start interception decision (a package-level var for test injection, following the goos precedent:
+// on non-Windows platforms redirectServiceStart is always false, so injecting true is what covers the hit branch)
 var serviceRedirect = redirectServiceStart
 
 // handleStart `cockpit-agent start [-server ws://...]`
 func handleStart(args []string, stdout io.Writer) int {
-	// Windows SCM 直挂形态（install.ps1 的 New-Service 把 `start -server ...`
-	// 注册为服务）：必须走 StartServiceCtrlDispatcher，否则 30 秒后被 SCM
-	// 判定无响应杀死。控制台运行时该拦截恒为 false。
+	// Windows SCM direct-mount form (install.ps1's New-Service registers `start -server ...`
+	// as the service): StartServiceCtrlDispatcher must be used, otherwise SCM kills it after
+	// 30 seconds for being unresponsive. When run from a console this interception is always false.
 	if serviceRedirect(args, stdout) {
 		return 0
 	}

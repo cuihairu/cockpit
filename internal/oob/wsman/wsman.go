@@ -1,7 +1,7 @@
-// Package wsman 提供 WS-Management Identify 探测（DMTF WS-Management
-// Identity 1.0：免认证的单轮 SOAP 问答），AMT/DASH 探测线共用。
-// 边界：本包只做 Identify 发现面；操作面（SOAP Enumerate/Get/Put，需认证）
-// 随各厂商操作片落位，不在本包预设。
+// Package wsman provides the WS-Management Identify probe (DMTF WS-Management
+// Identity 1.0: a single unauthenticated SOAP round-trip), shared by the AMT/DASH probe line.
+// Boundary: this package does only the Identify discovery surface; the operational surface (SOAP Enumerate/Get/Put, which needs
+// auth) lands with each vendor's operation piece and is not preset here.
 package wsman
 
 import (
@@ -15,28 +15,28 @@ import (
 	"time"
 )
 
-// identifyAction 是 WS-Management Identity 1.0 的 Identify 动作 URI。
+// identifyAction is the Identify action URI of WS-Management Identity 1.0.
 const identifyAction = "http://schemas.dmtf.org/wbem/wsman/identity/1/wsidentity"
 
-// identifyRequest 是 SOAP 1.2 + WS-Addressing 的 Identify 请求信封
-// （空 Body，动作在 Header；实现按 2005/08 寻址命名空间发，兼容 2004/08 端点）。
+// identifyRequest is the Identify request envelope for SOAP 1.2 + WS-Addressing
+// (empty Body, the action lives in the Header; the implementation sends the 2005/08 addressing namespace, compatible with 2004/08 endpoints).
 const identifyRequest = `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing"><s:Header><a:Action>` + identifyAction + `</a:Action></s:Header><s:Body/></s:Envelope>`
 
-// identifyTimeout 单轮 Identify 的默认超时。
+// identifyTimeout the default timeout for one Identify round.
 const identifyTimeout = 5 * time.Second
 
-// Options 探测客户端配置。
+// Options the probe client configuration.
 type Options struct {
-	// Client 可注入（测试用 httptest 服务器走 http）；nil 用默认客户端。
+	// Client injectable (tests use an httptest server over http); nil uses the default client.
 	Client *http.Client
 }
 
-// Client WS-Management Identify 客户端。
+// Client the WS-Management Identify client.
 type Client struct {
 	client *http.Client
 }
 
-// New 构造 Identify 客户端。
+// New constructs the Identify client.
 func New(opts Options) *Client {
 	if opts.Client == nil {
 		opts.Client = &http.Client{Timeout: identifyTimeout}
@@ -44,7 +44,7 @@ func New(opts Options) *Client {
 	return &Client{client: opts.Client}
 }
 
-// IdentifyResponse 只取发现面字段（产品厂商标识由各 Provider 自行判定匹配）。
+// IdentifyResponse takes only the discovery-surface fields (product vendor identification is matched by each Provider itself).
 type IdentifyResponse struct {
 	ProductVendor   string
 	ProductName     string
@@ -52,7 +52,7 @@ type IdentifyResponse struct {
 	ProtocolVersion string
 }
 
-// decode 按本地名解码（命名空间前缀漂移不影响：各实现用 s:/a:/w: 不一）。
+// decode decodes by local name (namespace-prefix drift does not matter: implementations use s:/a:/w: inconsistently).
 type decode struct {
 	Body struct {
 		IdentifyResponse struct {
@@ -64,9 +64,9 @@ type decode struct {
 	} `xml:"Body"`
 }
 
-// Identify 对 baseURL 发一次免认证 Identify。
-// status==0 表示传输层失败（err 非 nil）；非 2xx 返回状态码与错误；
-// 2xx 但不是 IdentifyResponse 文档（无任何产品字段）返回状态码与解码错误。
+// Identify sends one unauthenticated Identify to baseURL.
+// status==0 means transport-layer failure (err non-nil); non-2xx returns the status code and an error;
+// 2xx but not an IdentifyResponse document (no product fields at all) returns the status code and a decode error.
 func (c *Client) Identify(ctx context.Context, baseURL string) (IdentifyResponse, int, error) {
 	url := strings.TrimRight(baseURL, "/") + "/wsman"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader([]byte(identifyRequest)))

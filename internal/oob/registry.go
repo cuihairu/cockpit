@@ -7,18 +7,18 @@ import (
 	"sync"
 )
 
-// Registry 是带外 Provider 的进程内注册表（与 internal/cloud.Registry 同款纪律）。
+// Registry is the in-process registry of out-of-band Providers (same discipline as internal/cloud.Registry).
 type Registry struct {
 	mu        sync.RWMutex
 	providers map[string]Provider
 }
 
-// NewRegistry 返回空注册表。
+// NewRegistry returns an empty registry.
 func NewRegistry() *Registry {
 	return &Registry{providers: map[string]Provider{}}
 }
 
-// Register 注册 Provider：名字非空且不重复。
+// Register registers a Provider: the name must be non-empty and unique.
 func (r *Registry) Register(p Provider) error {
 	if p.Name() == "" {
 		return fmt.Errorf("oob: provider name must not be empty")
@@ -40,7 +40,7 @@ func (r *Registry) MustRegister(p Provider) {
 	}
 }
 
-// List 返回全部 Provider，按名排序（稳定遍历）。
+// List returns every Provider, sorted by name (stable traversal).
 func (r *Registry) List() []Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -56,14 +56,14 @@ func (r *Registry) List() []Provider {
 	return out
 }
 
-// ProbeResult 是单个 Provider 的探测产出。错误原样保留，不吞错（仓内纪律）。
+// ProbeResult is one Provider's probe output. Errors are kept as-is, never swallowed (repo discipline).
 type ProbeResult struct {
 	Provider string
 	Info     DeviceInfo
 	Err      error
 }
 
-// ProbeAll 并发探测全部 Provider，逐路返回结果；一条路失败不影响其他路。
+// ProbeAll probes every Provider concurrently and returns results lane by lane; one failing lane does not affect the others.
 func (r *Registry) ProbeAll(ctx context.Context, target Target) []ProbeResult {
 	providers := r.List()
 	results := make([]ProbeResult, len(providers))
@@ -80,8 +80,8 @@ func (r *Registry) ProbeAll(ctx context.Context, target Target) []ProbeResult {
 	return results
 }
 
-// ProbeOne 直连探测单个已注册 Provider（按名定位，避免逐个 Provider 试探）。
-// 找不到名字返回错误；探测错误原样保留，不吞错（仓内纪律）。
+// ProbeOne probes a single registered Provider directly (located by name, avoiding
+// probing Providers one by one). A missing name returns an error; probe errors are kept as-is, never swallowed (repo discipline).
 func (r *Registry) ProbeOne(ctx context.Context, name string, target Target) (ProbeResult, error) {
 	r.mu.RLock()
 	p, ok := r.providers[name]
@@ -93,24 +93,24 @@ func (r *Registry) ProbeOne(ctx context.Context, name string, target Target) (Pr
 	return ProbeResult{Provider: p.Name(), Info: info, Err: err}, nil
 }
 
-// DeviceView 是多路线合并后的设备带外总画像。
+// DeviceView is the merged out-of-band device profile across all lanes.
 type DeviceView struct {
 	Architecture string   `json:"architecture,omitempty"`
 	Providers    []string `json:"providers"`
-	// Capabilities 每项能力取三态秩最高者，并记录来源 Provider（仲裁可追溯）。
+	// Capabilities takes the highest three-state rank for each capability and records the source Provider (auditable arbitration).
 	Capabilities map[Capability]CapabilityView `json:"capabilities"`
 }
 
-// CapabilityView 带来源标注的能力状态。
+// CapabilityView is a capability state annotated with its source.
 type CapabilityView struct {
 	State  State  `json:"state"`
 	Source string `json:"source"`
 }
 
-// Merge 把多路探测结果合并为总画像：
-//   - 只有成功的路参与合并；失败路保留在 ProbeResult 里由调用方处置；
-//   - 同一能力取 rank 高者，平秩先到先得（Provider 名序稳定，结果确定）；
-//   - 未知能力项不丢弃（前向兼容）；Architecture 取第一个非空。
+// Merge combines the multi-lane probe results into the overall profile:
+//   - only successful lanes take part in the merge; failing lanes stay in ProbeResult for the caller to handle;
+//   - for the same capability the higher rank wins, ties go first-come (Provider name order is stable, so the result is deterministic);
+//   - unknown capability entries are not dropped (forward compatibility); Architecture takes the first non-empty value.
 func Merge(results []ProbeResult) DeviceView {
 	view := DeviceView{Capabilities: map[Capability]CapabilityView{}}
 	seen := map[string]bool{}

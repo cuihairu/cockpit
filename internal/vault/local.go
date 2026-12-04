@@ -9,16 +9,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// LocalProvider 默认本地加密实现（V4）：sqlite vault_entries 表 + 收敛
-// crypto core，自托管零外部依赖。密钥来自 env 来源链（V5，进程级）；
-// Lock/Unlock 管会话门（密钥擦除随主口令模式立项，见 V3/V4）。
+// LocalProvider is the default local encrypted implementation (V4): the sqlite vault_entries table
+// plus the convergent crypto core, self-hosted with zero external dependencies. Keys come from the
+// env source chain (V5, process-level); Lock/Unlock gate the session (key erasure follows V3/V4).
 type LocalProvider struct {
 	db    *gorm.DB
 	sess  *Session
 	audit AuditFunc
 }
 
-// VaultEntry vault_entries 行：username/value 只存密文，meta 为非敏感 JSON。
+// VaultEntry vault_entries row: username/value are stored only as ciphertext, meta is non-sensitive JSON.
 type VaultEntry struct {
 	Path        string    `gorm:"primaryKey;size:255" json:"path"`
 	Kind        string    `gorm:"size:32" json:"kind"`
@@ -29,10 +29,10 @@ type VaultEntry struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-// TableName 表名与既有 GORM 命名一致（复数）。
+// TableName keeps the table name consistent with the existing GORM naming (plural).
 func (VaultEntry) TableName() string { return "vault_entries" }
 
-// NewLocal 构建本地 provider 并迁移 vault_entries 表（V4）。
+// NewLocal builds the local provider and migrates the vault_entries table (V4).
 func NewLocal(db *gorm.DB, ttl time.Duration, audit AuditFunc) (*LocalProvider, error) {
 	if db == nil {
 		return nil, errors.New("vault: nil db")
@@ -41,17 +41,17 @@ func NewLocal(db *gorm.DB, ttl time.Duration, audit AuditFunc) (*LocalProvider, 
 		return nil, fmt.Errorf("vault: migrate: %w", err)
 	}
 	p := &LocalProvider{db: db, sess: NewSession(ttl), audit: audit}
-	// 进程级密钥已由 init 依 env 来源链装载（V5）；默认随进程解锁，
-	// 与存量 storage/crypto.go 隐式语义一致。
+	// The process-level key is loaded by init from the env source chain (V5); by default it
+	// unlocks with the process, matching the semantics of the existing storage/crypto.go.
 	p.sess.Unlock()
 	return p, nil
 }
 
-// Name provider 名（V7 配置选择用）。
+// Name returns the provider name (used for V7 config selection).
 func (p *LocalProvider) Name() string { return "local" }
 
-// Unlock 解锁/重验口令（V2）：已解锁时口令必须与当前密钥同源（防误切
-// 密钥）；未解锁时依口令重派生并开门。
+// Unlock unlocks / re-verifies the passphrase (V2): once unlocked, the passphrase must derive
+// from the current key (guarding against an accidental key switch); locked, it re-derives and opens.
 func (p *LocalProvider) Unlock(passphrase string) error {
 	if passphrase == "" {
 		return errors.New("vault: empty passphrase")
@@ -72,7 +72,7 @@ func (p *LocalProvider) Unlock(passphrase string) error {
 	return nil
 }
 
-// Lock 关会话门（V3：密钥保留在进程内，见 LocalProvider 文注）。
+// Lock closes the session gate (V3: the key stays in process, see the LocalProvider doc).
 func (p *LocalProvider) Lock() {
 	p.sess.Lock()
 	if p.audit != nil {
@@ -80,7 +80,7 @@ func (p *LocalProvider) Lock() {
 	}
 }
 
-// Write 写入/更新条目（同 path 覆盖）。空 Username/Value 语义 = 不保管该字段。
+// Write writes/updates an entry (same path overwrites). An empty Username/Value means "do not keep it".
 func (p *LocalProvider) Write(path string, e *Entry) error {
 	if path == "" {
 		return errors.New("vault: path required")
@@ -119,7 +119,7 @@ func (p *LocalProvider) Write(path string, e *Entry) error {
 	return nil
 }
 
-// Read 按 path 取条目（唯一明文出口，供调用方立即使用）。
+// Read fetches an entry by path (the only plaintext exit, for immediate caller use).
 func (p *LocalProvider) Read(path string) (*Entry, error) {
 	if err := p.sess.Check(); err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (p *LocalProvider) Read(path string) (*Entry, error) {
 	return e, nil
 }
 
-// List 按 path 前缀列元数据——明文永不出库（V2）。
+// List lists metadata by path prefix — plaintext never leaves the store (V2).
 func (p *LocalProvider) List(prefix string) ([]EntryMeta, error) {
 	if err := p.sess.Check(); err != nil {
 		return nil, err
@@ -170,7 +170,7 @@ func (p *LocalProvider) List(prefix string) ([]EntryMeta, error) {
 	return metas, nil
 }
 
-// Delete 删除条目；不存在返回 ErrNotFound。
+// Delete deletes an entry; a missing one returns ErrNotFound.
 func (p *LocalProvider) Delete(path string) error {
 	if err := p.sess.Check(); err != nil {
 		return err
@@ -200,7 +200,7 @@ func (p *LocalProvider) auditFail(action, path string) {
 	}
 }
 
-// encodeEntry 加密落库形态（空串直存 = 不保管，同 remote_credential 口径）。
+// encodeEntry encrypts to the stored form (an empty string is stored as is = not kept).
 func encodeEntry(e *Entry) (*VaultEntry, error) {
 	row := &VaultEntry{Kind: e.Kind}
 	if e.Username != "" {
@@ -227,7 +227,7 @@ func encodeEntry(e *Entry) (*VaultEntry, error) {
 	return row, nil
 }
 
-// decodeEntry 解密出内存态条目；密文损坏只报类别不报明文（红线）。
+// decodeEntry decrypts to an in-memory entry; bad ciphertext reports a category, never plaintext.
 func decodeEntry(row *VaultEntry) (*Entry, error) {
 	e := &Entry{Path: row.Path, Kind: row.Kind}
 	if row.UsernameEnc != "" {

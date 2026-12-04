@@ -29,10 +29,10 @@ type Config struct {
 	InsecureTLS bool
 }
 
-// jsonMarshal 注入点：结构体序列化不会失败，错误分支仅供测试覆盖。
+// jsonMarshal is an injection point: struct serialization does not fail, the error branch exists only for test coverage.
 var jsonMarshal = json.Marshal
 
-// newRequest 注入点：生产即 http.NewRequest。
+// newRequest is an injection point: production uses http.NewRequest.
 var newRequest = http.NewRequest
 
 // NewClient creates OpenWrt client
@@ -44,7 +44,7 @@ func NewClient(cfg Config) *Client {
 
 	endpoint := fmt.Sprintf("%s://%s:%d/ubus", scheme, cfg.Host, cfg.Port)
 	if cfg.Port == 0 {
-		// Port==0 时上面已把 scheme 归一为 "http"，去掉端口直连
+		// When Port==0, scheme was already normalized to "http" above, so drop the port and connect directly
 		endpoint = fmt.Sprintf("http://%s/ubus", cfg.Host)
 	}
 
@@ -422,8 +422,8 @@ func (c *Client) GetFirewallRedirects() ([]FirewallRedirect, error) {
 	return redirects, nil
 }
 
-// ListFirewallRedirects 读当前全部转发规则，返回与设备同形的 map 列表
-// （展示侧用，不绑定 Go 结构体，字段随固件演进不脆化）。
+// ListFirewallRedirects reads all current redirect rules and returns a map list shaped like the device
+// (for the display side, not bound to Go structs, so fields do not become brittle as firmware evolves).
 func (c *Client) ListFirewallRedirects() ([]map[string]interface{}, error) {
 	body, err := c.call("firewall", "get_redirects")
 	if err != nil {
@@ -436,15 +436,15 @@ func (c *Client) ListFirewallRedirects() ([]map[string]interface{}, error) {
 	return redirects, nil
 }
 
-// AddFirewallRedirect 下发一条转发规则（ubus firewall.add_redirect，fw4）。
-// 规则对象没有 expiry 字段，过期账由规则名携带（internal/oob/redirect）。
-// 参数由调用方装配好传入，本方法只做调用，不校验字段。
+// AddFirewallRedirect issues one redirect rule (ubus firewall.add_redirect, fw4).
+// The rule object has no expiry field; the expiry account is carried by the rule name (internal/oob/redirect).
+// The caller assembles and passes the params; this method only makes the call and does not validate fields.
 func (c *Client) AddFirewallRedirect(params map[string]interface{}) error {
 	_, err := c.call("firewall", "add_redirect", params)
 	return err
 }
 
-// RemoveFirewallRedirect 按规则名拆除转发规则（ubus firewall.del_redirect）。
+// RemoveFirewallRedirect removes a redirect rule by rule name (ubus firewall.del_redirect).
 func (c *Client) RemoveFirewallRedirect(name string) error {
 	_, err := c.call("firewall", "del_redirect", map[string]interface{}{"name": name})
 	return err

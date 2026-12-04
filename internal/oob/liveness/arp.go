@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// procNetARP Linux 内核邻居表视图。
+// procNetARP is the Linux kernel neighbor table view.
 const procNetARP = "/proc/net/arp"
 
-// Neighbor 邻居表条目。
+// Neighbor is a neighbor table entry.
 type Neighbor struct {
 	IP    string
 	MAC   string
@@ -16,21 +16,21 @@ type Neighbor struct {
 	Dev   string
 }
 
-// readNeighbors 邻居表读取注入点：默认读 /proc/net/arp（Linux）。测试注入
-// 临时文件后可不依赖 CI 机器的邻居表内容。
+// readNeighbors is the neighbor table read injection point: by default it reads /proc/net/arp (Linux). Tests inject
+// a temp file so they do not depend on the CI machine's neighbor table contents.
 var readNeighbors = func() ([]Neighbor, error) {
 	return readARPFile(procNetARP)
 }
 
-// readARPFile 解析 /proc/net/arp 形态：表头一行 + 「IP 类型 flags MAC mask 设备」
-// 六列；flags 0x0 或 MAC 全零表示条目未解析（incomplete）。
+// readARPFile parses the /proc/net/arp shape: one header line + the "IP type flags MAC mask device"
+// six columns; flags 0x0 or an all-zero MAC means the entry is unresolved (incomplete).
 func readARPFile(path string) ([]Neighbor, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	out := []Neighbor{}
-	for _, line := range strings.Split(string(data), "\n")[1:] { // 跳过表头
+	for _, line := range strings.Split(string(data), "\n")[1:] { // skip the header
 		fields := strings.Fields(line)
 		if len(fields) < 6 {
 			continue
@@ -48,8 +48,8 @@ func readARPFile(path string) ([]Neighbor, error) {
 	return out, nil
 }
 
-// probeARP 由邻居表判定在位：条目带 MAC → present（缓存态同样是在位证据）；
-// 无条目、条目未解析或表不可读 → unknown（探测不到 ≠ 不存在）。
+// probeARP judges presence from the neighbor table: an entry with a MAC → present (a cached state is likewise evidence of presence);
+// no entry, an unresolved entry, or an unreadable table → unknown (not detectable ≠ not present).
 func probeARP(ip string) Source {
 	neighbors, err := readNeighbors()
 	if err != nil {

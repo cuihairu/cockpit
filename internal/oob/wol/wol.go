@@ -1,6 +1,6 @@
-// Package wol 实现 Wake-on-LAN 动作面：魔术包构造 + UDP 广播发送（发送注入点），
-// 供带外兜底控制使用（设计 docs/design/oob-openwrt-bootstrap.md 片 A）。
-// WOL 是局域网内无认证动作：发送侧不持有凭据；动作幂等（重复发送无害）。
+// Package wol implements the Wake-on-LAN action surface: magic packet construction + UDP broadcast sending
+// (with a send injection point), used for out-of-band fallback control (design docs/design/oob-openwrt-bootstrap.md piece A).
+// WOL is an unauthenticated LAN action: the sender holds no credentials; the action is idempotent (repeated sends are harmless).
 package wol
 
 import (
@@ -14,13 +14,13 @@ import (
 )
 
 const (
-	// DefaultPort 是 WOL 约定 UDP 端口（9；部分固件也监听 7）。
+	// DefaultPort is the conventional WOL UDP port (9; some firmwares also listen on 7).
 	DefaultPort = 9
-	// DefaultTimeout 是单次 UDP 发送超时。
+	// DefaultTimeout is the per-send UDP timeout.
 	DefaultTimeout = 2 * time.Second
 )
 
-// MagicPacket 构造魔术包：6 字节 0xFF 前缀 + 目标 MAC 重复 16 次，共 102 字节。
+// MagicPacket constructs the magic packet: a 6-byte 0xFF prefix + the target MAC repeated 16 times, 102 bytes total.
 func MagicPacket(mac string) ([]byte, error) {
 	addr, err := ParseMAC(mac)
 	if err != nil {
@@ -36,8 +36,8 @@ func MagicPacket(mac string) ([]byte, error) {
 	return pkt, nil
 }
 
-// ParseMAC 解析 MAC 地址：冒号分隔（大小写不敏感）或无分隔符的
-// 短横/点分隔形态，返回 6 字节硬件地址。
+// ParseMAC parses a MAC address: colon-separated (case-insensitive) or
+// dash/dot-delimited without a separator, returning a 6-byte hardware address.
 func ParseMAC(mac string) (net.HardwareAddr, error) {
 	mac = strings.TrimSpace(mac)
 	if mac == "" {
@@ -61,8 +61,8 @@ func ParseMAC(mac string) (net.HardwareAddr, error) {
 	return b, nil
 }
 
-// SubnetBroadcast 由网段内任一 IPv4 + 前缀长度算广播地址
-// （例：192.168.1.42/24 → 192.168.1.255）。前缀 > 30 无广播语义，直接报错。
+// SubnetBroadcast computes the broadcast address from any IPv4 in the subnet plus the prefix
+// length (e.g. 192.168.1.42/24 → 192.168.1.255). A prefix > 30 has no broadcast semantics and returns an error.
 func SubnetBroadcast(ipStr, prefix string) (string, error) {
 	bits, err := strconv.Atoi(strings.TrimSpace(prefix))
 	if err != nil || bits < 0 || bits > 30 {
@@ -84,18 +84,18 @@ func SubnetBroadcast(ipStr, prefix string) (string, error) {
 	return net.IP(b).String(), nil
 }
 
-// Options 发送参数；Dial 是测试注入点（测试零真发 UDP 报文）。
+// Options are the send parameters; Dial is the test injection point (tests send no real UDP datagrams).
 type Options struct {
 	Timeout time.Duration
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-// Sender 通过 UDP 发送魔术包。
+// Sender sends the magic packet over UDP.
 type Sender struct {
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-// New 创建发送器；Dial 缺省走真实 UDP 拨号（超时取 Timeout 或 DefaultTimeout）。
+// New creates a Sender; Dial defaults to a real UDP dial (timeout taken from Timeout or DefaultTimeout).
 func New(opts Options) *Sender {
 	dial := opts.Dial
 	if dial == nil {
@@ -109,7 +109,7 @@ func New(opts Options) *Sender {
 	return &Sender{dial: dial}
 }
 
-// Send 向 target（ip:port）发送一个魔术包，返回实际写入的字节数。
+// Send sends one magic packet to target (ip:port) and returns the number of bytes actually written.
 func (s *Sender) Send(ctx context.Context, target, mac string) (int, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {

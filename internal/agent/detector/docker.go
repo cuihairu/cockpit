@@ -13,29 +13,29 @@ func init() {
 	Register(&DockerDetector{})
 }
 
-// dockerSocketCandidates 常见 socket 路径。做成包级变量仅为测试可注入
-// （cov_* 测试指向临时 socket），默认值即生产取值。
+// dockerSocketCandidates are the common socket paths. They are a package-level variable only so tests
+// can inject them (cov_* tests point at a temporary socket); the defaults are the production values.
 var dockerSocketCandidates = []string{
 	"/var/run/docker.sock",
 	"/run/docker.sock",
 }
 
-// DockerDetector Docker API 检测器
+// DockerDetector is the Docker API detector
 type DockerDetector struct{}
 
-// Name 检测器名称
+// Name returns the detector name
 func (d *DockerDetector) Name() string {
 	return "docker-api"
 }
 
-// Priority 检测优先级
+// Priority is the detection priority
 func (d *DockerDetector) Priority() int {
 	return 20
 }
 
-// Detect 检测 Docker API
+// Detect detects the Docker API
 func (d *DockerDetector) Detect() (*protocol.Capability, error) {
-	// 1. 检查环境变量（兼容标准 unix:// 格式与裸 socket 路径）
+	// 1. Check the environment variable (accepts both the standard unix:// form and a bare socket path)
 	if raw := os.Getenv("DOCKER_HOST"); raw != "" {
 		socketPath, endpoint := normalizeUnixHost(raw)
 		if d.testSocket(socketPath) {
@@ -47,7 +47,7 @@ func (d *DockerDetector) Detect() (*protocol.Capability, error) {
 		return nil, nil
 	}
 
-	// 2. 尝试常见 socket 路径
+	// 2. Try the common socket paths
 	for _, path := range dockerSocketCandidates {
 		if d.testSocket(path) {
 			return &protocol.Capability{
@@ -59,13 +59,13 @@ func (d *DockerDetector) Detect() (*protocol.Capability, error) {
 	return nil, nil
 }
 
-// normalizeUnixHost 把 DOCKER_HOST 值规范化为 (socket 路径, endpoint)：
+// normalizeUnixHost normalizes a DOCKER_HOST value into (socket path, endpoint):
 //
 //	unix:///run/docker.sock → ("/run/docker.sock", "unix:///run/docker.sock")
 //	/run/docker.sock        → ("/run/docker.sock", "unix:///run/docker.sock")
 //
-// endpoint 统一带 unix:// 前缀：docker 库的 WithHost 要求 scheme，
-// 裸路径直接传入会解析失败。tcp:// 等远程格式暂不在此检测。
+// endpoint always carries the unix:// prefix: the docker library's WithHost requires a scheme,
+// and passing a bare path straight in fails to parse. Remote forms such as tcp:// are not detected here.
 func normalizeUnixHost(raw string) (string, string) {
 	if strings.HasPrefix(raw, "unix://") {
 		path := strings.TrimPrefix(raw, "unix://")
@@ -77,14 +77,14 @@ func normalizeUnixHost(raw string) (string, string) {
 	return raw, "unix://" + raw
 }
 
-// testSocket 测试 Docker socket 是否可连接
+// testSocket tests whether the Docker socket is connectable
 func (d *DockerDetector) testSocket(path string) bool {
-	// 检查文件是否存在
+	// check that the file exists
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
 
-	// 尝试连接
+	// try to connect
 	conn, err := net.DialTimeout("unix", path, 2*time.Second)
 	if err != nil {
 		return false

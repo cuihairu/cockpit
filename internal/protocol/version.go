@@ -5,17 +5,17 @@ import (
 	"strings"
 )
 
-// CompareVersion 比较两个能力版本串（semver-lite），返回值 -1/0/1 分别表示
-// a<b / a==b / a>b。
+// CompareVersion compares two capability version strings (semver-lite); the return value -1/0/1 means
+// a<b / a==b / a>b respectively.
 //
-// 规则（P0 Agent 契约首片，见 docs/design/agent-capability-contract.md §4.2
-// 「版本无契约语义」缺口）：
-//   - 按 '.' 分段逐段比较；数值段按整数比较（"1.10" > "1.9"）；
-//   - 段数少的缺失段视为 "0"（"1" == "1.0.0"）；
-//   - 空串视为 "0"（版本缺失的最低位）；
-//   - 开头的 'v' 前缀忽略；
-//   - 段非纯数值时按字符串字典序比较（semver-lite：不实现预发布
-//     pre-release 优先级，也不解析 build metadata）。
+// Rules (P0 Agent contract first piece, see docs/design/agent-capability-contract.md §4.2,
+// the "version has no contract semantics" gap):
+//   - split by '.' and compare segment by segment; numeric segments compare as integers ("1.10" > "1.9");
+//   - missing segments in the shorter string count as "0" ("1" == "1.0.0");
+//   - an empty string counts as "0" (the lowest missing version);
+//   - a leading 'v' prefix is ignored;
+//   - a non-purely-numeric segment compares as string lexicographic order (semver-lite: no
+//     pre-release precedence, and no build metadata parsing).
 func CompareVersion(a, b string) int {
 	a = strings.TrimSpace(strings.TrimPrefix(a, "v"))
 	b = strings.TrimSpace(strings.TrimPrefix(b, "v"))
@@ -46,8 +46,8 @@ func CompareVersion(a, b string) int {
 	return 0
 }
 
-// VersionSatisfies 报告 actual 是否满足最低版本要求（actual >= min）。
-// min 为空表示不校验版本（与 CapabilitySatisfies 的调用方语义对齐）。
+// VersionSatisfies reports whether actual meets the minimum version requirement (actual >= min).
+// An empty min means no version check (aligned with the caller semantics of CapabilitySatisfies).
 func VersionSatisfies(actual, min string) bool {
 	if min == "" {
 		return true
@@ -55,8 +55,8 @@ func VersionSatisfies(actual, min string) bool {
 	return CompareVersion(actual, min) >= 0
 }
 
-// compareSegment 比较单个版本段：两侧都是纯数值时按整数比较，否则按
-// 字符串字典序（保持全序稳定，不返回错误）。
+// compareSegment compares a single version segment: when both sides are purely numeric
+// it compares as integers, otherwise as string lexicographic order (keeping a stable total order, never returning an error).
 func compareSegment(a, b string) int {
 	an, aerr := strconv.Atoi(a)
 	bn, berr := strconv.Atoi(b)

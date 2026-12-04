@@ -6,20 +6,20 @@ import (
 	"sync"
 )
 
-// Registry 是厂商适配器的进程内注册表。
-// 注册即校验：声明的能力必须有对应接口实现（fail-closed），
-// 防止上游把「声明了但没实现」的厂商误判为可用。
+// Registry is the in-process registry for provider adapters.
+// Registration validates: every declared capability must have a matching interface implementation (fail-closed),
+// so upstream does not mistake a "declared but not implemented" provider for an available one.
 type Registry struct {
 	mu        sync.RWMutex
 	providers map[string]Provider
 }
 
-// NewRegistry 返回空注册表。
+// NewRegistry returns an empty registry.
 func NewRegistry() *Registry {
 	return &Registry{providers: map[string]Provider{}}
 }
 
-// Register 注册厂商适配器。校验顺序：vendor 非空 → 每项声明能力有实现 → 不重复。
+// Register adds a provider adapter. Validation order: vendor non-empty → every declared capability has an implementation → no duplicate.
 func (r *Registry) Register(p Provider) error {
 	id := p.Identity()
 	if id.Vendor == "" {
@@ -39,7 +39,7 @@ func (r *Registry) Register(p Provider) error {
 	return nil
 }
 
-// checkImplementation 校验单条能力声明与接口实现一致。
+// checkImplementation verifies one capability declaration against the interface implementation.
 func checkImplementation(p Provider, c Capability) error {
 	vendor := p.Identity().Vendor
 	switch c {
@@ -61,7 +61,7 @@ func checkImplementation(p Provider, c Capability) error {
 	return nil
 }
 
-// Get 按厂商标识取适配器。
+// Get looks up an adapter by provider identity.
 func (r *Registry) Get(vendor string) (Provider, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -69,7 +69,7 @@ func (r *Registry) Get(vendor string) (Provider, bool) {
 	return p, ok
 }
 
-// List 返回全部已注册适配器，按 vendor 排序（稳定遍历，便于 UI 与测试）。
+// List returns all registered adapters, sorted by vendor (stable iteration, friendly to UI and tests).
 func (r *Registry) List() []Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

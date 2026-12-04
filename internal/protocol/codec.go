@@ -7,27 +7,27 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Codec 消息编解码器
+// Codec is the message codec.
 type Codec struct{}
 
-// NewCodec 创建编解码器
+// NewCodec creates a codec.
 func NewCodec() *Codec {
 	return &Codec{}
 }
 
-// Encode 编码消息为 JSON
+// Encode serializes a message to JSON.
 func (c *Codec) Encode(msg *Message) ([]byte, error) {
 	return json.Marshal(msg)
 }
 
-// Decode 从 JSON 解码消息
+// Decode deserializes a message from JSON.
 func (c *Codec) Decode(data []byte) (*Message, error) {
 	var msg Message
 	err := json.Unmarshal(data, &msg)
 	return &msg, err
 }
 
-// WriteMessage 写消息到 WebSocket 连接
+// WriteMessage writes a message to a WebSocket connection.
 func (c *Codec) WriteMessage(conn *websocket.Conn, msg *Message) error {
 	data, err := c.Encode(msg)
 	if err != nil {
@@ -36,7 +36,7 @@ func (c *Codec) WriteMessage(conn *websocket.Conn, msg *Message) error {
 	return conn.WriteMessage(websocket.TextMessage, data)
 }
 
-// ReadMessage 从 WebSocket 连接读取消息
+// ReadMessage reads a message from a WebSocket connection.
 func (c *Codec) ReadMessage(conn *websocket.Conn) (*Message, error) {
 	_, data, err := conn.ReadMessage()
 	if err != nil {
@@ -45,7 +45,7 @@ func (c *Codec) ReadMessage(conn *websocket.Conn) (*Message, error) {
 	return c.Decode(data)
 }
 
-// WriteMessageV2 写消息（支持 writer 接口）
+// WriteMessageV2 writes a message (accepts any writer interface).
 func WriteMessage(w io.Writer, msg *Message) error {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -55,7 +55,7 @@ func WriteMessage(w io.Writer, msg *Message) error {
 	return err
 }
 
-// ReadMessageV2 读消息（支持 reader 接口）
+// ReadMessageV2 reads a message (accepts any reader interface).
 func ReadMessage(r io.Reader) (*Message, error) {
 	decoder := json.NewDecoder(r)
 	var msg Message

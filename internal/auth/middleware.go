@@ -6,23 +6,23 @@ import (
 	"strings"
 )
 
-// Middleware 认证中间件
+// Middleware is the authentication middleware
 func Middleware(next http.HandlerFunc) http.HandlerFunc {
 	ensureDefaults()
 	return defaultService.Middleware(next)
 }
 
-// Middleware 认证中间件
+// Middleware is the authentication middleware
 func (s *Service) Middleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// 从 Authorization header 获取 token
+		// get the token from the Authorization header
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
 			http.Error(w, `{"error":"Authorization header required"}`, http.StatusUnauthorized)
 			return
 		}
 
-		// 检查 Bearer 前缀
+		// check the Bearer prefix
 		if !strings.HasPrefix(authHeader, "Bearer ") {
 			http.Error(w, `{"error":"Invalid authorization format"}`, http.StatusUnauthorized)
 			return
@@ -30,14 +30,14 @@ func (s *Service) Middleware(next http.HandlerFunc) http.HandlerFunc {
 
 		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 
-		// 验证 token
+		// validate the token
 		claims, err := s.ValidateToken(tokenString)
 		if err != nil {
 			http.Error(w, `{"error":"Invalid or expired token"}`, http.StatusUnauthorized)
 			return
 		}
 
-		// 将用户信息存入 request context
+		// store the user info into the request context
 		ctx := r.Context()
 		ctx = contextWithUser(ctx, claims.UserID, claims.Username, claims.Role)
 		r = r.WithContext(ctx)
@@ -46,13 +46,13 @@ func (s *Service) Middleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// OptionalMiddleware 可选认证中间件（不强制要求登录）
+// OptionalMiddleware is the optional authentication middleware (does not require login)
 func OptionalMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	ensureDefaults()
 	return defaultService.OptionalMiddleware(next)
 }
 
-// OptionalMiddleware 可选认证中间件（不强制要求登录）
+// OptionalMiddleware is the optional authentication middleware (does not require login)
 func (s *Service) OptionalMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
@@ -81,7 +81,7 @@ func (s *Service) OptionalMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// 用户上下文 key
+// user context key
 type contextKey string
 
 const userKey contextKey = "user"
@@ -90,19 +90,19 @@ func contextWithUser(ctx context.Context, userID, username, role string) context
 	return ContextWithUser(ctx, userID, username, role)
 }
 
-// ContextWithUser 把已验证的用户信息注入 context（导出版本：审计层在
-// auth 挂点之前解析 Bearer 记录「谁被拒」，见 server/middleware.go）
+// ContextWithUser injects verified user info into the context (exported version: the audit layer
+// resolves Bearer before the auth hook and records "who was rejected", see server/middleware.go)
 func ContextWithUser(ctx context.Context, userID, username, role string) context.Context {
 	return context.WithValue(ctx, userKey, UserInfo{UserID: userID, Username: username, Role: role})
 }
 
-// GetUserFromContext 从 context 获取用户信息
+// GetUserFromContext gets the user info from the context
 func GetUserFromContext(r *http.Request) (UserInfo, bool) {
 	user, ok := r.Context().Value(userKey).(UserInfo)
 	return user, ok
 }
 
-// UserInfo 用户信息
+// UserInfo is the user info
 type UserInfo struct {
 	UserID   string
 	Username string

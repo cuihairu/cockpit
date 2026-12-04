@@ -11,11 +11,11 @@ import (
 	"github.com/cuihairu/cockpit/core/healthprobe"
 )
 
-// transitionRing 迁移事件环容量（report 面消费前的缓冲上限）。
+// transitionRing the transition-event ring capacity (the buffer cap before the report surface consumes it).
 const transitionRing = 64
 
-// Agent 探测调度器：每 target 独立 ticker + 超时探测 + Guard 防抖记录；
-// 状态定性迁移进事件环并转发 Alerter（herald 留位，简档 §4.4）。
+// Agent the probe scheduler: an independent ticker per target + timeout probing + Guard debounce recording;
+// state-qualifying transitions enter the event ring and are forwarded to the Alerter (herald reserved, service-detect-agent.md §4.4).
 type Agent struct {
 	targets  []TargetConfig
 	checkers []healthprobe.Checker
@@ -26,7 +26,7 @@ type Agent struct {
 	alerter     Alerter
 }
 
-// New 按已回填缺省的配置构建调度器（配置须先经 LoadConfig resolve）。
+// New builds the scheduler from config with defaults already filled in (the config must first pass through LoadConfig resolve).
 func New(cfg *Config) (*Agent, error) {
 	if cfg == nil || len(cfg.Targets) == 0 {
 		return nil, errors.New("no probe targets")
@@ -45,7 +45,7 @@ func New(cfg *Config) (*Agent, error) {
 	return a, nil
 }
 
-// SetAlerter 换告警出口（缺省 NopAlerter；herald 接线点）。
+// SetAlerter swaps the alert sink (default NopAlerter; the herald wiring point).
 func (a *Agent) SetAlerter(al Alerter) {
 	if al == nil {
 		al = NopAlerter{}
@@ -55,8 +55,8 @@ func (a *Agent) SetAlerter(al Alerter) {
 	a.mu.Unlock()
 }
 
-// checkerFor target → core/healthprobe Checker；超时经 Client/Dialer 注入
-// （Checker 自身不持有超时旋钮）。
+// checkerFor target → core/healthprobe Checker; the timeout is injected via Client/Dialer
+// (the Checker itself holds no timeout knob).
 func checkerFor(t TargetConfig) (healthprobe.Checker, error) {
 	timeout := t.Timeout.D()
 	switch t.Type {
@@ -73,8 +73,8 @@ func checkerFor(t TargetConfig) (healthprobe.Checker, error) {
 	}
 }
 
-// onTransition 迁移回调：入环（容量裁剪）+ 转发出口（锁外调用，出口可
-// 回读 Agent 不死锁）。
+// onTransition the transition callback: enters the ring (capacity trim) + forwards to the sink (called outside the lock, so a sink
+// that reads back Agent state does not deadlock).
 func (a *Agent) onTransition(tr healthprobe.Transition) {
 	a.mu.Lock()
 	a.transitions = append(a.transitions, tr)
@@ -86,8 +86,8 @@ func (a *Agent) onTransition(tr healthprobe.Transition) {
 	al.Alert(tr)
 }
 
-// Run 阻塞运行全部 target 循环至 ctx 取消；每 target 首探立即执行，
-// 之后按各自 interval 轮询。
+// Run blocks running all target loops until ctx is canceled; each target's first probe runs immediately,
+// then polling follows each one's own interval.
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	for i := range a.targets {
@@ -117,21 +117,21 @@ func (a *Agent) probe(ctx context.Context, i int) {
 	defer cancel()
 	err := a.checkers[i].Check(pctx)
 	if ctx.Err() != nil {
-		// 停机取消的在途探测不计服务故障——这是 agent 自身关闭的观测
-		// 伪影，不是目标状态变化（TestRunGracefulShutdown 语义锚点）。
+		// An in-flight probe canceled by shutdown is not counted as a service fault——it is an observation
+		// artifact of the agent shutting itself down, not a change in target state (TestRunGracefulShutdown semantic anchor).
 		return
 	}
 	a.guards[i].Record(err, time.Now())
 }
 
-// ProbeAll 同步探测全部 target 各一次（-once 模式与测试用）。
+// ProbeAll probes all targets once synchronously (for -once mode and tests).
 func (a *Agent) ProbeAll(ctx context.Context) {
 	for i := range a.targets {
 		a.probe(ctx, i)
 	}
 }
 
-// Snapshots 全部 target 当前观测面（上行/状态文件消费）。
+// Snapshots the current observation surface of all targets (consumed by upstream/status file).
 func (a *Agent) Snapshots() []healthprobe.Snapshot {
 	out := make([]healthprobe.Snapshot, 0, len(a.guards))
 	for _, g := range a.guards {
@@ -140,7 +140,7 @@ func (a *Agent) Snapshots() []healthprobe.Snapshot {
 	return out
 }
 
-// DrainTransitions 取走累积迁移事件（report 面上行后清空）。
+// DrainTransitions takes away the accumulated transition events (cleared after the report surface sends them up).
 func (a *Agent) DrainTransitions() []healthprobe.Transition {
 	a.mu.Lock()
 	defer a.mu.Unlock()

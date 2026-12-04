@@ -12,19 +12,19 @@ import (
 	"strings"
 )
 
-// 收敛后的 crypto core（V3/V4）：vault 域密文唯一出处。
-// KDF：env key 走单轮 sha256——与存量 storage/crypto.go 同一派生口径，
-// 存量密文（remote_credentials/TOTP）零迁移可解。
-// 格式：新写入 v1:<base64(nonce||gcm(ct))>；读兼容无前缀 v0 存量格式，
-// 版本前缀为将来轮换/KDF 升级的 rewrap 路径预留。
+// Convergent crypto core (V3/V4): the single source of vault-domain ciphertext.
+// KDF: the env key runs a single sha256 round — the same derivation as the existing
+// storage/crypto.go, so legacy ciphertext (remote_credentials/TOTP) decrypts without migration.
+// Format: new writes are v1:<base64(nonce||gcm(ct))>; reads accept the prefix-less v0 legacy
+// format. The version prefix reserves a rewrap path for future key rotation and KDF upgrades.
 
-// 密钥来源（V5）：COCKPIT_VAULT_KEY 优先，回退 TOTP_ENCRYPTION_KEY（同口径），
-// 都未设走弱默认密钥（开发环境；PRODUCTION=true 由 server 强校验拒绝）。
+// Key source (V5): COCKPIT_VAULT_KEY first, then TOTP_ENCRYPTION_KEY (same convention); if
+// neither is set a weak default key is used (dev only; PRODUCTION=true rejects it).
 const (
 	vaultKeyEnv  = "COCKPIT_VAULT_KEY"
 	fallbackEnv  = "TOTP_ENCRYPTION_KEY"
 	defaultKey   = "change-this-totp-encryption-key-in-prod!"
-	// 与 storage/crypto.go 的弱密钥前缀完全一致（存量校验口径不变）。
+	// Identical to the weak-key prefix in storage/crypto.go (legacy validation unchanged).
 	defaultKeyPrefix = "change-this-totp-encryption-key"
 	keyVersionV1     = "v1:"
 )
@@ -33,7 +33,7 @@ var (
 	encryptionKey   []byte
 	usingDefaultKey = false
 
-	// 底层原语注入点：生产实现永不失败，错误分支仅供测试注入覆盖。
+	// Primitive injection points: production never fails; error branches are for test injection only.
 	newCipher  = aes.NewCipher
 	newGCM     = cipher.NewGCM
 	cryptoRand = rand.Reader
@@ -43,8 +43,8 @@ func init() {
 	ApplyKey(resolveKeySecret())
 }
 
-// resolveKeySecret 按来源链取原始密钥串（V5）：COCKPIT_VAULT_KEY 优先，
-// 回退 TOTP_ENCRYPTION_KEY；都未设返回弱默认密钥。
+// resolveKeySecret fetches the raw key string by source chain (V5): COCKPIT_VAULT_KEY first,
+// then TOTP_ENCRYPTION_KEY; when neither is set it returns the weak default key.
 func resolveKeySecret() string {
 	if v := os.Getenv(vaultKeyEnv); v != "" {
 		return v
@@ -55,8 +55,8 @@ func resolveKeySecret() string {
 	return defaultKey
 }
 
-// ApplyKey 依密钥派生 AES 密钥并更新弱密钥标志；返回是否落入弱密钥。
-// 拆出仅为测试可注入，init 行为不变（与 storage/crypto.go 同构）。
+// ApplyKey derives an AES key from the secret and updates the weak-key flag; it reports whether the
+// key turned out weak. Split out only so tests can inject it; init behavior is unchanged.
 func ApplyKey(secret string) bool {
 	weak := secret == "" || len(secret) < 32 || strings.HasPrefix(secret, defaultKeyPrefix)
 	encryptionKey = DeriveKey(secret)
@@ -64,16 +64,16 @@ func ApplyKey(secret string) bool {
 	return weak
 }
 
-// DeriveKey KDF 唯一定义点（V3）：单轮 sha256。
+// DeriveKey is the single KDF definition site (V3): one sha256 round.
 func DeriveKey(secret string) []byte {
 	h := sha256.Sum256([]byte(secret))
 	return h[:]
 }
 
-// IsUsingDefaultKey 是否使用弱默认密钥（server 启动警告用）。
+// IsUsingDefaultKey reports whether the weak default key is in use (server startup warning).
 func IsUsingDefaultKey() bool { return usingDefaultKey }
 
-// ValidateKey 校验 env 密钥强度（PRODUCTION 强校验沿用此口径）。
+// ValidateKey validates the env key strength (PRODUCTION hard validation follows this convention).
 func ValidateKey() error {
 	secret := resolveKeySecret()
 	if secret == defaultKey {
@@ -88,12 +88,12 @@ func ValidateKey() error {
 	return nil
 }
 
-// Encrypt 以进程密钥加密（v1 带版本前缀）。
+// Encrypt encrypts with the process key (v1 carries a version prefix).
 func Encrypt(plaintext string) (string, error) {
 	return encryptWith(encryptionKey, plaintext, true)
 }
 
-// Decrypt 解密 v1 前缀或 v0 存量格式密文。
+// Decrypt decrypts ciphertext in the v1-prefixed or v0 legacy format.
 func Decrypt(ciphertext string) (string, error) {
 	return decryptWith(encryptionKey, ciphertext)
 }

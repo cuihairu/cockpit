@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// NewOperation 构造一条 pending 操作。ID 由 kind 与厂商请求 ID 确定性拼接，
-// 不引入随机源（同一次云操作在重试/落库间保持同一 ID）。
+// NewOperation builds a pending operation. The ID is a deterministic concatenation of the kind and the vendor request ID,
+// introducing no random source (the same cloud operation keeps one ID across retries/persistence).
 func NewOperation(kind OperationKind, vendorRequestID string, now time.Time) Operation {
 	return Operation{
 		ID:              OperationID(string(kind), vendorRequestID),
@@ -17,19 +17,19 @@ func NewOperation(kind OperationKind, vendorRequestID string, now time.Time) Ope
 	}
 }
 
-// OperationID 由 kind 与厂商请求 ID 确定性拼接，不引入随机源（同一次云操作
-// 在重试/落库间保持同一 ID）。持久层复用同一规则，保证重启后操作 ID 不变。
+// OperationID is a deterministic concatenation of the kind and the vendor request ID, introducing no random source (the same cloud
+// operation keeps one ID across retries/persistence). The persistence layer reuses the same rule, so operation IDs stay unchanged after restart.
 func OperationID(kind, vendorRequestID string) string {
 	return fmt.Sprintf("%s-%s", kind, vendorRequestID)
 }
 
-// IsTerminal 判断是否终态。
+// IsTerminal reports whether the status is terminal.
 func (o Operation) IsTerminal() bool {
 	return o.Status == OperationSucceeded || o.Status == OperationFailed
 }
 
-// WithStatus 推进状态。合法迁移：pending → running、running → succeeded|failed。
-// 终态拒绝再驱动；其余组合为非法迁移。错误为厂商无关的编排层错误。
+// WithStatus advances the status. Legal transitions: pending → running, running → succeeded|failed.
+// Terminal states refuse further driving; any other combination is an illegal transition. The errors are vendor-agnostic orchestration-layer errors.
 func (o Operation) WithStatus(next OperationStatus, now time.Time) (Operation, error) {
 	if o.IsTerminal() {
 		return o, fmt.Errorf("cloud: operation %s in terminal state %s cannot transition to %s", o.ID, o.Status, next)
@@ -43,7 +43,7 @@ func (o Operation) WithStatus(next OperationStatus, now time.Time) (Operation, e
 	return advanced, nil
 }
 
-// allowedTransition 枚举合法迁移边。
+// allowedTransition enumerates the legal transition edges.
 func allowedTransition(from, to OperationStatus) bool {
 	switch from {
 	case OperationPending:
@@ -55,8 +55,8 @@ func allowedTransition(from, to OperationStatus) bool {
 	}
 }
 
-// MarkSucceeded 推进到 succeeded 并记录资源 ID（create 场景）。
-// 厂商错误文本在此保留原样；本方法只做编排层状态推进。
+// MarkSucceeded advances to succeeded and records the resource ID (create scenario).
+// Vendor error text is kept verbatim here; this method only performs orchestration-layer state advancement.
 func (o Operation) MarkSucceeded(nativeID string, now time.Time) (Operation, error) {
 	done, err := o.WithStatus(OperationSucceeded, now)
 	if err != nil {
@@ -66,7 +66,7 @@ func (o Operation) MarkSucceeded(nativeID string, now time.Time) (Operation, err
 	return done, nil
 }
 
-// MarkFailed 推进到 failed 并保留厂商错误原文（不吞错、不翻译）。
+// MarkFailed advances to failed and keeps the vendor error text verbatim (no swallowing, no translation).
 func (o Operation) MarkFailed(vendorError string, now time.Time) (Operation, error) {
 	failed, err := o.WithStatus(OperationFailed, now)
 	if err != nil {

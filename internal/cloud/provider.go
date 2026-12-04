@@ -5,18 +5,18 @@ import (
 	"errors"
 )
 
-// ErrNotSupported 表示厂商未提供该能力（适配器在显式未支持时返回，而不是伪装成功）。
+// ErrNotSupported means the provider does not offer the capability (adapters return it when explicitly unsupported, instead of faking success).
 var ErrNotSupported = errors.New("cloud: capability not supported by provider")
 
-// Provider 是所有厂商适配器的最小公共面：标识 + 能力声明。
-// 不设计巨型接口：计算/账单/配额各自独立，见 docs/design/cloud-provider.md 第 3 节。
+// Provider is the minimal common surface for all provider adapters: identity + capability declarations.
+// No giant interface is designed: compute/billing/quota stay independent, see docs/design/cloud-provider.md section 3.
 type Provider interface {
 	Identity() ProviderIdentity
 	Capabilities() []Capability
 }
 
-// ComputeProvider 是计算生命周期能力。云 API 的异步性由 Operation 表达：
-// Create/Start/Stop/Delete 返回已受理的 Operation，完成态经 GetOperation 轮询。
+// ComputeProvider is the compute lifecycle capability. The asynchrony of cloud APIs is expressed via Operation:
+// Create/Start/Stop/Delete return an accepted Operation, and completion is polled through GetOperation.
 type ComputeProvider interface {
 	ListInstances(ctx context.Context) ([]Instance, error)
 	CreateInstance(ctx context.Context, spec InstanceSpec) (Operation, error)
@@ -26,17 +26,17 @@ type ComputeProvider interface {
 	GetOperation(ctx context.Context, op Operation) (Operation, error)
 }
 
-// BillingProvider 是账单查询能力。
+// BillingProvider is the billing query capability.
 type BillingProvider interface {
 	QueryCosts(ctx context.Context, q CostQuery) ([]CostRecord, error)
 }
 
-// QuotaProvider 是配额查询能力。
+// QuotaProvider is the quota query capability.
 type QuotaProvider interface {
 	QueryQuotas(ctx context.Context, region string) ([]Quota, error)
 }
 
-// Supports 判断 provider 是否声明了某能力。
+// Supports reports whether a provider declares a given capability.
 func Supports(p Provider, c Capability) bool {
 	for _, have := range p.Capabilities() {
 		if have == c {

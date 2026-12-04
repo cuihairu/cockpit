@@ -15,9 +15,9 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// jsonMarshalFn 序列化注入点存储。用 atomic.Pointer 而非裸 var：
-// dispatch/SendNonBlocking 的后台 goroutine 并发读，测试注入时写，
-// 裸全局曾与迟到的 goroutine 在 -race 下竞争（CI Test 失败根因）。
+// jsonMarshalFn is the storage for the marshal injection point. It uses atomic.Pointer instead of a
+// bare var: dispatch/SendNonBlocking's background goroutines read concurrently while tests write on
+// injection, and a bare global once raced with a late goroutine under -race (root cause of the CI Test failure).
 var jsonMarshalFn atomic.Pointer[func(v interface{}) ([]byte, error)]
 
 func init() {
@@ -25,18 +25,18 @@ func init() {
 	jsonMarshalFn.Store(&m)
 }
 
-// jsonMarshal 注入点：结构体序列化不会失败，错误分支仅供测试覆盖。
+// jsonMarshal is the injection point: struct serialization never fails, the error branch exists only for test coverage.
 func jsonMarshal(v interface{}) ([]byte, error) {
 	return (*jsonMarshalFn.Load())(v)
 }
 
-// Client Herald 通知客户端
+// Client is the Herald notification client
 type Client struct {
 	config     *config.NotificationConfig
 	httpClient *http.Client
 }
 
-// NewClient 创建新的通知客户端
+// NewClient creates a new notification client
 func NewClient(cfg *config.NotificationConfig) *Client {
 	if cfg == nil {
 		return nil
@@ -55,7 +55,7 @@ func NewClient(cfg *config.NotificationConfig) *Client {
 	}
 }
 
-// SendEvent 发送事件到 Herald
+// SendEvent sends an event to Herald
 func (c *Client) SendEvent(ctx context.Context, event *Event) error {
 	if c == nil || c.config == nil || c.config.Herald == nil {
 		return fmt.Errorf("client or herald config is nil")
@@ -69,7 +69,7 @@ func (c *Client) SendEvent(ctx context.Context, event *Event) error {
 		return fmt.Errorf("herald base URL is empty")
 	}
 
-	// 构建请求体
+	// build the request body
 	reqBody := map[string]interface{}{
 		"type":   event.Type,
 		"labels": event.Labels,
@@ -80,7 +80,7 @@ func (c *Client) SendEvent(ctx context.Context, event *Event) error {
 		return fmt.Errorf("marshal event: %w", err)
 	}
 
-	// 创建请求
+	// create the request
 	url := c.config.Herald.BaseURL + "/api/v1/events"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(jsonData))
 	if err != nil {
@@ -89,14 +89,14 @@ func (c *Client) SendEvent(ctx context.Context, event *Event) error {
 
 	req.Header.Set("Content-Type", "application/json")
 
-	// 发送请求
+	// send the request
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("send request: %w", err)
 	}
 	defer resp.Body.Close()
 
-	// 检查响应
+	// check the response
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, string(body))
@@ -105,7 +105,7 @@ func (c *Client) SendEvent(ctx context.Context, event *Event) error {
 	return nil
 }
 
-// SendAlert 将 Alert 转换为事件并发送
+// SendAlert converts an Alert into an event and sends it
 func (c *Client) SendAlert(ctx context.Context, alert *storage.Alert) error {
 	if c == nil || c.config == nil {
 		return fmt.Errorf("client or config is nil")
@@ -113,18 +113,18 @@ func (c *Client) SendAlert(ctx context.Context, alert *storage.Alert) error {
 
 	event := AlertToEvent(alert, c.config)
 	if event == nil {
-		return nil // 无需发送的事件
+		return nil // event does not need to be sent
 	}
 
 	return c.SendEvent(ctx, event)
 }
 
-// IsEnabled 检查通知是否启用
+// IsEnabled reports whether notifications are enabled
 func (c *Client) IsEnabled() bool {
 	return c != nil && c.config != nil && c.config.Enabled
 }
 
-// IsEventEnabled 检查特定事件类型是否启用
+// IsEventEnabled reports whether a specific event type is enabled
 func (c *Client) IsEventEnabled(eventType string) bool {
 	if !c.IsEnabled() {
 		return false
@@ -139,7 +139,7 @@ func (c *Client) IsEventEnabled(eventType string) bool {
 	return false
 }
 
-// SendAlertNonBlocking 非阻塞发送警告（用于异步场景）
+// SendAlertNonBlocking sends alerts non-blocking (for asynchronous scenarios)
 func SendAlertNonBlocking(client *Client, alert *storage.Alert, cfg *config.NotificationConfig) {
 	if client == nil || !client.IsEnabled() {
 		return

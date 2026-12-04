@@ -15,8 +15,8 @@ import (
 	"github.com/cuihairu/cockpit/internal/server"
 )
 
-// version 默认值供本地开发构建；nightly/发布构建用
-// -ldflags "-X main.version=..." 注入（const 无法被 -X 覆盖，必须是 var）。
+// version default serves local development builds; nightly/release builds inject it via
+// -ldflags "-X main.version=..." (const cannot be overridden by -X, so it must be a var).
 var version = "0.1.0"
 
 var defaultConfigPaths = []string{
@@ -25,8 +25,8 @@ var defaultConfigPaths = []string{
 	"/etc/cockpit/config.yaml",
 }
 
-// loadConfig 按显式路径加载；否则按默认路径探测；都缺失时返回默认配置。
-// （不使用 log.Fatal，交由调用方决定退出方式——可测。）
+// loadConfig loads from the explicit path; otherwise probes the default paths; returns the default config when none exists.
+// (No log.Fatal, the caller decides how to exit -- testable.)
 func loadConfig(configPath string, stdout io.Writer) (*config.Config, error) {
 	if configPath != "" {
 		cfg, err := config.Load(configPath)
@@ -57,7 +57,7 @@ func main() {
 	os.Exit(run(os.Args, os.Stdout))
 }
 
-// run 命令分发，返回进程退出码（main 只做薄壳，逻辑全在此可测）
+// run dispatches commands and returns the process exit code (main is a thin shell, all logic lives here so it is testable)
 func run(args []string, stdout io.Writer) int {
 	if len(args) < 2 {
 		return runServerDefault(args[1:], stdout)
@@ -91,7 +91,7 @@ func run(args []string, stdout io.Writer) int {
 	}
 }
 
-// runServerDefault 无命令/直接跟 flag：按 server 启动（兼容旧用法 `cockpit -config x`）
+// runServerDefault handles no command / flags directly: starts as server (backward compatible with the old `cockpit -config x` usage)
 func runServerDefault(args []string, stdout io.Writer) int {
 	fs := flag.NewFlagSet("cockpit", flag.ExitOnError)
 	configPath := fs.String("config", "", "Config file path")
@@ -106,7 +106,7 @@ func runServerDefault(args []string, stdout io.Writer) int {
 	return startServer(*configPath, stdout)
 }
 
-// startServer 加载配置并启动 server（阻塞直到出错）
+// startServer loads the config and starts the server (blocks until an error)
 func startServer(configPath string, stdout io.Writer) int {
 	cfg, err := loadConfig(configPath, stdout)
 	if err != nil {
@@ -115,7 +115,7 @@ func startServer(configPath string, stdout io.Writer) int {
 	}
 	s := server.NewServer(cfg)
 
-	// Start 仅在出错时返回（ListenAndServe 语义），正常路径阻塞至进程终止
+	// Start returns only on error (ListenAndServe semantics); the normal path blocks until the process terminates
 	if err := s.Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "Server error: %v\n", err)
 	}
@@ -168,7 +168,7 @@ func runServer(args []string, stdout io.Writer) int {
 	return startServer(*configPath, stdout)
 }
 
-// runAgent `cockpit agent [start] [-server ws://...]`（与 cockpit-agent start 共用 agent.StartCmd）
+// runAgent `cockpit agent [start] [-server ws://...]` (shares agent.StartCmd with cockpit-agent start)
 func runAgent(args []string, stdout io.Writer) int {
 	fs := flag.NewFlagSet("agent", flag.ExitOnError)
 	startCmd := &agent.StartCmd{}

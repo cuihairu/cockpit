@@ -1,6 +1,6 @@
-// Package probeagent 服务检测 agent 业务插件（agent-core ③）：目标清单
-// 调度 + 防抖状态机（core/healthprobe）+ 本地/上行输出面。三层纪律与
-// 目标格式见 docs/design/service-detect-agent.md。
+// Package probeagent is the service-detect agent business plugin (agent-core ③): target list
+// scheduling + debouncing state machine (core/healthprobe) + local/upstream output surface.
+// The three layer disciplines and the target format are in docs/design/service-detect-agent.md.
 package probeagent
 
 import (
@@ -13,11 +13,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Duration 支持 "30s"/"1m" 字面量的 YAML duration（yaml.v3 原生只认整数
-// 纳秒，探针配置要人读字面量）。
+// Duration is a YAML duration accepting "30s"/"1m" literals (yaml.v3 natively
+// only understands integer nanoseconds, while probe configs need human-readable literals).
 type Duration time.Duration
 
-// UnmarshalYAML 字面量解析。
+// UnmarshalYAML parses the literal form.
 func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 	var s string
 	if err := value.Decode(&s); err != nil {
@@ -31,10 +31,10 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// D 还原 time.Duration。
+// D converts back to time.Duration.
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
-// 缺省值（简档 §1 全局面）。
+// Defaults (profile §1 global scope).
 const (
 	DefaultInterval  = 30 * time.Second
 	DefaultTimeout   = 5 * time.Second
@@ -42,8 +42,8 @@ const (
 	DefaultRecovery  = 2
 )
 
-// TargetConfig 单探测目标。target 级 Interval/Timeout/Threshold/Recovery
-// 为零值时回退全局，全局为零值回退缺省。
+// TargetConfig is a single probe target. target-level Interval/Timeout/Threshold/Recovery
+// fall back to the global values when zero, and the global values fall back to the defaults.
 type TargetConfig struct {
 	Name         string   `yaml:"name"`
 	Type         string   `yaml:"type"` // http|tcp
@@ -56,11 +56,11 @@ type TargetConfig struct {
 	Recovery     int      `yaml:"recovery"`
 }
 
-// Config 探测 agent 配置文件（简档 §1 目标格式）。
+// Config is the probe agent config file (profile §1 target format).
 type Config struct {
-	Server string `yaml:"server"` // 可选；缺省纯本地模式
-	Secret string `yaml:"secret"` // 可选，注册认证
-	// AgentID 显式探针 ID（可选）；缺省派生 probe-<hostname>[-<machine-id 前 8>]
+	Server string `yaml:"server"` // optional; empty means pure local mode
+	Secret string `yaml:"secret"` // optional, registration authentication
+	// AgentID is an explicit probe ID (optional); by default derived as probe-<hostname>[-<first 8 chars of machine-id>]
 	AgentID   string         `yaml:"agent_id"`
 	Interval  Duration       `yaml:"interval"`
 	Timeout   Duration       `yaml:"timeout"`
@@ -69,8 +69,8 @@ type Config struct {
 	Targets   []TargetConfig `yaml:"targets"`
 }
 
-// LoadConfig 读入 YAML（未知字段报错）、结构校验并回填缺省——返回后每个
-// target 的字段都可直接使用。
+// LoadConfig reads the YAML (erroring on unknown fields), validates the structure
+// and fills in defaults - every target field is directly usable on return.
 func LoadConfig(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -88,7 +88,7 @@ func LoadConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// resolve 校验 + 缺省回填（先全局后 target）。
+// resolve validates + fills in defaults (global first, then target).
 func (c *Config) resolve() error {
 	if len(c.Targets) == 0 {
 		return errors.New("no probe targets")

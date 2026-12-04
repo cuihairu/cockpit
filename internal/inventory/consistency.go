@@ -7,32 +7,32 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// CMDB 一致性比对（drift-design.md M6 D28-D29）：inventory 声明（期望态）
-// vs agent 实报（实际态，注册时覆写 DB 行的 hostname/IP）。纯函数无 IO，
-// 声明态由调用方从 YAML 加载。
+// CMDB consistency comparison (drift-design.md M6 D28-D29): inventory declaration (desired state)
+// vs agent actual report (actual state, overwritten into the DB hostname/IP row at registration). Pure functions, no IO;
+// the declared state is loaded by the caller from YAML.
 
-// 一致性四态
+// The four consistency states
 const (
 	ConsistencyOK           = "ok"
 	ConsistencyMismatch     = "mismatch"
-	ConsistencyUnregistered = "unregistered" // 声明了但库里没有（未上线/声明先于装机）
-	ConsistencyUndeclared   = "undeclared"   // 库里有但 YAML 没声明（CMDB 完整性缺口）
+	ConsistencyUnregistered = "unregistered" // declared but absent from the DB (not yet online / declared before install)
+	ConsistencyUndeclared   = "undeclared"   // present in the DB but not declared in YAML (CMDB completeness gap)
 )
 
-// AgentFacts 一侧的 hostname/IP 事实快照
+// AgentFacts is a hostname/IP fact snapshot for one side
 type AgentFacts struct {
 	Hostname string `json:"hostname,omitempty"`
 	IP       string `json:"ip,omitempty"`
 }
 
-// ConsistencyMismatch 字段级不一致明细
+// ConsistencyMismatch is a field-level mismatch detail
 type ConsistencyFieldMismatch struct {
 	Field    string `json:"field"` // hostname | ip
 	Declared string `json:"declared"`
 	Actual   string `json:"actual"`
 }
 
-// AgentConsistency 单 agent 一致性结果
+// AgentConsistency is the consistency result for a single agent
 type AgentConsistency struct {
 	ID       string                     `json:"id"`
 	Status   string                     `json:"status"`
@@ -41,7 +41,7 @@ type AgentConsistency struct {
 	Mismatch []ConsistencyFieldMismatch `json:"mismatch,omitempty"`
 }
 
-// ConsistencySummary 四态计数
+// ConsistencySummary counts the four states
 type ConsistencySummary struct {
 	Total        int `json:"total"`
 	OK           int `json:"ok"`
@@ -50,14 +50,14 @@ type ConsistencySummary struct {
 	Undeclared   int `json:"undeclared"`
 }
 
-// ConsistencyReport 完整一致性报告
+// ConsistencyReport is the full consistency report
 type ConsistencyReport struct {
 	Agents  []AgentConsistency `json:"agents"`
 	Summary ConsistencySummary `json:"summary"`
 }
 
-// CompareAgents 比对声明与实报（D29）：仅声明非空才比对；hostname 大小写
-// 不敏感（DNS 语义），IP 精确串匹配；结果按 id 稳定排序
+// CompareAgents compares declarations with actual reports (D29): compares only when the declaration is non-empty;
+// hostname is case-insensitive (DNS semantics), IP is an exact string match; results are stably sorted by id
 func CompareAgents(inv *Inventory, agents []*storage.Agent) *ConsistencyReport {
 	report := &ConsistencyReport{Agents: []AgentConsistency{}}
 	declaredAgents := inv.GetAgents()

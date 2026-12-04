@@ -7,12 +7,12 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// 带外探活调度（OpenWrt 自举节点片B，docs/design/oob-openwrt-bootstrap.md）：
-// agent 侧周期对目标清单跑三源探测，结果以 liveness_report 推送上行。
-// 调度器本体在 internal/oob/liveness（纯组件，无 agent 依赖）。
+// Out-of-band liveness scheduling (OpenWrt bootstrap node part B, docs/design/oob-openwrt-bootstrap.md):
+// the agent side periodically runs three-source probes over the target list and pushes the results upstream as liveness_report.
+// The scheduler itself lives in internal/oob/liveness (pure component, no agent dependency).
 
-// newLivenessScheduler 组装探活调度：未配置目标清单返回 nil（不装配，不启动
-// goroutine）。全局端口清单回填给未自带端口的目标（自带端口的目标优先）。
+// newLivenessScheduler assembles the liveness schedule: returns nil when no target list is configured (not wired up, no
+// goroutine started). The global port list backfills targets that carry no ports of their own (targets with their own ports win).
 func newLivenessScheduler(cfg Config, send func(*protocol.Message) error) *liveness.Scheduler {
 	if len(cfg.LivenessTargets) == 0 {
 		return nil
@@ -36,8 +36,8 @@ func newLivenessScheduler(cfg Config, send func(*protocol.Message) error) *liven
 	return s
 }
 
-// buildLivenessReport 组上报送报文：每个目标一项，三源判定逐源带 verdict
-// 与证据描述（空描述省略）。
+// buildLivenessReport builds the report message: one entry per target, with per-source verdict
+// and evidence description for the three sources (empty descriptions omitted).
 func buildLivenessReport(reports []liveness.Report) *protocol.Message {
 	items := make([]map[string]interface{}, 0, len(reports))
 	for _, r := range reports {
@@ -54,7 +54,7 @@ func buildLivenessReport(reports []liveness.Report) *protocol.Message {
 	})
 }
 
-// sourcePayload 单源上行项（Detail 为空时不带键，避免空串噪音）。
+// sourcePayload is a single-source upstream item (the key is omitted when Detail is empty, avoiding empty-string noise).
 func sourcePayload(s liveness.Source) map[string]interface{} {
 	out := map[string]interface{}{"verdict": string(s.Verdict)}
 	if s.Detail != "" {

@@ -7,9 +7,9 @@ import (
 	"net/http"
 )
 
-// ============ Tailscale（api.tailscale.com/api/v2）============
+// ============ Tailscale (api.tailscale.com/api/v2) ============
 
-// TailscaleClient Tailscale API v2 客户端（D12：tailnet 空 = "-" 默认简写）
+// TailscaleClient is the Tailscale API v2 client (D12: empty tailnet = "-" default shorthand)
 type TailscaleClient struct {
 	token   string
 	tailnet string
@@ -17,7 +17,7 @@ type TailscaleClient struct {
 	http    *http.Client
 }
 
-// NewTailscale 创建 Tailscale 客户端（生产端点）；tailnet 空取 "-"
+// NewTailscale creates a Tailscale client (production endpoint); empty tailnet takes "-"
 func NewTailscale(token, tailnet string) *TailscaleClient {
 	if tailnet == "" {
 		tailnet = "-"
@@ -25,17 +25,17 @@ func NewTailscale(token, tailnet string) *TailscaleClient {
 	return &TailscaleClient{token: token, tailnet: tailnet, base: "https://api.tailscale.com/api/v2", http: &http.Client{Timeout: cloudTimeout}}
 }
 
-// NewTailscaleWithBase 创建指定端点的客户端（httptest 注入用，D20）
+// NewTailscaleWithBase creates a client with an explicit endpoint (for httptest injection, D20)
 func NewTailscaleWithBase(token, tailnet, base string) *TailscaleClient {
 	c := NewTailscale(token, tailnet)
 	c.base = base
 	return c
 }
 
-// TailnetName 生效的 tailnet 标识（web 展示用）
+// TailnetName returns the tailnet identifier in effect (for web display)
 func (c *TailscaleClient) TailnetName() string { return c.tailnet }
 
-// TailscaleDevice 设备（白名单构造，D20）
+// TailscaleDevice is a device (allow-list construction, D20)
 type TailscaleDevice struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
@@ -48,7 +48,7 @@ type TailscaleDevice struct {
 	LastSeen   string   `json:"lastSeen,omitempty"`
 }
 
-// Devices 拉取 tailnet 全部设备
+// Devices fetches every device in the tailnet
 func (c *TailscaleClient) Devices(ctx context.Context) ([]TailscaleDevice, error) {
 	data, err := doRequest(ctx, c.http, http.MethodGet,
 		c.base+"/tailnet/"+c.tailnet+"/devices", c.token, nil)
@@ -88,14 +88,14 @@ func (c *TailscaleClient) Devices(ctx context.Context) ([]TailscaleDevice, error
 	return out, nil
 }
 
-// AuthorizeDevice 授权设备（POST /device/{id}/authorize，无请求体）
+// AuthorizeDevice authorizes a device (POST /device/{id}/authorize, no request body)
 func (c *TailscaleClient) AuthorizeDevice(ctx context.Context, deviceID string) error {
 	_, err := doRequest(ctx, c.http, http.MethodPost,
 		c.base+"/device/"+deviceID+"/authorize", c.token, nil)
 	return err
 }
 
-// DeleteDevice 删除设备（设备需重新登录才能回到 tailnet，破坏性高于 ZT 除名）
+// DeleteDevice deletes a device (the device must log in again to rejoin the tailnet, more destructive than ZT removal)
 func (c *TailscaleClient) DeleteDevice(ctx context.Context, deviceID string) error {
 	_, err := doRequest(ctx, c.http, http.MethodDelete,
 		c.base+"/device/"+deviceID, c.token, nil)

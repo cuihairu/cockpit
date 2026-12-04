@@ -23,13 +23,13 @@ type StartCmd struct {
 	Labels  string
 	Bias    int
 	SSHKeys string
-	// Version 二进制版本，由 cmd/cockpit-agent 注入（无 CLI flag）：
-	// 随注册上报，Server 侧主机列表展示版本列
+	// Version is the binary version, injected by cmd/cockpit-agent (no CLI flag):
+	// reported with registration; the Server-side host list shows a version column
 	Version string
-	// Liveness 带外探活（OpenWrt 自举节点片B）：配置后周期推送 liveness_report
+	// Liveness out-of-band probing (OpenWrt bootstrap node slice B): once configured, liveness_report is pushed periodically
 	LivenessTargets  string
 	LivenessPorts    string
-	LivenessInterval int // 秒，<=0 用缺省
+	LivenessInterval int // seconds, <=0 uses the default
 }
 
 // StartUsage customizes shared flag descriptions.
@@ -125,10 +125,10 @@ func (c *StartCmd) BuildConfig() (Config, error) {
 	}, nil
 }
 
-// gracefulSignalSet 优雅退出信号集（平台契约注入点，同 machineIDFn 范式）：
-// 走 core/platform Host.Signals——linux/darwin SIGTERM+INT，windows 仅 INT
-// （SCM Stop 无信号量，服务路径走 RunService stop 通道）。Current 为 nil
-// 或信号集为空时兜底回归 unix 全集。
+// gracefulSignalSet is the graceful-exit signal set (platform contract injection point, same pattern as machineIDFn):
+// goes through core/platform Host.Signals —— linux/darwin SIGTERM+INT, windows INT only
+// (SCM Stop has no signal, the service path goes through the RunService stop channel). Falls back to the
+// full unix set when Current is nil or the signal set is empty.
 var gracefulSignalSet = func() []os.Signal {
 	if h := platform.Current(); h != nil {
 		if s := h.Signals(); len(s) > 0 {
@@ -147,8 +147,8 @@ func (c *StartCmd) Run() error {
 
 	a := NewAgent(cfg)
 
-	// 优雅退出：平台信号集（见 gracefulSignalSet）触发 a.Stop，取消
-	// agent 内部上下文，Start 随之返回 nil，进程以 0 正常退出
+	// Graceful exit: the platform signal set (see gracefulSignalSet) triggers a.Stop, which cancels
+	// the agent's internal context, Start then returns nil, and the process exits normally with 0
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, gracefulSignalSet()...)
 	defer signal.Stop(sigCh)
@@ -157,13 +157,13 @@ func (c *StartCmd) Run() error {
 		a.Stop()
 	}()
 
-	// agent.Start 阻塞至上下文取消，返回值直接透传
+	// agent.Start blocks until the context is canceled and its return value is passed through directly
 	return a.Start()
 }
 
-// RunService 与 Run 同为阻塞运行，但退出信号来自 stop 通道：Windows 服务
-// 的 SCM 控制（Stop/Shutdown）不产生信号量，由 svc handler 收到控制码后
-// 关闭 stop 通道触发 a.Stop()（systemd/容器路径仍走 Run 的信号分支）
+// RunService is likewise a blocking run, but the exit signal comes from the stop channel: Windows service
+// SCM control (Stop/Shutdown) produces no signal, so after the svc handler receives the control code it
+// closes the stop channel to trigger a.Stop() (the systemd/container paths still go through Run's signal branch)
 func (c *StartCmd) RunService(stop <-chan struct{}) error {
 	cfg, err := c.BuildConfig()
 	if err != nil {

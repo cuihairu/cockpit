@@ -9,13 +9,13 @@ import (
 	"time"
 )
 
-// interfaceAddrs / publicIPEndpoints 覆盖率注入点（同 agent.go goos 范式）：
-// 未导出包级 var，默认值即生产取值，行为不变；同包测试注入本地
-// httptest/不可达地址覆盖错误与空响应分支，注入/恢复经 injectSwap。
-// 读方 localIPs/publicIP 经 injectRead：register 的 Facts 闭包跑在
-// reconnect 后台 goroutine（测试亦直接 go a.reconnect()），Stop 只 cancel
-// 不 join 循环，测试 goroutine 的恢复写与在途 register 的读可并发——
-// CI race 实测（2026-11-08 main 红），守卫与理据见 inject.go。
+// interfaceAddrs / publicIPEndpoints are coverage injection points (same pattern as agent.go goos):
+// unexported package-level vars whose defaults are the production values, so behavior is unchanged; in-package tests inject local
+// httptest/unreachable addresses to cover the error and empty-response branches, and injection/restore goes through injectSwap.
+// The readers localIPs/publicIP go through injectRead: register's Facts closure runs in the
+// reconnect background goroutine (tests also just do go a.reconnect()), and Stop only cancels
+// without joining the loop, so a test goroutine's restore write can race an in-flight register read ——
+// measured under CI race (2026-11-08 main went red); see inject.go for the guard and the rationale.
 var (
 	interfaceAddrs    = net.InterfaceAddrs
 	publicIPEndpoints = []string{
@@ -25,7 +25,7 @@ var (
 	}
 )
 
-// localIPs 返回本机所有非 loopback 的 IPv4 地址（局域网 IP）。
+// localIPs returns every non-loopback IPv4 address on this machine (the LAN IPs).
 func localIPs() []string {
 	addrs, err := injectRead(&interfaceAddrs)()
 	if err != nil {
@@ -44,8 +44,8 @@ func localIPs() []string {
 	return ips
 }
 
-// publicIP 返回本机公网 IPv4 地址（通过外部服务探测）。
-// 失败时返回空字符串，注册仍继续。
+// publicIP returns this machine's public IPv4 address (probed via an external service).
+// On failure it returns an empty string and registration still proceeds.
 func publicIP() string {
 	client := &http.Client{Timeout: 3 * time.Second}
 

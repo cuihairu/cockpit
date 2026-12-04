@@ -7,17 +7,17 @@ import (
 	"github.com/cuihairu/cockpit/internal/agent"
 )
 
-// Windows 服务面与平台无关的部分：`service install` 的参数绑定与
-// BinaryPathName 参数还原。两者是纯函数，故不带构建标签——放这里才能被
-// linux 侧 CI 真跑到（service_windows.go 整文件带 windows 标签，CI 无
-// windows runner，那边只有 nightly 真机走查覆盖）。
+// The platform-independent part of the Windows service surface: `service install` argument binding and
+// BinaryPathName argument reconstruction. Both are pure functions, so they carry no build tags —— only placed here can they
+// be truly exercised by the linux-side CI (service_windows.go is tagged windows as a whole file, and CI has no
+// windows runner; over there only the nightly real-machine walkthrough covers it).
 //
-// 这段是安装路径的口径中枢：`service install` 的入参 → StartCmd →
-// svcArgsFrom → 注册进服务的命令行 → SCM 重启时再解析回来。任一环的参数名
-// 或顺序漂移都只在真机装机时暴露，故在此处做往返断言。
+// This is the single source of truth for the install path: `service install` inputs → StartCmd →
+// svcArgsFrom → the command line registered into the service → parsed back on SCM restart. A parameter name
+// or ordering drift in any link only surfaces on a real-machine install, hence the round-trip assertion here.
 
-// svcBind 把 start 同款参数绑到 StartCmd（service install 透传连接参数）。
-// flag 解析错误原样返回（usage 已在此处给定，与 handleStart 的文案一致）。
+// svcBind binds start-like arguments onto StartCmd (service install passes connection parameters through).
+// flag parse errors are returned as-is (usage is given here, matching handleStart's wording).
 func svcBind(args []string) (*agent.StartCmd, error) {
 	cmd := &agent.StartCmd{Version: version}
 	fs := flag.NewFlagSet("service", flag.ContinueOnError)
@@ -37,8 +37,8 @@ func svcBind(args []string) (*agent.StartCmd, error) {
 	return cmd, nil
 }
 
-// svcArgsFrom 从 StartCmd 还原服务命令行参数（只带非空项，保持 binPath 干净）。
-// 首两段 `service run` 是 SCM 入口动词（agentService.Execute 会剥掉）。
+// svcArgsFrom reconstructs the service command line arguments from StartCmd (only non-empty items, keeping binPath clean).
+// The first two tokens `service run` are the SCM entry verbs (agentService.Execute strips them off).
 func svcArgsFrom(c *agent.StartCmd) []string {
 	args := []string{"service", "run", "-server", c.Server}
 	if c.ID != "" {
@@ -62,8 +62,8 @@ func svcArgsFrom(c *agent.StartCmd) []string {
 	return args
 }
 
-// svcStripVerbs 剥掉 SCM 入口动词：注册的命令行首段是 `service run`
-// （本文件 svcArgsFrom 产出），而 install.ps1 存量直挂的是 `start`
+// svcStripVerbs strips the SCM entry verbs: the first tokens of the registered command line are `service run`
+// (produced by svcArgsFrom in this file), while the existing install.ps1 wiring mounts `start` directly
 func svcStripVerbs(args []string) []string {
 	for len(args) > 0 && (args[0] == "service" || args[0] == "run" || args[0] == "start") {
 		args = args[1:]

@@ -9,7 +9,7 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
-// GenerateTOTPSecret 生成 TOTP 密钥
+// GenerateTOTPSecret generates a TOTP secret
 func GenerateTOTPSecret(username, issuer string) (string, error) {
 	key, err := totp.Generate(totp.GenerateOpts{
 		Issuer:      issuer,
@@ -22,9 +22,9 @@ func GenerateTOTPSecret(username, issuer string) (string, error) {
 	return key.Secret(), nil
 }
 
-// GenerateTOTPURL 生成 TOTP URL（用于 QR 码）
+// GenerateTOTPURL generates the TOTP URL (used for the QR code)
 func GenerateTOTPURL(secret, username, issuer string) (string, error) {
-	// 直接使用 otp.Key 从 URL 构建
+	// build directly from the URL via otp.Key
 	key, err := otp.NewKeyFromURL(fmt.Sprintf(
 		"otpauth://totp/%s:%s?secret=%s&issuer=%s",
 		issuer, username, secret, issuer,
@@ -35,9 +35,9 @@ func GenerateTOTPURL(secret, username, issuer string) (string, error) {
 	return key.String(), nil
 }
 
-// ValidateTOTP 验证 TOTP 代码
+// ValidateTOTP validates a TOTP code
 func ValidateTOTP(secret, code string) bool {
-	// 允许 ±1 个时间步长的容错
+	// allow a ±1 time-step tolerance
 	valid, _ := totp.ValidateCustom(
 		code,
 		secret,
@@ -52,8 +52,8 @@ func ValidateTOTP(secret, code string) bool {
 	return valid
 }
 
-// GenerateQRCodeData 生成 QR 码数据
-// 注意：实际 QR 码图片生成在前端进行，这里只返回 URL
+// GenerateQRCodeData generates the QR code data
+// Note: the actual QR code image is generated on the frontend; this only returns the URL
 func GenerateQRCodeData(secret, username, issuer string) (string, error) {
 	url, err := GenerateTOTPURL(secret, username, issuer)
 	if err != nil {
@@ -62,9 +62,9 @@ func GenerateQRCodeData(secret, username, issuer string) (string, error) {
 	return url, nil
 }
 
-// FormatBackupCode 格式化备份码显示
+// FormatBackupCode formats a backup code for display
 func FormatBackupCode(code string) string {
-	// xxxx-xxxx-xxxx 格式
+	// xxxx-xxxx-xxxx format
 	if len(code) == 12 {
 		return strings.ToUpper(fmt.Sprintf("%s-%s-%s", code[0:4], code[4:8], code[8:12]))
 	}

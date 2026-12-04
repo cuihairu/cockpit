@@ -13,35 +13,35 @@ func init() {
 	Register(&OpenWrtDetector{})
 }
 
-// 探测路径做成包级变量仅为测试可注入（cov_* 测试指向临时文件），
-// 默认值即生产取值。
+// Detection paths are package-level variables only so tests can inject them (cov_* tests point at temp files);
+// the defaults are the production values.
 var (
 	openwrtReleasePath = "/etc/openwrt_release"
 	ubusBinPath        = "/bin/ubus"
 	opkgBinPath        = "/bin/opkg"
 )
 
-// OpenWrtDetector OpenWrt 检测器
+// OpenWrtDetector detects OpenWrt
 type OpenWrtDetector struct{}
 
-// Name 检测器名称
+// Name returns the detector name
 func (d *OpenWrtDetector) Name() string {
 	return "openwrt"
 }
 
-// Priority 检测优先级（最先检测）
+// Priority is the detection priority (checked first)
 func (d *OpenWrtDetector) Priority() int {
 	return 5
 }
 
-// Detect 检测 OpenWrt 环境
+// Detect detects an OpenWrt environment
 func (d *OpenWrtDetector) Detect() (*protocol.Capability, error) {
-	// 1. 检查 /etc/openwrt_release
+	// 1. check /etc/openwrt_release
 	if _, err := os.Stat(openwrtReleasePath); err == nil {
 		return d.readOpenWrtRelease()
 	}
 
-	// 2. 检查 ubus 工具
+	// 2. check the ubus tool
 	if _, err := os.Stat(ubusBinPath); err == nil {
 		return &protocol.Capability{
 			Type: "openwrt",
@@ -51,7 +51,7 @@ func (d *OpenWrtDetector) Detect() (*protocol.Capability, error) {
 		}, nil
 	}
 
-	// 3. 检查 opkg 包管理器
+	// 3. check the opkg package manager
 	if _, err := os.Stat(opkgBinPath); err == nil {
 		return &protocol.Capability{
 			Type: "openwrt",
@@ -64,7 +64,7 @@ func (d *OpenWrtDetector) Detect() (*protocol.Capability, error) {
 	return nil, nil
 }
 
-// readOpenWrtRelease 读取 OpenWrt 版本信息
+// readOpenWrtRelease reads OpenWrt version info
 func (d *OpenWrtDetector) readOpenWrtRelease() (*protocol.Capability, error) {
 	data, err := os.ReadFile(openwrtReleasePath)
 	if err != nil {
@@ -88,9 +88,9 @@ func (d *OpenWrtDetector) readOpenWrtRelease() (*protocol.Capability, error) {
 	}, nil
 }
 
-// GetSystemInfo 获取 OpenWrt 系统信息
+// GetSystemInfo gets OpenWrt system info
 func GetSystemInfo() (map[string]any, error) {
-	// 使用 ubus 获取系统信息
+	// use ubus to get system info
 	cmd := exec.Command(ubusBinPath, "call", "system", "info")
 	output, err := cmd.Output()
 	if err != nil {
@@ -98,7 +98,7 @@ func GetSystemInfo() (map[string]any, error) {
 	}
 
 	info := make(map[string]any)
-	// 简单解析 JSON（生产环境应该用 json.Unmarshal）
+	// naive JSON parsing (production should use json.Unmarshal)
 	info["raw_output"] = string(output)
 
 	return info, nil
