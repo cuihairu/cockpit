@@ -17,33 +17,33 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 探测间隔边界（秒）：下限防自 DDoS，上限不如关闭拨测
+// Probe interval bounds (seconds): lower bound prevents self-DDoS, upper bound no better than disabling probing
 const (
 	MinIntervalSeconds = 30
 	MaxIntervalSeconds = 3600
 	DefaultInterval    = 5 * time.Minute
 )
 
-// 探测失败阈值边界：连续失败多少次判定 down（过滤瞬时抖动）
+// Fail-threshold bounds: how many consecutive failures mark a resource down (filters transient jitter)
 const (
 	MinFailThreshold     = 1
 	MaxFailThreshold     = 10
 	DefaultFailThreshold = 2
 )
 
-// IntervalSettingKey 探测间隔在 storage.Setting 表中的键
+// IntervalSettingKey the probe interval key in the storage.Setting table
 const IntervalSettingKey = "probe.interval_seconds"
 
-// FailThresholdSettingKey 连续失败判定阈值在 storage.Setting 表中的键
+// FailThresholdSettingKey the consecutive-fail threshold key in the storage.Setting table
 const FailThresholdSettingKey = "probe.fail_threshold"
 
-// probeHistoryRetention 拨测历史保留期；probeHistoryPruneInterval 清理频率
+// probeHistoryRetention probe history retention; probeHistoryPruneInterval prune frequency
 const (
 	probeHistoryRetention     = 30 * 24 * time.Hour
 	probeHistoryPruneInterval = 24 * time.Hour
 )
 
-// ProbeResult 单次探测结果
+// ProbeResult result of a single probe
 type ProbeResult struct {
 	ResourceType string    `json:"resource_type"` // domain / service / certificate
 	ResourceID   string    `json:"resource_id"`
@@ -55,7 +55,7 @@ type ProbeResult struct {
 	Error        string    `json:"error,omitempty"`
 }
 
-// ProbeResults 一轮探测的结果集
+// ProbeResults result set of one probe round
 type ProbeResults struct {
 	Results      []ProbeResult `json:"results"`
 	Domains      int           `json:"domains"`
@@ -66,41 +66,41 @@ type ProbeResults struct {
 	Duration     time.Duration `json:"duration"`
 }
 
-// serviceState 单个服务的连续失败计数与已通知标记（拨测边沿通知用）
+// serviceState per-service consecutive-fail count and notified flag (for probe edge notifications)
 type serviceState struct {
 	failCount int
 	notified  bool
 }
 
-// healthChecker 抽象 Runner 依赖的健康检查能力；*health.Checker 满足该
-// 接口，测试可注入假实现以覆盖 DNS+HTTP 双健康等难以为真的组合。
+// healthChecker abstracts the health-checking capability Runner depends on; *health.Checker
+// satisfies it, and tests can inject a fake to cover hard-to-realize combinations like DNS+HTTP double health.
 type healthChecker interface {
 	CheckHTTP(service, target string, expectedStatus int) *health.Result
 	CheckDNS(service, target string) *health.Result
 	CheckTCP(service, addr string) *health.Result
 }
 
-// Runner 自动健康探测运行器
+// Runner automatic health probe runner
 type Runner struct {
 	db            *storage.DB
 	healthChecker healthChecker
 	certMonitor   *cert.Monitor
-	// intervalSeconds 探测间隔（秒）。atomic 读写：API 线程 SetInterval，
-	// 探测循环 time.After(Interval()) 每轮重读，间隔变化下一轮生效。
+	// intervalSeconds probe interval (seconds). atomic read/write: API threads call SetInterval,
+	// the probe loop's time.After(Interval()) re-reads each round; interval changes take effect next round.
 	intervalSeconds atomic.Int64
-	// failThreshold 连续失败判定 down 的次数，同 interval 的 atomic 模式
+	// failThreshold consecutive-fail count to mark down, same atomic pattern as interval
 	failThreshold atomic.Int64
 	notifier      *notification.Service
-	// serviceStates 服务边沿状态；仅在探测循环 goroutine 内访问，无需加锁
+	// serviceStates service edge state; only accessed inside the probe loop goroutine, no locking needed
 	serviceStates map[string]*serviceState
-	// lastPrune 上次历史清理时间；仅在探测循环 goroutine 内访问
+	// lastPrune last history-prune time; only accessed inside the probe loop goroutine
 	lastPrune time.Time
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 }
 
-// NewRunner 创建探测运行器
+// NewRunner creates a probe runner
 func NewRunner(db *storage.DB, interval time.Duration, notifier *notification.Service) *Runner {
 	if interval <= 0 {
 		interval = DefaultInterval
@@ -120,7 +120,7 @@ func NewRunner(db *storage.DB, interval time.Duration, notifier *notification.Se
 	return r
 }
 
-// Interval 当前探测间隔
+// Interval current probe interval
 func (r *Runner) Interval() time.Duration {
 	secs := r.intervalSeconds.Load()
 	if secs <= 0 {
@@ -129,8 +129,8 @@ func (r *Runner) Interval() time.Duration {
 	return time.Duration(secs) * time.Second
 }
 
-// SetInterval 动态调整探测间隔（下一轮探测生效）；非正值忽略。
-// 超出 [Min, Max] 边界的值被夹紧，调用方（API 层）已先行校验。
+// SetInterval dynamically adjust the probe interval (effective next round); non-positive values ignored.
+// Values outside [Min, Max] bounds are clamped; the caller (API layer) already validated.
 func (r *Runner) SetInterval(d time.Duration) {
 	secs := int64(d / time.Second)
 	if secs <= 0 {
@@ -145,7 +145,7 @@ func (r *Runner) SetInterval(d time.Duration) {
 	r.intervalSeconds.Store(secs)
 }
 
-// FailThreshold 当前连续失败判定阈值
+// FailThreshold current consecutive-fail threshold
 func (r *Runner) FailThreshold() int {
 	n := r.failThreshold.Load()
 	if n < MinFailThreshold || n > MaxFailThreshold {
@@ -154,8 +154,8 @@ func (r *Runner) FailThreshold() int {
 	return int(n)
 }
 
-// SetFailThreshold 动态调整失败判定阈值（下一轮探测生效）；
-// 超出 [Min, Max] 边界的值被夹紧，调用方（API 层）已先行校验。
+// SetFailThreshold dynamically adjust the failure threshold (effective next round);
+// Values outside [Min, Max] bounds are clamped; the caller (API layer) already validated.
 func (r *Runner) SetFailThreshold(n int) {
 	if n < MinFailThreshold {
 		n = MinFailThreshold
@@ -166,9 +166,9 @@ func (r *Runner) SetFailThreshold(n int) {
 	r.failThreshold.Store(int64(n))
 }
 
-// LoadFailThreshold 从 Setting 表读取持久化的失败阈值（启动时调用一次）。
-// 与 SetFailThreshold 的夹紧语义不同：存储值仅在合法范围内才应用，
-// 越界/非法值忽略并保持当前值。
+// LoadFailThreshold read the persisted failure threshold from the Setting table (called once at startup).
+// Unlike SetFailThreshold's clamping: a stored value is applied only when within the valid range,
+// out-of-range/invalid values are ignored and the current value is kept.
 func (r *Runner) LoadFailThreshold() {
 	if r.db == nil {
 		return
@@ -182,12 +182,12 @@ func (r *Runner) LoadFailThreshold() {
 	}
 }
 
-// Start 启动定期探测循环
+// Start the periodic probe loop
 func (r *Runner) Start() {
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
-		// 启动后 10 秒执行第一轮
+		// run the first round 10 seconds after start
 		select {
 		case <-time.After(10 * time.Second):
 		case <-r.ctx.Done():
@@ -196,7 +196,7 @@ func (r *Runner) Start() {
 		r.RunAllChecks()
 
 		for {
-			// 每轮重读间隔：SetInterval 后下一轮天然生效（Ticker 做不到）
+			// re-read the interval each round: SetInterval naturally applies next round (Ticker can't do this)
 			select {
 			case <-time.After(r.Interval()):
 				r.RunAllChecks()
@@ -207,13 +207,13 @@ func (r *Runner) Start() {
 	}()
 }
 
-// Stop 停止探测循环
+// Stop the probe loop
 func (r *Runner) Stop() {
 	r.cancel()
 	r.wg.Wait()
 }
 
-// RunAllChecks 执行一轮完整探测
+// RunAllChecks run one full probe round
 func (r *Runner) RunAllChecks() *ProbeResults {
 	start := time.Now()
 	results := &ProbeResults{}
@@ -222,7 +222,7 @@ func (r *Runner) RunAllChecks() *ProbeResults {
 	var serviceResults []ProbeResult
 	var certResults []ProbeResult
 
-	// 并行探测三类资源
+	// probe the three resource types in parallel
 	var wg sync.WaitGroup
 
 	wg.Add(1)
@@ -245,7 +245,7 @@ func (r *Runner) RunAllChecks() *ProbeResults {
 
 	wg.Wait()
 
-	// 汇总结果
+	// aggregate results
 	results.Results = append(results.Results, domainResults...)
 	results.Results = append(results.Results, serviceResults...)
 	results.Results = append(results.Results, certResults...)
@@ -263,11 +263,11 @@ func (r *Runner) RunAllChecks() *ProbeResults {
 
 	results.Duration = time.Since(start)
 
-	// 历史落库 + 按需清理保留期外记录（失败只记日志，不阻断探测主流程）
+	// persist history + prune records past retention on demand (failures only log, never block the main probe flow)
 	r.recordHistory(results.Results)
 	r.maybePruneHistory()
 
-	// 如果探测了资源，打印摘要日志
+	// if any resource was probed, print a summary log
 	total := results.Domains + results.Services + results.Certificates
 	if total > 0 {
 		log.Printf("[probe] Completed: %d resources checked (%d domains, %d services, %d certs) in %v — %d healthy, %d unhealthy",
@@ -279,7 +279,7 @@ func (r *Runner) RunAllChecks() *ProbeResults {
 	return results
 }
 
-// recordHistory 一轮探测结果批量写入历史表（D8/D9：三类目标全记，失败不阻断）
+// recordHistory batch-write one round's probe results into the history table (D8/D9: all three target types recorded, failures don't block)
 func (r *Runner) recordHistory(results []ProbeResult) {
 	if r.db == nil || len(results) == 0 {
 		return
@@ -301,8 +301,8 @@ func (r *Runner) recordHistory(results []ProbeResult) {
 	}
 }
 
-// maybePruneHistory 距上次清理超过 24h 时清一次保留期外历史（D10）；
-// 仅探测循环内调用，lastPrune 无需加锁
+// maybePruneHistory prune history past retention once when >24h since last prune (D10);
+// only called inside the probe loop; lastPrune needs no locking
 func (r *Runner) maybePruneHistory() {
 	if r.db == nil || time.Since(r.lastPrune) < probeHistoryPruneInterval {
 		return
@@ -314,7 +314,7 @@ func (r *Runner) maybePruneHistory() {
 	} else if n > 0 {
 		log.Printf("[probe] Pruned %d probe history rows older than %s", n, cutoff.Format("2006-01-02"))
 	}
-	// 探针 agent 故障窗口同节奏清理（服务检测 agent B5）
+	// prune the probe agent fault windows on the same cadence (service detection agent B5)
 	if n, err := r.db.DeleteProbeWindowsOlderThan(cutoff); err != nil {
 		log.Printf("[probe] Window prune failed: %v", err)
 	} else if n > 0 {
@@ -322,7 +322,7 @@ func (r *Runner) maybePruneHistory() {
 	}
 }
 
-// checkDomains 探测所有域名
+// checkDomains probe all domains
 func (r *Runner) checkDomains() []ProbeResult {
 	domains, err := r.db.ListDomains()
 	if err != nil || len(domains) == 0 {
@@ -334,7 +334,7 @@ func (r *Runner) checkDomains() []ProbeResult {
 		result := r.probeDomain(d)
 		results = append(results, result)
 
-		// 更新数据库中的域名状态
+		// update the domain status in the database
 		status := "active"
 		if result.Error != "" {
 			status = "down"
@@ -346,18 +346,18 @@ func (r *Runner) checkDomains() []ProbeResult {
 	return results
 }
 
-// probeDomain 探测单个域名
+// probeDomain probe a single domain
 func (r *Runner) probeDomain(d *storage.Domain) ProbeResult {
-	// DNS 解析检查
+	// DNS resolution check
 	dnsResult := r.healthChecker.CheckDNS(d.Domain, d.Domain)
 
-	// HTTP HEAD 检查（仅当域名可能解析时）
+	// HTTP HEAD check (only when the domain may resolve)
 	var httpStatus health.Status
 	if dnsResult.Status == health.StatusHealthy {
 		httpResult := r.healthChecker.CheckHTTP(d.Domain, "https://"+d.Domain, 0)
 		httpStatus = httpResult.Status
 
-		// 如果 HTTPS 不可达，降级到 HTTP
+		// if HTTPS is unreachable, fall back to HTTP
 		if httpResult.Status == health.StatusUnhealthy {
 			httpResult = r.healthChecker.CheckHTTP(d.Domain, "http://"+d.Domain, 0)
 			httpStatus = httpResult.Status
@@ -391,7 +391,7 @@ func (r *Runner) probeDomain(d *storage.Domain) ProbeResult {
 	return pr
 }
 
-// checkServices 探测所有服务
+// checkServices probe all services
 func (r *Runner) checkServices() []ProbeResult {
 	services, err := r.db.ListServices()
 	if err != nil || len(services) == 0 {
@@ -403,21 +403,21 @@ func (r *Runner) checkServices() []ProbeResult {
 		result := r.probeService(s)
 		results = append(results, result)
 
-		// 更新服务状态
+		// update service status
 		if err := r.db.UpdateServiceStatus(s.ID, result.Status, int(result.LatencyMs), time.Now()); err != nil {
 			log.Printf("[probe] Failed to update service %s: %v", s.Name, err)
 		}
 
-		// 边沿通知：连续失败达阈值发 down，恢复发 up（仅在探测循环 goroutine 内执行）
+		// edge notifications: send down when consecutive failures hit the threshold, up on recovery (runs only inside the probe loop goroutine)
 		r.trackServiceEdge(result)
 	}
 	return results
 }
 
-// trackServiceEdge 服务状态边沿检测与即时通知。
-// 连续 FailThreshold() 次失败才判定 down（过滤瞬时抖动），
-// 通知发出后不再重复；恢复（探测成功）时发 service.up 恢复通知。
-// 事件是否真正投递由 notification.Service 按 cfg.Events 白名单过滤。
+// trackServiceEdge service-state edge detection and immediate notification.
+// only FailThreshold() consecutive failures mark it down (filters transient jitter),
+// no repeat after the notification fires; on recovery (probe success) send a service.up recovery notice.
+// whether an event is actually delivered is filtered by notification.Service via the cfg.Events allowlist.
 func (r *Runner) trackServiceEdge(res ProbeResult) {
 	key := res.ResourceType + "/" + res.ResourceID
 	st := r.serviceStates[key]
@@ -428,7 +428,7 @@ func (r *Runner) trackServiceEdge(res ProbeResult) {
 
 	if res.Error != "" || res.Status == "down" {
 		st.failCount++
-		// >= 而非 ==：阈值运行中被调小后仍能触发
+		// >= rather than ==: still triggers after the threshold is lowered at runtime
 		if st.failCount >= r.FailThreshold() && !st.notified {
 			st.notified = true
 			r.notifyService(res, notification.ServiceDown,
@@ -437,7 +437,7 @@ func (r *Runner) trackServiceEdge(res ProbeResult) {
 		return
 	}
 
-	// 探测成功：失败计数归零；此前已通知过 down 则补发恢复通知
+	// probe success: reset the fail count; if down was already notified, send a recovery notice
 	if st.notified {
 		st.notified = false
 		st.failCount = 0
@@ -448,7 +448,7 @@ func (r *Runner) trackServiceEdge(res ProbeResult) {
 	st.failCount = 0
 }
 
-// notifyService 通过通知服务异步发送服务状态变化通知
+// notifyService send service status-change notifications asynchronously via the notification service
 func (r *Runner) notifyService(res ProbeResult, eventType, message string) {
 	if r.notifier == nil {
 		return
@@ -468,11 +468,11 @@ func (r *Runner) notifyService(res ProbeResult, eventType, message string) {
 	})
 }
 
-// resolveBindingTarget 解析 binding://{agentID}/{target} 引用（D7）：
-// 按 agent+target 查 domain_bindings，命中 enabled 绑定返回
-// https://{当前域名}。target 可为 docker:// 形态（内含斜杠），引用方按
-// 第一个斜杠切分 agentID 后整串匹配。引用键稳定——binding 换域名
-// （删旧建新同 agent+target）后探测自动跟随。
+// resolveBindingTarget resolve a binding://{agentID}/{target} reference (D7):
+// look up domain_bindings by agent+target; on an enabled binding return
+// https://{current domain}. target may be docker:// form (slashes inside); the referencing side splits on
+// the first slash to split off agentID, then matches the whole string. The reference key is stable — when binding
+// (delete-old, create-new with same agent+target), probing follows automatically.
 func (r *Runner) resolveBindingTarget(target string) (string, error) {
 	ref := strings.TrimPrefix(target, "binding://")
 	agentID, bt, ok := strings.Cut(ref, "/")
@@ -489,7 +489,7 @@ func (r *Runner) resolveBindingTarget(target string) (string, error) {
 	return "https://" + b.Domain, nil
 }
 
-// probeService 探测单个服务
+// probeService probe a single service
 func (r *Runner) probeService(s *storage.Service) ProbeResult {
 	pr := ProbeResult{
 		ResourceType: "service",
@@ -503,9 +503,9 @@ func (r *Runner) probeService(s *storage.Service) ProbeResult {
 		target = s.Name
 	}
 
-	// D7 域名引用：binding://{agentID}/{target} 解析为 https://{当前域名}——
-	// 引用键稳定，binding 换域名后探测自动跟随（不手抄）。仅 http/https 可用；
-	// 引用失效记 down 报错（可见，不静默）
+	// D7 domain reference: binding://{agentID}/{target} resolves to https://{current domain} —
+	// the reference key is stable, probing follows after binding changes domain (no manual copy). http/https only;
+	// a broken reference records a down error (visible, not silent)
 	if strings.HasPrefix(target, "binding://") {
 		if s.Type != "http" && s.Type != "https" {
 			pr.Status = "down"
@@ -536,7 +536,7 @@ func (r *Runner) probeService(s *storage.Service) ProbeResult {
 			pr.Message = result.Message
 		}
 	default:
-		// TCP 端口检查：从 URL 或名称解析 host:port
+		// TCP port check: parse host:port from the URL or name
 		host, port := parseHostPort(target)
 		if host == "" {
 			host = target
@@ -558,7 +558,7 @@ func (r *Runner) probeService(s *storage.Service) ProbeResult {
 	return pr
 }
 
-// checkCertificates 探测所有证书
+// checkCertificates probe all certificates
 func (r *Runner) checkCertificates() []ProbeResult {
 	certs, err := r.db.ListCertificates()
 	if err != nil || len(certs) == 0 {
@@ -570,7 +570,7 @@ func (r *Runner) checkCertificates() []ProbeResult {
 		result := r.probeCertificate(c)
 		results = append(results, result)
 
-		// 更新证书状态
+		// update certificate status
 		if err := r.db.UpdateCertificateStatus(c.ID, result.Status, c.ExpiresAt); err != nil {
 			log.Printf("[probe] Failed to update certificate %s: %v", c.ID, err)
 		}
@@ -578,10 +578,10 @@ func (r *Runner) checkCertificates() []ProbeResult {
 	return results
 }
 
-// probeCertPort 证书探测端口。包级变量仅为测试可注入，默认值即生产取值。
+// probeCertPort the certificate probe port. Package-level var exists only for test injection; the default is the production value.
 var probeCertPort = 443
 
-// probeCertificate 探测单个证书
+// probeCertificate probe a single certificate
 func (r *Runner) probeCertificate(c *storage.Certificate) ProbeResult {
 	pr := ProbeResult{
 		ResourceType: "certificate",
@@ -611,7 +611,7 @@ func (r *Runner) probeCertificate(c *storage.Certificate) ProbeResult {
 		pr.Message = "Expires in " + strconv.Itoa(info.DaysLeft) + " days"
 	}
 
-	// 如果 cert monitor 返回了实际过期时间，也更新到 storage
+	// if the cert monitor returned an actual expiry time, also update it into storage
 	if !info.NotAfter.IsZero() {
 		c.ExpiresAt = info.NotAfter
 	}
@@ -619,14 +619,14 @@ func (r *Runner) probeCertificate(c *storage.Certificate) ProbeResult {
 	return pr
 }
 
-// parseHostPort 从 URL 或 host:port 解析主机和端口
+// parseHostPort parse host and port from a URL or host:port
 func parseHostPort(target string) (host, port string) {
-	// 移除协议前缀
+	// strip the protocol prefix
 	target = strings.TrimPrefix(target, "http://")
 	target = strings.TrimPrefix(target, "https://")
 	target = strings.TrimPrefix(target, "tcp://")
 
-	// 分割路径
+	// split off the path
 	if idx := strings.Index(target, "/"); idx >= 0 {
 		target = target[:idx]
 	}
@@ -636,7 +636,7 @@ func parseHostPort(target string) (host, port string) {
 		return h, p
 	}
 
-	// 没有指定端口，默认 80。（前缀切换 443 的分支不可达：路径切分后
-	// target 已不含 "//"，恒走这里）
+	// no port specified, default 80. (The branch switching the prefix to 443 is unreachable: after path splitting
+	// target has no "//" left, so it always lands here)
 	return target, "80"
 }

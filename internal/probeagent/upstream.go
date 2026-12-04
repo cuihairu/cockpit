@@ -19,7 +19,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// 上行链计时（简档 §4.2：迁移即发 + 每 10×interval 全量兜底）。
+// Upstream chain timing (profile §4.2: send-on-migrate + full-report fallback every 10×interval).
 var (
 	upstreamHeartbeatInterval = 30 * time.Second
 	upstreamReconnectDelay    = 5 * time.Second
@@ -28,11 +28,11 @@ var (
 	upstreamFallbackCeiling   = 10 * time.Minute
 )
 
-// upstreamOutboundQueue 上行队列容量（报告是小消息，128 足够断线缓冲）。
+// upstreamOutboundQueue upstream queue capacity (reports are small messages, 128 is enough to buffer disconnects).
 const upstreamOutboundQueue = 128
 
-// DeriveProbeID 探针 ID：显式 agent_id 优先；否则 probe-<hostname>[-<machine-id
-// 前 8>]。前缀与主机 agent 的 agent- 区分——同机双 agent 撞 ID 会互踢注册。
+// DeriveProbeID probe ID: explicit agent_id wins; otherwise probe-<hostname>[-<machine-id
+// first 8>]. The probe- prefix distinguishes it from the host agent's agent- — two agents on one machine colliding on an ID would kick each other's registration.
 func DeriveProbeID(explicit, hostname, machineID string) string {
 	if explicit != "" {
 		return explicit
@@ -47,9 +47,9 @@ func DeriveProbeID(explicit, hostname, machineID string) string {
 	return id
 }
 
-// Upstream server 上行链（B5b）：精简连接生命周期——拨号、注册、心跳、
-// probe_report 上行、读循环、断线重连。复用 core 三件（register/heartbeat/
-// report），同 internal/agent 装配模式；无能力探测/无 RPC provider/无代理。
+// Upstream the upstream chain to the server (B5b): trimmed connection lifecycle — dial,
+// register, heartbeat, probe_report uplink, read loop, reconnect on drop. Reuses the core trio
+// (register/heartbeat/report) like internal/agent does; no capability probing / no RPC provider / no proxy.
 type Upstream struct {
 	a         *Agent
 	serverURL string
@@ -74,19 +74,19 @@ type Upstream struct {
 	codec      *protocol.Codec
 
 	reconnecting atomic.Bool
-	// notify 上行信号：迁移即发与兜底 ticker 都触发一次全量上报。
-	// Alert 走 Guard 锁内回调链，Notify 只入队不回读（同 Alerter 契约）。
+	// notify uplink signal: both send-on-migrate and the fallback ticker trigger one full report.
+	// Alert runs inside the Guard-locked callback chain; Notify only enqueues, never reads back (same Alerter contract).
 	notify chan struct{}
-	// fallbackInterval 兜底上报周期（构造期按 10×全局 interval 夹定）。
+	// fallbackInterval fallback reporting period (clamped at construction to 10× the global interval).
 	fallbackInterval time.Duration
-	// reconnectInitial/Max 重连退避参数（构造期自包级缺省快照——测试注入
-	// 包级变量须在 NewUpstream 之前；读字段使在途 goroutine 与测试参数
-	// 还原之间不存在数据竞争面）。
+	// reconnectInitial/Max reconnect backoff parameters (snapshotted from the package-level defaults at
+	// construction — package-level variables must be set before NewUpstream; reading the
+	// fields leaves no data-race surface between in-flight goroutines and test parameter restoration).
 	reconnectInitial time.Duration
 	reconnectMax     time.Duration
 }
 
-// NewUpstream 装配上行链（cfg.Server 非空才有意义；once 模式不装配）。
+// NewUpstream assembles the upstream chain (only meaningful with a non-empty cfg.Server; the once mode does not assemble it).
 func NewUpstream(a *Agent, cfg *Config, version string) *Upstream {
 	fallback := clampFallbackInterval(cfg.Interval.D() * 10)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -109,7 +109,7 @@ func NewUpstream(a *Agent, cfg *Config, version string) *Upstream {
 	}
 	u.resolvedID = DeriveProbeID(cfg.AgentID, u.hostname(), u.machineID())
 
-	// 统一上行（core/report）：连接事实/注册门/写失败处置注入
+	// Unified uplink (core/report): inject connection facts / registration gate / write-failure handling
 	u.upstream = report.New(ctx, u.outbound, u.codec,
 		func() *websocket.Conn {
 			u.mu.RLock()
@@ -122,7 +122,7 @@ func NewUpstream(a *Agent, cfg *Config, version string) *Upstream {
 			u.registered.Store(false)
 			go u.reconnect()
 		})
-	// 注册上线（core/register）：探针元数据 + 传输注入
+	// Register online (core/register): probe metadata + transport injection
 	u.registrar = register.New(
 		register.Config{
 			AgentID:  u.resolvedID,
@@ -134,9 +134,9 @@ func NewUpstream(a *Agent, cfg *Config, version string) *Upstream {
 		func(m *protocol.Message) error { return u.upstream.WriteNow(m) },
 		u.readRegisterResp,
 		func() { u.registered.Store(true) },
-		nil) // 探针无 vault NAS 引导（server 不向 probe agent 下发 nasTargets）
-	// 心跳（core/heartbeat）：探针无服务面/系统信息注入（Services 空闭包
-	// 必须显式给——nil func 在 Beat 组包处直接 panic）
+		nil) // the probe has no vault NAS bootstrap (the server does not hand out nasTargets to a probe agent)
+	// Heartbeat (core/heartbeat): the probe injects no service surface / system info (the Services empty closure
+	// must still be given explicitly — a nil func panics straight at Beat's packing site)
 	u.heartbeats = heartbeat.New(ctx, heartbeat.Options{
 		AgentID:    func() string { return u.resolvedID },
 		StartedAt:  func() time.Time { return u.startedAt },
@@ -148,13 +148,13 @@ func NewUpstream(a *Agent, cfg *Config, version string) *Upstream {
 	return u
 }
 
-// hostname 主机名（派生 ID 用；取不到进 ID 字符串也无碍）。
+// hostname host name (used for ID derivation; landing in the ID string when unavailable is harmless).
 func (u *Upstream) hostname() string {
 	h, _ := os.Hostname()
 	return h
 }
 
-// machineID 平台机器标识（platform 层装配缺省可 nil，同 machineID 空串语义）。
+// machineID platform machine identity (the platform layer assembly default may be nil, same empty-string semantics as an empty machineID).
 func (u *Upstream) machineID() string {
 	h := platform.Current()
 	if h == nil {
@@ -163,14 +163,14 @@ func (u *Upstream) machineID() string {
 	return h.MachineID()
 }
 
-// Registered 注册放行门观测（测试用）。
+// Registered observation of the registration let-through gate (for tests).
 func (u *Upstream) Registered() bool { return u.registered.Load() }
 
-// ID 派生后的探针 ID。
+// ID the derived probe ID.
 func (u *Upstream) ID() string { return u.resolvedID }
 
-// Notify 请求立即上行一次全量报告（迁移即发）。Guard 锁内回调路径安全：
-// 只入队信号，不回读 Agent/Guard 状态（同 Alerter 契约）。
+// Notify asks for one immediate full report uplink (send-on-migrate). Guard-locked callback path is safe:
+// it only enqueues a signal and never reads back Agent/Guard state (same Alerter contract).
 func (u *Upstream) Notify() {
 	select {
 	case u.notify <- struct{}{}:
@@ -178,8 +178,8 @@ func (u *Upstream) Notify() {
 	}
 }
 
-// clampFallbackInterval 兜底周期夹在 [30s, 10m]：interval 过小防打爆，
-// 过大防失联窗口失控。
+// clampFallbackInterval clamps the fallback period to [30s, 10m]: too small an interval risks a
+// stampede, too large a one lets the loss-of-contact window run away.
 func clampFallbackInterval(d time.Duration) time.Duration {
 	if d < upstreamFallbackFloor {
 		d = upstreamFallbackFloor
@@ -190,8 +190,8 @@ func clampFallbackInterval(d time.Duration) time.Duration {
 	return d
 }
 
-// Run 阻塞运行上行链至 Stop：拨号→注册→写循环/心跳/读循环/上报 worker；
-// 断线按退避重连。返回值恒 nil（错误只在日志，恢复交给重连）。
+// Run blocks, running the upstream chain until Stop: dial → register → write loop / heartbeat / read loop / report worker;
+// drops reconnect with backoff. The return value is always nil (errors only log; recovery is the reconnect's job).
 func (u *Upstream) Run() error {
 	if err := u.connect(); err != nil {
 		log.Printf("probe upstream connect failed: %v", err)
@@ -212,7 +212,7 @@ func (u *Upstream) Run() error {
 	return nil
 }
 
-// Stop 停上行链（幂等）：取消 ctx + 关连接。
+// Stop stops the upstream chain (idempotent): cancel ctx + close the connection.
 func (u *Upstream) Stop() {
 	u.stopOnce.Do(func() {
 		u.cancel()
@@ -220,11 +220,11 @@ func (u *Upstream) Stop() {
 	})
 }
 
-// connect 拨号（wss 强制 HTTP/1.1，同主 agent——ALPN 协商到 h2 会被
-// 反代剥 Upgrade 头致 400）。
+// connect dials (wss forces HTTP/1.1, same as the host agent — ALPN negotiating h2 gets the
+// Upgrade header stripped by the reverse proxy, yielding 400).
 func (u *Upstream) connect() error {
 	log.Printf("probe upstream connecting to %s...", u.serverURL)
-	dialer := *websocket.DefaultDialer // 值拷贝，严禁改全局单例
+	dialer := *websocket.DefaultDialer // value copy; never mutate the global singleton
 	dialer.HandshakeTimeout = 10 * time.Second
 	if dialer.TLSClientConfig == nil {
 		dialer.TLSClientConfig = &tls.Config{}
@@ -242,14 +242,14 @@ func (u *Upstream) connect() error {
 	return nil
 }
 
-// register 注册上线（core/register：报文/首包直写/握手/放行门）。
+// register registers online (core/register: message / first-packet direct write / handshake / let-through gate).
 func (u *Upstream) register() error {
 	_, _, err := u.registrar.Register(u.startedAt, []protocol.Capability{{Type: "probe"}}, nil)
 	return err
 }
 
-// readRegisterResp 注册应答读：锁内快照 conn——Stop/reconnect 可并发把
-// conn 置 nil，裸读会把 nil 传进 ReadMessage 导致 panic。
+// readRegisterResp reads the registration response: snapshot conn under the lock —
+// Stop/reconnect can nil it concurrently, and a bare read would pass nil into ReadMessage and panic.
 func (u *Upstream) readRegisterResp() (*protocol.Message, error) {
 	u.mu.RLock()
 	conn := u.conn
@@ -260,7 +260,7 @@ func (u *Upstream) readRegisterResp() (*protocol.Message, error) {
 	return u.codec.ReadMessage(conn)
 }
 
-// closeConn 关当前连接并复位注册门。
+// closeConn closes the current connection and resets the registration gate.
 func (u *Upstream) closeConn() {
 	u.mu.Lock()
 	conn := u.conn
@@ -272,9 +272,9 @@ func (u *Upstream) closeConn() {
 	}
 }
 
-// reconnect 断线重连：CAS 防并发多循环；首等 reconnectDelay，失败恒按
-// 封顶间隔重试（core/backoff），等待可被 Stop 中断。不另起读循环——
-// messageLoop 全生命周期单实例，重连成功后自行快照到新连接。
+// reconnect reconnects on disconnect: a CAS guards against concurrent loops; it waits reconnectDelay
+// first, then always retries at the capped interval (core/backoff), and the wait can be interrupted by
+// Stop. It does not start another read loop — messageLoop is a single instance for its whole lifetime and snapshots itself onto the new connection after a successful reconnect.
 func (u *Upstream) reconnect() {
 	if !u.reconnecting.CompareAndSwap(false, true) {
 		return
@@ -301,10 +301,10 @@ func (u *Upstream) reconnect() {
 	}
 }
 
-// messageLoop 全生命周期唯一读循环（gorilla 同连接禁止并发读者——读错误
-// 交 reconnect 后回快照循环等新连接，reconnect 不另起）：注册应答期
-// （registered=false）让位 registrar 独读，避免抢走注册响应。消费服务器
-// 下行（ping→pong、RPC 拒答——探针无 provider，快错快显）。
+// messageLoop the sole read loop for its whole lifetime (gorilla forbids concurrent readers on one
+// connection — after a read error it hands off to reconnect and returns to the snapshot loop to await
+// the new connection, which reconnect does not start another): during the registration-response window
+// (registered=false) it yields to the registrar for exclusive reads so it cannot steal the registration response. Consumes server downlink (ping→pong, RPC reject — the probe has no provider, fail fast and show it).
 func (u *Upstream) messageLoop() {
 	for {
 		u.mu.RLock()
@@ -327,7 +327,7 @@ func (u *Upstream) messageLoop() {
 			}
 			log.Printf("probe upstream read failed: %v", err)
 			go u.reconnect()
-			// 让位重连：等 closeConn 复位后再回快照循环，避免对断连热读
+			// yield to reconnect: wait for closeConn to reset before returning to the snapshot loop, avoiding hot reads on a dead connection
 			select {
 			case <-u.ctx.Done():
 				return
@@ -339,7 +339,7 @@ func (u *Upstream) messageLoop() {
 	}
 }
 
-// handleMessage 服务器下行分发。
+// handleMessage dispatches server downlink.
 func (u *Upstream) handleMessage(msg *protocol.Message) {
 	switch msg.Type {
 	case protocol.MessageTypePing:
@@ -361,12 +361,12 @@ func (u *Upstream) handleMessage(msg *protocol.Message) {
 			log.Printf("probe upstream rpc reject: %v", err)
 		}
 	default:
-		// 心跳 ack / 注册 ack（重连时由 registrar 直读）静默
+		// heartbeat ack / registration ack (read directly by the registrar on reconnect) stays silent
 	}
 }
 
-// reportWorker 上报 worker：迁移即发（notify 信号）与 10×interval 兜底
-// 都发全量报告；未注册时经 core/report 放行门排队，注册后落线。
+// reportWorker the report worker: send-on-migrate (the notify signal) and the 10×interval fallback
+// both send the full report; while unregistered it queues behind the core/report gate and flushes once registered.
 func (u *Upstream) reportWorker() {
 	fallback := time.NewTicker(u.fallbackInterval)
 	defer fallback.Stop()

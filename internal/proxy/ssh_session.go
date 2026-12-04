@@ -10,9 +10,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// sshStream 把 ssh.Session 的 stdin/stdout 适配为 io.ReadWriteCloser，
-// 使 SSH 会话与裸 TCP 连接共用 AgentTargetConn 的转发管道。
-// stderr 合并进 stdout（PTY 分配后 shell 本就混流）。
+// sshStream adapts an ssh.Session's stdin/stdout to io.ReadWriteCloser,
+// so the SSH session and a bare TCP connection share AgentTargetConn's forwarding pipe.
+// stderr is merged into stdout (after PTY allocation the shell mixes them anyway).
 type sshStream struct {
 	stdin  io.WriteCloser
 	stdout io.Reader
@@ -23,12 +23,12 @@ func (s *sshStream) Read(p []byte) (int, error)  { return s.stdout.Read(p) }
 func (s *sshStream) Write(p []byte) (int, error) { return s.stdin.Write(p) }
 
 func (s *sshStream) Close() error {
-	// stdin 关闭让远端 shell 感知 EOF；closer 关闭整个 SSH 会话/连接
+	// closing stdin lets the remote shell see EOF; closer closes the whole SSH session/connection
 	_ = s.stdin.Close()
 	return s.closer.Close()
 }
 
-// SSHSession 单条 SSH 终端会话：Dial → 认证 → PTY → Shell。
+// SSHSession a single SSH terminal session: Dial → authenticate → PTY → Shell.
 type SSHSession struct {
 	client *ssh.Client
 	sess   *ssh.Session
@@ -39,15 +39,15 @@ type SSHSession struct {
 	closed bool
 }
 
-// tofuHostKeys TOFU（trust on first use）host key 登记表：target -> SHA256 指纹。
-// 首连记录指纹，后续连接指纹不一致即拒绝并提示（防中间人）。agent 进程内存态，
-// 重启后重新登记；持久化 known_hosts 留后续。
+// tofuHostKeys the TOFU (trust on first use) host key registry: target -> SHA256 fingerprint.
+// The fingerprint is recorded on first connect, and subsequent connections with a
+// mismatched fingerprint are rejected and reported (man-in-the-middle defense). This is in-process agent memory, re-registered after restart; persisting known_hosts is left for later.
 var (
 	tofuHostKeysMu sync.RWMutex
 	tofuHostKeys   = map[string]string{}
 )
 
-// tofuHostKeyCallback 首次连接记录 host key 指纹，变更时拒绝。
+// tofuHostKeyCallback records the host key fingerprint on first connection, rejects on change.
 func tofuHostKeyCallback(hostname string, _ net.Addr, key ssh.PublicKey) error {
 	fp := ssh.FingerprintSHA256(key)
 	tofuHostKeysMu.Lock()
@@ -63,25 +63,25 @@ func tofuHostKeyCallback(hostname string, _ net.Addr, key ssh.PublicKey) error {
 	return nil
 }
 
-// ResetTOFUHostKeys 清空 TOFU 登记表（测试用）。
+// ResetTOFUHostKeys clears the TOFU registry (for testing).
 func ResetTOFUHostKeys() {
 	tofuHostKeysMu.Lock()
 	tofuHostKeys = map[string]string{}
 	tofuHostKeysMu.Unlock()
 }
 
-// stdinPipeFn StdinPipe 调用点。var 化（非内联）仅为测试注入失败分支——
-// x/crypto/ssh 的 StdinPipe 失败条件（s.started / Stdin 已设）在
-// NewSSHSession 调用序列下不可能成立，防御性错误处理无法经黑盒触发；
-// 生产行为不变（恒调 s.StdinPipe()）。
+// stdinPipeFn the StdinPipe call site. The var indirection (not inlined) is only to let tests inject a failure branch —
+// x/crypto/ssh's StdinPipe failure conditions (s.started / Stdin already set) cannot
+// hold under the NewSSHSession call sequence, so the defensive error path cannot be
+// triggered by a black-box test; production behavior is unchanged (always calls s.StdinPipe()).
 var stdinPipeFn = func(s *ssh.Session) (io.WriteCloser, error) {
 	return s.StdinPipe()
 }
 
-// NewSSHSession 建立 SSH 终端会话。
-// target 形如 "host:22"；认证：PrivateKey（PEM）优先，其次 Password，
-// 均未提供时自动加载 keyDir 下的默认私钥（id_ed25519/id_rsa 等）；
-// rows/cols 为 PTY 初始尺寸（<=0 取 24x80）。
+// NewSSHSession establishes an SSH terminal session.
+// target looks like "host:22"; authentication: PrivateKey (PEM) first, then Password,
+// and if neither is given the default private keys under keyDir are auto-loaded
+// (id_ed25519/id_rsa, etc.); rows/cols are the initial PTY size (<=0 falls back to 24x80).
 func NewSSHSession(target, username, password, privateKey, keyDir string, rows, cols int) (*SSHSession, error) {
 	var auths []ssh.AuthMethod
 	if privateKey != "" {
@@ -94,7 +94,7 @@ func NewSSHSession(target, username, password, privateKey, keyDir string, rows, 
 	if password != "" {
 		auths = append(auths, ssh.Password(password))
 	}
-	// 显式凭据不足时，尝试加载默认 SSH 密钥
+	// when explicit credentials are insufficient, try loading the default SSH keys
 	if len(auths) == 0 {
 		defaultKeys, err := LoadDefaultSSHKeys(keyDir)
 		if err == nil && len(defaultKeys) > 0 {
@@ -133,7 +133,7 @@ func NewSSHSession(target, username, password, privateKey, keyDir string, rows, 
 		return nil, fmt.Errorf("SSH new session failed: %w", err)
 	}
 
-	// PTY 分配：远端 shell 才会出提示符/行编辑/全屏程序（vim、top）
+	// PTY allocation: only then does the remote shell show prompts / line editing / full-screen programs (vim, top)
 	modes := ssh.TerminalModes{
 		ssh.ECHO:          1,
 		ssh.TTY_OP_ISPEED: 14400,
@@ -152,8 +152,8 @@ func NewSSHSession(target, username, password, privateKey, keyDir string, rows, 
 		return nil, fmt.Errorf("SSH stdin pipe failed: %w", err)
 	}
 
-	// stdout/stderr 合并到同一个 pipe：PTY 模式下远端本就混流，
-	// io.Pipe 的 Write 内部有锁，多 goroutine 写安全。
+	// stdout/stderr merged into the same pipe: under PTY the remote already mixes streams,
+	// and io.Pipe's Write is internally locked, so multiple goroutines writing is safe.
 	outR, outW := io.Pipe()
 	sess.Stdout = outW
 	sess.Stderr = outW
@@ -164,7 +164,7 @@ func NewSSHSession(target, username, password, privateKey, keyDir string, rows, 
 		return nil, fmt.Errorf("SSH start shell failed: %w", err)
 	}
 
-	// Wait 阻塞到会话结束；结束后关 outW 让 readFromTarget 读到 EOF
+	// Wait blocks until the session ends; afterwards outW is closed so readFromTarget sees EOF
 	go func() {
 		_ = sess.Wait()
 		_ = outW.Close()
@@ -179,10 +179,10 @@ func NewSSHSession(target, username, password, privateKey, keyDir string, rows, 
 	}, nil
 }
 
-// Stream 适配为 io.ReadWriteCloser 的双向流（接 proxy 转发管道）。
+// Stream adapts into a bidirectional io.ReadWriteCloser stream (connects to the proxy forwarding pipe).
 func (s *SSHSession) Stream() io.ReadWriteCloser { return s.stream }
 
-// WindowChange 调整 PTY 尺寸（浏览器窗口变化时触发）。
+// WindowChange adjusts the PTY size (triggered when the browser window changes).
 func (s *SSHSession) WindowChange(rows, cols int) error {
 	if rows <= 0 || cols <= 0 {
 		return fmt.Errorf("invalid terminal size %dx%d", cols, rows)
@@ -196,7 +196,7 @@ func (s *SSHSession) WindowChange(rows, cols int) error {
 	return s.sess.WindowChange(rows, cols)
 }
 
-// Close 关闭会话与底层连接（幂等；nil 字段安全）。
+// Close closes the session and the underlying connection (idempotent; nil fields are safe).
 func (s *SSHSession) Close() error {
 	s.mu.Lock()
 	if s.closed {

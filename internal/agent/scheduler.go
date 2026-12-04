@@ -7,38 +7,38 @@ import (
 	"time"
 )
 
-// RPC 调度资源隔离（P0 Agent 第二片，2026-11-21，见
-// docs/design/agent-scheduling-isolation.md）：agent 侧对入站 RPC 做准入
-// 控制——双优先级车道 + 有界并发 + 准入超时预算。
+// RPC scheduling resource isolation (P0 Agent part 2, 2026-11-21, see
+// docs/design/agent-scheduling-isolation.md): admission control for inbound
+// RPC on the agent side — dual-priority lanes + bounded concurrency + admission timeout budget.
 //
-// 边界：provider.Provider.Call 无 ctx（internal/agent/provider/provider.go:9），
-// 故预算只作用于准入等待，不作用于 in-flight Provider 调用。
+// Boundary: provider.Provider.Call has no ctx (internal/agent/provider/provider.go:9),
+// so the budget applies only to admission waiting, not to in-flight Provider calls.
 
-// rpcLane 调度车道
+// rpcLane scheduling lane
 type rpcLane int
 
 const (
-	// laneHigh 控制面车道：准入短等待、独立小槽位，不被普通任务挤占
+	// laneHigh control-plane lane: short admission wait, its own small slot pool, not squeezed out by normal tasks
 	laneHigh rpcLane = iota
-	// laneNormal 普通车道：批量/资源类动作
+	// laneNormal normal lane: batch/resource-heavy actions
 	laneNormal
 )
 
-// 调度默认值（Config 零值时使用；钳制见 NewScheduler）
+// Scheduling defaults (used when Config is zero; clamping in NewScheduler)
 const (
-	// DefaultRPCMaxConcurrent 普通车道并发上限
+	// DefaultRPCMaxConcurrent concurrency cap for the normal lane
 	DefaultRPCMaxConcurrent = 8
-	// DefaultRPCMaxHighConcurrent 控制面车道并发上限
+	// DefaultRPCMaxHighConcurrent concurrency cap for the control-plane lane
 	DefaultRPCMaxHighConcurrent = 2
-	// DefaultRPCAdmissionTimeout 普通车道准入等待预算
+	// DefaultRPCAdmissionTimeout admission wait budget for the normal lane
 	DefaultRPCAdmissionTimeout = 5 * time.Second
-	// DefaultRPCHighAdmissionTimeout 控制面车道准入等待预算
+	// DefaultRPCHighAdmissionTimeout admission wait budget for the control-plane lane
 	DefaultRPCHighAdmissionTimeout = 500 * time.Millisecond
-	// rpcMaxConcurrentCap 并发上限钳制（防误配把 agent 压死）
+	// rpcMaxConcurrentCap concurrency cap clamp (guards a bad config from starving the agent)
 	rpcMaxConcurrentCap = 64
 )
 
-// Scheduler RPC 准入调度器：两条独立车道的有界槽位 + 准入超时。
+// Scheduler RPC admission scheduler: bounded slots for two independent lanes + admission timeouts.
 type Scheduler struct {
 	high      chan struct{}
 	normal    chan struct{}
@@ -46,7 +46,7 @@ type Scheduler struct {
 	normalWait time.Duration
 }
 
-// NewScheduler 创建调度器；零值/非法上限用默认值并钳制到 [1, rpcMaxConcurrentCap]
+// NewScheduler creates a scheduler; zero/invalid limits use defaults and are clamped to [1, rpcMaxConcurrentCap]
 func NewScheduler(maxNormal, maxHigh int, normalWait, highWait time.Duration) *Scheduler {
 	return &Scheduler{
 		high:       make(chan struct{}, clampLaneSize(maxHigh, DefaultRPCMaxHighConcurrent)),
@@ -56,7 +56,7 @@ func NewScheduler(maxNormal, maxHigh int, normalWait, highWait time.Duration) *S
 	}
 }
 
-// clampLaneSize 槽位钳制：<=0 用 def，>cap 用 cap
+// clampLaneSize slot clamping: <=0 uses def, >cap uses cap
 func clampLaneSize(n, def int) int {
 	if n <= 0 {
 		return def
@@ -67,7 +67,7 @@ func clampLaneSize(n, def int) int {
 	return n
 }
 
-// defaultDuration 零值/负值用默认
+// defaultDuration zero/negative values use the default
 func defaultDuration(d, def time.Duration) time.Duration {
 	if d <= 0 {
 		return def
@@ -75,9 +75,9 @@ func defaultDuration(d, def time.Duration) time.Duration {
 	return d
 }
 
-// classifyMethod 按方法名分类车道：控制面方法走 high，其余 normal。
-// 控制面＝必须低延迟可达的方法（system.* 状态类、job.cancel 取消、probe.* 探针）；
-// 无点号的方法回退 system provider（见 rpc.parseMethod），同样归 high。
+// classifyMethod classifies a lane by method name: control-plane methods go high, the rest normal.
+// Control plane = methods that must be low-latency reachable (system.* status, job.cancel, probe.*);
+// methods without a dot fall back to the system provider (see rpc.parseMethod) and also go high.
 func classifyMethod(method string) rpcLane {
 	switch {
 	case method == "":
@@ -87,15 +87,15 @@ func classifyMethod(method string) rpcLane {
 	case strings.HasPrefix(method, "system"), strings.HasPrefix(method, "probe."):
 		return laneHigh
 	case !strings.Contains(method, "."):
-		// 单段方法整体回退 system provider（rpc.parseMethod:125），归控制面
+		// single-segment methods fall back to the system provider as a whole (rpc.parseMethod:125), so control plane
 		return laneHigh
 	default:
 		return laneNormal
 	}
 }
 
-// Acquire 取一条车道的槽位；成功返回 release 回调，准入超时/ctx 取消返回错误。
-// method 为空视为普通车道（未知方法 fail-normal，不误升级控制面）。
+// Acquire takes a slot from one lane; on success returns a release callback, on admission timeout/ctx cancel an error.
+// An empty method is treated as the normal lane (unknown methods fail-normal, never mis-upgraded to the control plane).
 func (s *Scheduler) Acquire(ctx context.Context, method string) (func(), error) {
 	var slots chan struct{}
 	var wait time.Duration
@@ -118,7 +118,7 @@ func (s *Scheduler) Acquire(ctx context.Context, method string) (func(), error) 
 	}
 }
 
-// Lane 车道槽位容量（诊断用；测试可断言钳制结果）
+// Lane lane slot capacity (for diagnostics; tests can assert the clamped result)
 func (s *Scheduler) Lane(lane rpcLane) int {
 	if lane == laneHigh {
 		return cap(s.high)

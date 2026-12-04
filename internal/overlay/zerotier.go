@@ -1,6 +1,6 @@
-// Package overlay 提供组网云管理面 API 客户端（M2：ZeroTier Central /
-// Tailscale）。server 直连外部控制面（与 DNS 管理、ACME 同款出站路径），
-// Agent 不参与。见 docs/guide/overlay-design.md M2（D11/D20）。
+// Package overlay provides the overlay networking cloud management plane API client (M2: ZeroTier Central /
+// Tailscale). The server connects directly to the external control plane (same outbound path as DNS management, ACME),
+// the Agent does not participate. See docs/guide/overlay-design.md M2 (D11/D20).
 package overlay
 
 import (
@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-// cloudTimeout 云 API 单请求超时（与 dns client 同口径）
+// cloudTimeout is the cloud API single-request timeout (same policy as the dns client)
 const cloudTimeout = 15 * time.Second
 
-// UpstreamError 云端非 2xx 响应。Body 原文不透传给最终用户（含云端诊断，
-// 可能回显请求上下文），只取摘要。
+// UpstreamError is a non-2xx upstream response. The raw Body is not passed to the end user (it contains cloud-side diagnostics,
+// possibly echoing request context); only a summary is taken.
 type UpstreamError struct {
 	StatusCode int
 	Body       string
@@ -34,8 +34,8 @@ func (e *UpstreamError) Error() string {
 	return fmt.Sprintf("overlay cloud api status %d: %s", e.StatusCode, summary)
 }
 
-// doRequest 统一请求执行：Bearer 头、状态码检查、响应体读取上限。
-// body 为 nil 时发无体请求。
+// doRequest is the unified request execution: Bearer header, status code check, response body read limit.
+// sends a bodyless request when body is nil.
 func doRequest(ctx context.Context, client *http.Client, method, url, token string, body []byte) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
@@ -66,24 +66,24 @@ func doRequest(ctx context.Context, client *http.Client, method, url, token stri
 
 // ============ ZeroTier Central（api.zerotier.com/api/v1）============
 
-// ZeroTierClient ZeroTier Central API v1 客户端（D11：账号级 token 管全网成员）
+// ZeroTierClient is the ZeroTier Central API v1 client (D11: account-level token manages all network members)
 type ZeroTierClient struct {
 	token string
 	base  string
 	http  *http.Client
 }
 
-// NewZeroTier 创建 ZeroTier Central 客户端（生产端点）
+// NewZeroTier creates a ZeroTier Central client (production endpoint)
 func NewZeroTier(token string) *ZeroTierClient {
 	return &ZeroTierClient{token: token, base: "https://api.zerotier.com/api/v1", http: &http.Client{Timeout: cloudTimeout}}
 }
 
-// NewZeroTierWithBase 创建指定端点的客户端（httptest 注入用，D20）
+// NewZeroTierWithBase creates a client for a given endpoint (for httptest injection, D20)
 func NewZeroTierWithBase(token, base string) *ZeroTierClient {
 	return &ZeroTierClient{token: token, base: base, http: &http.Client{Timeout: cloudTimeout}}
 }
 
-// ZeroTierMember 网络成员（白名单构造，D20）
+// ZeroTierMember is a network member (allowlist construction, D20)
 type ZeroTierMember struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
@@ -94,15 +94,15 @@ type ZeroTierMember struct {
 	LastSeen   string   `json:"lastSeen,omitempty"`
 }
 
-// ZeroTierNetwork 网络及其成员
+// ZeroTierNetwork is a network with its members
 type ZeroTierNetwork struct {
 	ID      string           `json:"id"`
 	Name    string           `json:"name"`
 	Members []ZeroTierMember `json:"members"`
 }
 
-// Networks 拉取账号下全部网络与成员（Central /network + 逐网 /member）。
-// 单网成员拉取失败降级为空成员表并继续其余网络。
+// Networks fetches all networks and members under the account (Central /network + per-network /member).
+// If a single network's member fetch fails it degrades to an empty member table and the remaining networks continue.
 func (c *ZeroTierClient) Networks(ctx context.Context) ([]ZeroTierNetwork, error) {
 	data, err := doRequest(ctx, c.http, http.MethodGet, c.base+"/network", c.token, nil)
 	if err != nil {
@@ -129,7 +129,7 @@ func (c *ZeroTierClient) Networks(ctx context.Context) ([]ZeroTierNetwork, error
 	return networks, nil
 }
 
-// members 拉取单网成员列表并白名单映射
+// members fetches a single network's member list and maps it into the allowlist form
 func (c *ZeroTierClient) members(ctx context.Context, networkID string) ([]ZeroTierMember, error) {
 	data, err := doRequest(ctx, c.http, http.MethodGet, c.base+"/network/"+networkID+"/member", c.token, nil)
 	if err != nil {
@@ -151,7 +151,7 @@ func (c *ZeroTierClient) members(ctx context.Context, networkID string) ([]ZeroT
 	}
 	out := make([]ZeroTierMember, 0, len(raw))
 	for _, m := range raw {
-		// Central lastSeen 为毫秒时间戳，归一 RFC3339（与 M1 peers 口径一致）
+		// Central lastSeen is a millisecond timestamp, normalized to RFC3339 (consistent with the M1 peers policy)
 		lastSeen := ""
 		if m.LastSeen > 0 {
 			lastSeen = time.UnixMilli(m.LastSeen).UTC().Format(time.RFC3339)
@@ -169,7 +169,7 @@ func (c *ZeroTierClient) members(ctx context.Context, networkID string) ([]ZeroT
 	return out, nil
 }
 
-// SetMemberAuthorized 授权/取消授权成员（POST body {authorized}）
+// SetMemberAuthorized authorizes / unauthorizes a member (POST body {authorized})
 func (c *ZeroTierClient) SetMemberAuthorized(ctx context.Context, networkID, memberID string, authorized bool) error {
 	body, _ := json.Marshal(map[string]bool{"authorized": authorized})
 	_, err := doRequest(ctx, c.http, http.MethodPost,
@@ -177,7 +177,7 @@ func (c *ZeroTierClient) SetMemberAuthorized(ctx context.Context, networkID, mem
 	return err
 }
 
-// DeleteMember 除名成员（设备重新 join 后可再授权，member id = node id 不变）
+// DeleteMember removes a member (a device can be re-authorized after re-joining, member id = node id unchanged)
 func (c *ZeroTierClient) DeleteMember(ctx context.Context, networkID, memberID string) error {
 	_, err := doRequest(ctx, c.http, http.MethodDelete,
 		c.base+"/network/"+networkID+"/member/"+memberID, c.token, nil)

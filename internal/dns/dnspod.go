@@ -1,8 +1,8 @@
 package dns
 
-// dnspod.go DNSPod（腾讯云）provider：手写 form 客户端直连 dnsapi.cn，
-// M2 D12。与 cloudflare.go 同构（net/http 手写、httptest 可测）；错误只含
-// status.code/message，token 不出现（D7）。Zone.ID 用域名本身（D14）。
+// dnspod.go DNSPod (Tencent Cloud) provider: a hand-written form client connecting directly to dnsapi.cn,
+// M2 D12. Isomorphic to cloudflare.go (hand-written net/http, testable with httptest); errors carry only
+// status.code/message, the token never appears (D7). Zone.ID is the domain name itself (D14).
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"time"
 )
 
-// dnsSubDomain 全名转子域语义（两家 API 共用，D14）：www.example.com→www、
-// example.com 或 @→@；大小写不敏感，带尾点剥掉。输入不是 zone 的子域时
-// 原样返回，交给 API 报错。
+// dnsSubDomain full-name to subdomain semantics (shared by both APIs, D14): www.example.com→www,
+// example.com or @→@; case-insensitive, a trailing dot is stripped. When the input is not a subdomain of zone,
+// it is returned as-is and left to the API to error.
 func dnsSubDomain(name, zone string) string {
 	n := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
 	z := strings.ToLower(strings.TrimSpace(zone))
@@ -28,7 +28,7 @@ func dnsSubDomain(name, zone string) string {
 	return strings.TrimSuffix(n, "."+z)
 }
 
-// dnsFullName 子域语义转全名（@→zone、www→www.zone），List 输出用
+// dnsFullName subdomain semantics to full name (@→zone, www→www.zone), used by List output
 func dnsFullName(sub, zone string) string {
 	if sub == "@" || sub == "" {
 		return zone
@@ -36,8 +36,8 @@ func dnsFullName(sub, zone string) string {
 	return sub + "." + zone
 }
 
-// dnspodMXContent 拆 MX/SRV content：首词优先级（DNSPod 独立 mx 参数，D15）。
-// SRV 剩余三段（weight port target）整体作为 value。
+// dnspodMXContent splits MX/SRV content: the first word is the priority (DNSPod's separate mx field, D15).
+// The remaining three SRV segments (weight port target) form the value as a whole.
 func dnspodMXContent(recordType, content string) (priority string, value string, err error) {
 	if recordType != "MX" && recordType != "SRV" {
 		return "", content, nil
@@ -53,7 +53,7 @@ func dnspodMXContent(recordType, content string) (priority string, value string,
 	return parts[0], strings.Join(parts[1:], " "), nil
 }
 
-// dnspodJoinMX 读侧拼回 "priority value" 形态
+// dnspodJoinMX read side rejoins the "priority value" form
 func dnspodJoinMX(recordType string, priority int, value string) string {
 	if (recordType == "MX" || recordType == "SRV") && priority > 0 {
 		return strconv.Itoa(priority) + " " + value
@@ -64,15 +64,15 @@ func dnspodJoinMX(recordType string, priority int, value string) string {
 const (
 	dnspodDefaultBase = "https://dnsapi.cn"
 	dnspodPageSize    = 50
-	dnspodDomainBatch = 400 // Domain.List 单页上限（个人场景不翻页）
+	dnspodDomainBatch = 400 // Domain.List single-page cap (no pagination for personal use)
 )
 
-// New 按 dns.provider 构造 DNS 管理客户端（M2 D11：与 ACME D13 共用同一
-// provider 键与凭据）。空 = cloudflare 向后兼容；凭据缺失返回 nil
-// （server 侧统一 503 引导语义）；未知 provider 同样返回 nil。
+// New builds the DNS management client per dns.provider (M2 D11: shares the same
+// provider key and credentials with ACME D13). Empty = cloudflare for backward compatibility; missing credentials return nil
+// (server side applies a uniform 503 guidance semantics); an unknown provider also returns nil.
 func New(provider, cloudflareToken, dnspodToken, aliAccessKey, aliSecretKey string) Provider {
 	switch provider {
-	case "", "cloudflare": // 空 = cloudflare（向后兼容）
+	case "", "cloudflare": // empty = cloudflare (backward compatible)
 		return NewCloudflare(cloudflareToken)
 	case "dnspod":
 		return NewDNSPod(dnspodToken)
@@ -83,14 +83,14 @@ func New(provider, cloudflareToken, dnspodToken, aliAccessKey, aliSecretKey stri
 	}
 }
 
-// dnspodProvider DNSPod 实现（login_token 为 "ID,Token" 合并格式）
+// dnspodProvider the DNSPod implementation (login_token is the combined "ID,Token" format)
 type dnspodProvider struct {
 	loginToken string
 	base       string
 	client     *http.Client
 }
 
-// NewDNSPod 创建 DNSPod 客户端；token 为空返回 nil（未配置语义）
+// NewDNSPod creates a DNSPod client; returns nil when the token is empty (unconfigured semantics)
 func NewDNSPod(loginToken string) Provider {
 	if loginToken == "" {
 		return nil
@@ -102,7 +102,7 @@ func NewDNSPod(loginToken string) Provider {
 	}
 }
 
-// NewDNSPodWithBase 测试用：指定 base URL（httptest mock）
+// NewDNSPodWithBase for testing: specify a base URL (httptest mock)
 func NewDNSPodWithBase(loginToken, base string) Provider {
 	return &dnspodProvider{
 		loginToken: loginToken,
@@ -111,7 +111,7 @@ func NewDNSPodWithBase(loginToken, base string) Provider {
 	}
 }
 
-// dpEnvelope DNSPod 统一响应壳；list 接口的业务数据用 RawMessage 二次解
+// dpEnvelope the DNSPod uniform response envelope; business data from list endpoints is decoded again via RawMessage
 type dpEnvelope struct {
 	Status struct {
 		Code    string `json:"code"`
@@ -125,7 +125,7 @@ type dpEnvelope struct {
 	Record json.RawMessage `json:"record"`
 }
 
-// dpRecord DNSPod 记录条目（id 为字符串；mx 承载 MX/SRV 优先级）
+// dpRecord a DNSPod record entry (id is a string; mx carries the MX/SRV priority)
 type dpRecord struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -145,7 +145,7 @@ func (r dpRecord) toRecord(zoneID string) Record {
 	}
 }
 
-// do 发请求并按 status.code 判成功；业务数据由调用方从 envelope 解
+// do sends a request and judges success by status.code; business data is decoded from the envelope by the caller
 func (p *dnspodProvider) do(ctx context.Context, action string, form url.Values) (*dpEnvelope, error) {
 	if form == nil {
 		form = url.Values{}
@@ -171,7 +171,7 @@ func (p *dnspodProvider) do(ctx context.Context, action string, form url.Values)
 		return nil, fmt.Errorf("decode dnspod response (status %d): %w", resp.StatusCode, err)
 	}
 	if env.Status.Code != "1" {
-		// DNSPod 偶发返回无 status 的响应（网关层），兜底报文
+		// DNSPod occasionally returns a response without status (gateway layer); fallback message
 		if env.Status.Code == "" {
 			return nil, fmt.Errorf("dnspod error (status %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 		}
@@ -180,7 +180,7 @@ func (p *dnspodProvider) do(ctx context.Context, action string, form url.Values)
 	return &env, nil
 }
 
-// ListZones 拉取域名列表（单页 400，足够个人场景）；Zone.ID 即域名（D14）
+// ListZones fetches the domain list (single page of 400, enough for personal use); Zone.ID is the domain name (D14)
 func (p *dnspodProvider) ListZones(ctx context.Context) ([]Zone, error) {
 	env, err := p.do(ctx, "Domain.List", url.Values{
 		"offset": {"0"},
@@ -202,7 +202,7 @@ func (p *dnspodProvider) ListZones(ctx context.Context) ([]Zone, error) {
 	return zones, nil
 }
 
-// ListRecords 分页拉取记录（offset/length 分页 + record_type 服务端过滤）
+// ListRecords fetches records paginated (offset/length paging + server-side record_type filter)
 func (p *dnspodProvider) ListRecords(ctx context.Context, zoneID, recordType string, page int) (*RecordsPage, error) {
 	if page < 1 {
 		page = 1
@@ -234,13 +234,13 @@ func (p *dnspodProvider) ListRecords(ctx context.Context, zoneID, recordType str
 	return out, nil
 }
 
-// dnspodRecordForm Create/Modify 的公共表单：子域 + 类型 + 默认线路 +
-// MX/SRV 拆装 + TTL（1=auto 时省略，由 API 取默认，D15）
+// dnspodRecordForm the shared Create/Modify form: subdomain + type + default line +
+// MX/SRV split/join + TTL (omitted when 1=auto, letting the API apply its default, D15)
 func dnspodRecordForm(zoneID string, in RecordInput, form url.Values) error {
 	form.Set("domain", zoneID)
 	form.Set("sub_domain", dnsSubDomain(in.Name, zoneID))
 	form.Set("record_type", in.Type)
-	form.Set("record_line", "默认") // 智能线路编辑固定默认（M2 不做线路）
+	form.Set("record_line", "默认") // smart line editing is fixed to default (M2 does not handle lines)
 	priority, value, err := dnspodMXContent(in.Type, in.Content)
 	if err != nil {
 		return err
@@ -255,7 +255,7 @@ func dnspodRecordForm(zoneID string, in RecordInput, form url.Values) error {
 	return nil
 }
 
-// CreateRecord 创建记录
+// CreateRecord creates a record
 func (p *dnspodProvider) CreateRecord(ctx context.Context, zoneID string, input RecordInput) (*Record, error) {
 	input, err := normalizeInput(input)
 	if err != nil {
@@ -274,11 +274,11 @@ func (p *dnspodProvider) CreateRecord(ctx context.Context, zoneID string, input 
 		return nil, fmt.Errorf("unmarshal record: %w", err)
 	}
 	rec := r.toRecord(zoneID)
-	rec.TTL = input.TTL // 省略 ttl 参数时 API 返回默认值，回显请求语义
+	rec.TTL = input.TTL // when the ttl param is omitted the API returns a default; echo the request semantics
 	return &rec, nil
 }
 
-// UpdateRecord 更新记录（全量字段）
+// UpdateRecord updates a record (all fields)
 func (p *dnspodProvider) UpdateRecord(ctx context.Context, zoneID, recordID string, input RecordInput) (*Record, error) {
 	input, err := normalizeInput(input)
 	if err != nil {
@@ -294,7 +294,7 @@ func (p *dnspodProvider) UpdateRecord(ctx context.Context, zoneID, recordID stri
 	return &Record{ID: recordID, Type: input.Type, Name: input.Name, Content: input.Content, TTL: input.TTL}, nil
 }
 
-// DeleteRecord 删除记录
+// DeleteRecord deletes a record
 func (p *dnspodProvider) DeleteRecord(ctx context.Context, zoneID, recordID string) error {
 	_, err := p.do(ctx, "Record.Remove", url.Values{
 		"domain":    {zoneID},

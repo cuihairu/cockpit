@@ -15,18 +15,18 @@ import (
 )
 
 var (
-	// proxyAgentConnTimeout 等待 agent 建立目标连接的超时。包级变量仅为
-	// 测试可注入，默认值即生产取值
+	// proxyAgentConnTimeout timeout waiting for the agent to establish the target connection. The package-level variable exists only
+	// so it can be injected in tests; the default is the production value
 	proxyAgentConnTimeout = 30 * time.Second
-	// proxyCleanupInterval 空闲连接清理周期。包级变量仅为测试可注入，
-	// 默认值即生产取值
+	// proxyCleanupInterval idle connection cleanup period. Package-level variable only for test injection,
+	// default is the production value
 	proxyCleanupInterval = 30 * time.Second
 )
 
-// Manager 代理管理器
+// Manager proxy manager
 type Manager struct {
-	server  ServerInterface   // Server 接口，用于发送消息给 Agent
-	db      *storage.DB       // 数据库
+	server  ServerInterface   // Server interface, used to send messages to the Agent
+	db      *storage.DB       // database
 	proxies map[string]*Proxy // proxyID -> Proxy
 	mu      sync.RWMutex
 	ctx     context.Context
@@ -34,19 +34,19 @@ type Manager struct {
 	running atomic.Bool
 }
 
-// ServerInterface Server 接口，用于代理管理器与 Server 通信
+// ServerInterface Server interface used by the proxy manager to communicate with the Server
 type ServerInterface interface {
 	SendToAgent(agentID string, msg *protocol.Message) error
 	GetAgentConn(agentID string) (AgentConn, bool)
 }
 
-// AgentConn Agent 连接接口
+// AgentConn Agent connection interface
 type AgentConn interface {
 	SendMessage(msg *protocol.Message) error
 	AgentID() string
 }
 
-// Proxy 代理实例
+// Proxy proxy instance
 type Proxy struct {
 	config   *storage.Proxy
 	listener net.Listener
@@ -57,7 +57,7 @@ type Proxy struct {
 	cancel   context.CancelFunc
 }
 
-// ProxyConn 代理连接
+// ProxyConn proxy connection
 type ProxyConn struct {
 	ID       string
 	ProxyID  string
@@ -69,7 +69,7 @@ type ProxyConn struct {
 	closed   atomic.Bool
 }
 
-// NewManager 创建代理管理器
+// NewManager creates a proxy manager
 func NewManager(server ServerInterface, db *storage.DB) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
@@ -81,33 +81,33 @@ func NewManager(server ServerInterface, db *storage.DB) *Manager {
 	}
 }
 
-// Start 启动代理管理器
+// Start starts the proxy manager
 func (m *Manager) Start() error {
 	if !m.running.CompareAndSwap(false, true) {
 		return fmt.Errorf("manager already running")
 	}
 
-	// 加载启用的代理配置
+	// Load enabled proxy configurations
 	proxies, err := m.db.ListEnabledProxies()
 	if err != nil {
 		return fmt.Errorf("load proxies: %w", err)
 	}
 
-	// 启动每个代理
+	// Start each proxy
 	for _, proxy := range proxies {
 		if err := m.StartProxy(proxy); err != nil {
 			log.Printf("Failed to start proxy %s: %v", proxy.ID, err)
 		}
 	}
 
-	// 启动清理协程
+	// Start the cleanup goroutine
 	go m.cleanupLoop()
 
 	log.Printf("Proxy manager started with %d proxies", len(proxies))
 	return nil
 }
 
-// Stop 停止代理管理器
+// Stop stops the proxy manager
 func (m *Manager) Stop() {
 	if !m.running.CompareAndSwap(true, false) {
 		return
@@ -115,7 +115,7 @@ func (m *Manager) Stop() {
 
 	m.cancel()
 
-	// 停止所有代理
+	// Stop all proxies
 	m.mu.Lock()
 	for _, proxy := range m.proxies {
 		proxy.Stop()
@@ -125,17 +125,17 @@ func (m *Manager) Stop() {
 	log.Println("Proxy manager stopped")
 }
 
-// StartProxy 启动单个代理
+// StartProxy starts a single proxy
 func (m *Manager) StartProxy(config *storage.Proxy) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// 检查是否已存在
+	// Check whether it already exists
 	if _, exists := m.proxies[config.ID]; exists {
 		return fmt.Errorf("proxy %s already running", config.ID)
 	}
 
-	// 创建代理实例
+	// Create the proxy instance
 	proxy := &Proxy{
 		config: config,
 		conns:  make(map[string]*ProxyConn),
@@ -145,8 +145,8 @@ func (m *Manager) StartProxy(config *storage.Proxy) error {
 	proxy.ctx = ctx
 	proxy.cancel = cancel
 
-	// 启动监听
-	addr := fmt.Sprintf("127.0.0.1:%d", config.RemotePort) // 默认绑定本地，防止公网暴露
+	// Start listening
+	addr := fmt.Sprintf("127.0.0.1:%d", config.RemotePort) // bind locally by default to avoid public exposure
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		cancel()
@@ -156,7 +156,7 @@ func (m *Manager) StartProxy(config *storage.Proxy) error {
 
 	m.proxies[config.ID] = proxy
 
-	// 启动接受连接的协程
+	// Start the goroutine accepting connections
 	go m.acceptConnections(proxy)
 
 	log.Printf("Proxy %s (%s) started on port %d, target %s",
@@ -164,7 +164,7 @@ func (m *Manager) StartProxy(config *storage.Proxy) error {
 	return nil
 }
 
-// StopProxy 停止单个代理
+// StopProxy stops a single proxy
 func (m *Manager) StopProxy(proxyID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -181,12 +181,12 @@ func (m *Manager) StopProxy(proxyID string) error {
 	return nil
 }
 
-// ReloadProxy 重新加载代理配置
+// ReloadProxy reloads the proxy configuration
 func (m *Manager) ReloadProxy(config *storage.Proxy) error {
-	// 先停止旧的
+	// Stop the old one first
 	m.StopProxy(config.ID)
 
-	// 如果是启用状态，启动新的
+	// If it is enabled, start the new one
 	if config.Enabled {
 		return m.StartProxy(config)
 	}
@@ -194,7 +194,7 @@ func (m *Manager) ReloadProxy(config *storage.Proxy) error {
 	return nil
 }
 
-// acceptConnections 接受连接
+// acceptConnections accepts connections
 func (m *Manager) acceptConnections(proxy *Proxy) {
 	for {
 		conn, err := proxy.listener.Accept()
@@ -208,14 +208,14 @@ func (m *Manager) acceptConnections(proxy *Proxy) {
 			}
 		}
 
-		// 处理新连接
+		// Handle the new connection
 		go m.handleConnection(proxy, conn)
 	}
 }
 
-// handleConnection 处理新连接
+// handleConnection handles a new connection
 func (m *Manager) handleConnection(proxy *Proxy, clientConn net.Conn) {
-	// 生成连接ID
+	// Generate the connection ID
 	connID := fmt.Sprintf("%s-%d", proxy.config.ID, proxy.connSeq.Add(1))
 
 	proxyConn := &ProxyConn{
@@ -224,9 +224,9 @@ func (m *Manager) handleConnection(proxy *Proxy, clientConn net.Conn) {
 		Conn:    clientConn,
 		AgentID: proxy.config.AgentID,
 		Created: time.Now(),
-		// LastRead 创建即置当前时刻：新连接未发首字节时零值会让
-		// now.Sub(zero) 远超 5 分钟，首个 cleanup tick 强关握手中的
-		// 活动连接（S3）。
+		// LastRead is set to the current time on creation: for a new connection that has not sent its
+		// first byte, the zero value would make now.Sub(zero) far exceed 5 minutes and the first cleanup
+		// tick would force-close an active connection mid-handshake (S3).
 		LastRead: time.Now(),
 	}
 
@@ -237,7 +237,7 @@ func (m *Manager) handleConnection(proxy *Proxy, clientConn net.Conn) {
 	log.Printf("New connection %s on proxy %s from %s",
 		connID, proxy.config.ID, clientConn.RemoteAddr())
 
-	// 向 Agent 发起新连接请求
+	// Send a new connection request to the Agent
 	newConnMsg := protocol.NewMessage(protocol.MessageTypeProxyNew, map[string]interface{}{
 		"proxyId":   proxy.config.ID,
 		"proxyType": proxy.config.ProxyType,
@@ -255,10 +255,10 @@ func (m *Manager) handleConnection(proxy *Proxy, clientConn net.Conn) {
 		return
 	}
 
-	// 启动数据读取协程
+	// Start the data reading goroutine
 	go m.readFromClient(proxy, proxyConn)
 
-	// 设置连接超时
+	// Set the connection timeout
 	go func() {
 		select {
 		case <-time.After(proxyAgentConnTimeout):
@@ -271,7 +271,7 @@ func (m *Manager) handleConnection(proxy *Proxy, clientConn net.Conn) {
 	}()
 }
 
-// readFromClient 从客户端读取数据并转发给 Agent
+// readFromClient reads data from the client and forwards it to the Agent
 func (m *Manager) readFromClient(proxy *Proxy, proxyConn *ProxyConn) {
 	defer proxyConn.Close()
 
@@ -288,9 +288,9 @@ func (m *Manager) readFromClient(proxy *Proxy, proxyConn *ProxyConn) {
 
 		proxyConn.markRead()
 
-		// 转发数据给 Agent。必须拷贝：SendToAgent 入队后由写泵异步序列化，
-		// buf 下一轮 Read 即被覆写（同 proxy/handler.go readFromTarget 的
-		// 覆写竞态，2026-10-02 修复）
+		// Forward data to the Agent. The copy is required: SendToAgent enqueues and the write pump serializes
+		// asynchronously, and buf is overwritten by the next Read round (same overwrite race as
+		// readFromTarget in proxy/handler.go, fixed 2026-10-02)
 		dataMsg := protocol.NewMessage(protocol.MessageTypeProxyData, map[string]interface{}{
 			"proxyId": proxy.config.ID,
 			"connId":  proxyConn.ID,
@@ -303,7 +303,7 @@ func (m *Manager) readFromClient(proxy *Proxy, proxyConn *ProxyConn) {
 		}
 	}
 
-	// 通知 Agent 关闭连接
+	// Notify the Agent to close the connection
 	closeMsg := protocol.NewMessage(protocol.MessageTypeProxyClose, map[string]interface{}{
 		"proxyId": proxy.config.ID,
 		"connId":  proxyConn.ID,
@@ -312,7 +312,7 @@ func (m *Manager) readFromClient(proxy *Proxy, proxyConn *ProxyConn) {
 	m.server.SendToAgent(proxy.config.AgentID, closeMsg)
 }
 
-// HandleProxyData 处理来自 Agent 的数据
+// HandleProxyData handles data coming from the Agent
 func (m *Manager) HandleProxyData(proxyID, connID string, data []byte) error {
 	m.mu.RLock()
 	proxy, exists := m.proxies[proxyID]
@@ -334,7 +334,7 @@ func (m *Manager) HandleProxyData(proxyID, connID string, data []byte) error {
 		return fmt.Errorf("connection %s already closed", connID)
 	}
 
-	// 写入数据到客户端
+	// Write the data to the client
 	_, err := conn.Conn.Write(data)
 	if err != nil {
 		log.Printf("Write error to client %s: %v", connID, err)
@@ -345,7 +345,7 @@ func (m *Manager) HandleProxyData(proxyID, connID string, data []byte) error {
 	return nil
 }
 
-// HandleProxyClose 处理来自 Agent 的关闭连接请求
+// HandleProxyClose handles a close request from the Agent
 func (m *Manager) HandleProxyClose(proxyID, connID, reason string) {
 	m.mu.RLock()
 	proxy, exists := m.proxies[proxyID]
@@ -368,7 +368,7 @@ func (m *Manager) HandleProxyClose(proxyID, connID, reason string) {
 	}
 }
 
-// GetProxyStatus 获取代理状态
+// GetProxyStatus gets the proxy status
 func (m *Manager) GetProxyStatus(proxyID string) (map[string]interface{}, error) {
 	m.mu.RLock()
 	proxy, exists := m.proxies[proxyID]
@@ -401,7 +401,7 @@ func (m *Manager) GetProxyStatus(proxyID string) (map[string]interface{}, error)
 	}, nil
 }
 
-// GetAllStatus 获取所有代理状态
+// GetAllStatus gets the status of all proxies
 func (m *Manager) GetAllStatus() []map[string]interface{} {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -434,7 +434,7 @@ func (m *Manager) GetAllStatus() []map[string]interface{} {
 	return status
 }
 
-// cleanupLoop 清理过期连接
+// cleanupLoop cleans up stale connections
 func (m *Manager) cleanupLoop() {
 	ticker := time.NewTicker(proxyCleanupInterval)
 	defer ticker.Stop()
@@ -449,7 +449,7 @@ func (m *Manager) cleanupLoop() {
 	}
 }
 
-// cleanupIdleConnections 清理空闲连接
+// cleanupIdleConnections cleans up idle connections
 func (m *Manager) cleanupIdleConnections() {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -458,7 +458,7 @@ func (m *Manager) cleanupIdleConnections() {
 	for _, proxy := range m.proxies {
 		proxy.mu.Lock()
 		for connID, conn := range proxy.conns {
-			// 清理超过 5 分钟没有读活动的连接
+			// Clean up connections with no read activity for over 5 minutes
 			if now.Sub(conn.lastReadAt()) > 5*time.Minute {
 				log.Printf("Closing idle connection %s", connID)
 				conn.Close()
@@ -469,7 +469,7 @@ func (m *Manager) cleanupIdleConnections() {
 	}
 }
 
-// Stop 停止代理
+// Stop stops the proxy
 func (p *Proxy) Stop() {
 	p.cancel()
 
@@ -477,7 +477,7 @@ func (p *Proxy) Stop() {
 		p.listener.Close()
 	}
 
-	// 关闭所有连接
+	// Close all connections
 	p.mu.Lock()
 	for _, conn := range p.conns {
 		conn.Close()
@@ -486,31 +486,31 @@ func (p *Proxy) Stop() {
 	p.mu.Unlock()
 }
 
-// Close 关闭代理连接
+// Close closes the proxy connection
 func (pc *ProxyConn) Close() error {
 	if !pc.closed.CompareAndSwap(false, true) {
-		return nil // 已经关闭
+		return nil // already closed
 	}
 	return pc.Conn.Close()
 }
 
-// markRead 记录一次读活动。读协程写 LastRead 必须经本方法持 conn.mu，
-// 与清理/状态导出（经 lastReadAt）互斥，避免 time.Time 撕裂读（G2）。
+// markRead records a read activity. The reader goroutine must write LastRead through this method
+// while holding conn.mu, exclusive with cleanup/status export (via lastReadAt), to avoid a torn time.Time read (G2).
 func (pc *ProxyConn) markRead() {
 	pc.mu.Lock()
 	pc.LastRead = time.Now()
 	pc.mu.Unlock()
 }
 
-// lastReadAt 读取最后读活动时刻。调用方（cleanup/状态导出）持有 proxy.mu
-// 但必须再经本方法持 conn.mu，与 markRead 写互斥（G2）。
+// lastReadAt reads the last read activity time. Callers (cleanup/status export) hold proxy.mu
+// but must still go through this method to hold conn.mu, exclusive with markRead writes (G2).
 func (pc *ProxyConn) lastReadAt() time.Time {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
 	return pc.LastRead
 }
 
-// SendToAgent 实现 ServerInterface
+// SendToAgent implements ServerInterface
 func (m *Manager) SendToAgent(agentID string, msg *protocol.Message) error {
 	return m.server.SendToAgent(agentID, msg)
 }

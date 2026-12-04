@@ -1,6 +1,6 @@
-// Package dns 提供 DNS 服务商 API 客户端（M1：Cloudflare）。
-// server 直连外部 API（与 probe 探测、通知渠道同款出站路径），Agent 不参与。
-// 见 docs/guide/dns-design.md。
+// Package dns provides DNS provider API clients (M1: Cloudflare).
+// The server connects directly to the external API (same outbound path as probe checks and notification channels); the agent is not involved.
+// See docs/guide/dns-design.md.
 package dns
 
 import (
@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Zone DNS 托管区（Cloudflare 侧事实源，不落库）
+// Zone a DNS managed zone (the source of truth on the Cloudflare side, not stored in the DB)
 type Zone struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -21,7 +21,7 @@ type Zone struct {
 	NameServers []string `json:"name_servers"`
 }
 
-// Record DNS 记录
+// Record a DNS record
 type Record struct {
 	ID      string `json:"id"`
 	Type    string `json:"type"`
@@ -32,7 +32,7 @@ type Record struct {
 	Locked  bool   `json:"locked"`
 }
 
-// RecordInput 创建/更新入参（TTL 空 = 1 = auto）
+// RecordInput create/update input (empty TTL = 1 = auto)
 type RecordInput struct {
 	Type    string `json:"type"`
 	Name    string `json:"name"`
@@ -41,14 +41,14 @@ type RecordInput struct {
 	Proxied bool   `json:"proxied"`
 }
 
-// RecordsPage 记录分页结果
+// RecordsPage a paginated records result
 type RecordsPage struct {
 	Records   []Record `json:"records"`
 	Page      int      `json:"page"`
 	TotalPage int      `json:"total_pages"`
 }
 
-// Provider DNS 服务商抽象（后续 DNSPod/阿里云只加实现）
+// Provider a DNS provider abstraction (further DNSPod/AlibabaCloud implementations only add to it)
 type Provider interface {
 	ListZones(ctx context.Context) ([]Zone, error)
 	ListRecords(ctx context.Context, zoneID, recordType string, page int) (*RecordsPage, error)
@@ -57,13 +57,13 @@ type Provider interface {
 	DeleteRecord(ctx context.Context, zoneID, recordID string) error
 }
 
-// AllowedTypes 记录类型白名单（D8）
+// AllowedTypes record type whitelist (D8)
 var AllowedTypes = map[string]bool{
 	"A": true, "AAAA": true, "CNAME": true, "MX": true,
 	"TXT": true, "NS": true, "SRV": true, "CAA": true,
 }
 
-// ValidateInput 双端同规则的入参校验（server 侧在此，Web 表单同规则）
+// ValidateInput input validation with the same rule on both ends (enforced here on the server, the Web form uses the same rule)
 func ValidateInput(in RecordInput) error {
 	in.Type = strings.ToUpper(strings.TrimSpace(in.Type))
 	in.Name = strings.TrimSpace(in.Name)
@@ -74,21 +74,21 @@ func ValidateInput(in RecordInput) error {
 	if in.Name == "" || in.Content == "" {
 		return fmt.Errorf("name and content are required")
 	}
-	// TTL 0/1 = auto（未填按 1 发）；其余必须 >= 60
+	// TTL 0/1 = auto (sent as 1 when left blank); all other values must be >= 60
 	if in.TTL < 0 || (in.TTL > 1 && in.TTL < 60) {
 		return fmt.Errorf("ttl must be 1 (auto) or >= 60")
 	}
 	return nil
 }
 
-// cloudflareProvider Cloudflare API v4 实现
+// cloudflareProvider the Cloudflare API v4 implementation
 type cloudflareProvider struct {
 	token  string
 	base   string
 	client *http.Client
 }
 
-// NewCloudflare 创建 Cloudflare 客户端；token 为空返回 nil（未配置语义）
+// NewCloudflare creates a Cloudflare client; returns nil when the token is empty (unconfigured semantics)
 func NewCloudflare(token string) Provider {
 	if token == "" {
 		return nil
@@ -100,7 +100,7 @@ func NewCloudflare(token string) Provider {
 	}
 }
 
-// NewCloudflareWithBase 测试用：指定 base URL（httptest mock）
+// NewCloudflareWithBase for testing: specify a base URL (httptest mock)
 func NewCloudflareWithBase(token, base string) Provider {
 	return &cloudflareProvider{
 		token:  token,
@@ -109,7 +109,7 @@ func NewCloudflareWithBase(token, base string) Provider {
 	}
 }
 
-// cfEnvelope Cloudflare 统一响应壳
+// cfEnvelope the Cloudflare uniform response envelope
 type cfEnvelope struct {
 	Success bool `json:"success"`
 	Errors  []struct {
@@ -117,15 +117,15 @@ type cfEnvelope struct {
 		Message string `json:"message"`
 	} `json:"errors"`
 	Result json.RawMessage `json:"result"`
-	// result_info（仅列表接口）
+	// result_info (list endpoints only)
 	ResultInfo *struct {
 		Page       int `json:"page"`
 		TotalPages int `json:"total_pages"`
 	} `json:"result_info"`
 }
 
-// do 发请求并解包 envelope；非 2xx 或 success=false 都归一为 error
-// （错误消息只含 Cloudflare 返回的 code/message，绝不拼 token，D7）
+// do sends a request and unwraps the envelope; non-2xx or success=false are all normalized to an error
+// (the error message carries only the code/message returned by Cloudflare, never the token, D7)
 func (p *cloudflareProvider) do(ctx context.Context, method, path string, body interface{}) (*cfEnvelope, error) {
 	var reader *bytes.Reader
 	if body != nil {
@@ -163,7 +163,7 @@ func (p *cloudflareProvider) do(ctx context.Context, method, path string, body i
 	return &env, nil
 }
 
-// ListZones 拉取 zone 列表（per_page=50 单页，足够个人场景）
+// ListZones fetches the zone list (per_page=50 single page, enough for personal use)
 func (p *cloudflareProvider) ListZones(ctx context.Context) ([]Zone, error) {
 	env, err := p.do(ctx, http.MethodGet, "/zones?per_page=50", nil)
 	if err != nil {
@@ -176,7 +176,7 @@ func (p *cloudflareProvider) ListZones(ctx context.Context) ([]Zone, error) {
 	return zones, nil
 }
 
-// ListRecords 分页拉取记录（recordType 可选过滤）
+// ListRecords fetches records paginated (recordType is an optional filter)
 func (p *cloudflareProvider) ListRecords(ctx context.Context, zoneID, recordType string, page int) (*RecordsPage, error) {
 	if page < 1 {
 		page = 1
@@ -200,7 +200,7 @@ func (p *cloudflareProvider) ListRecords(ctx context.Context, zoneID, recordType
 	return out, nil
 }
 
-// normalizeInput 校验并归一化（type 大写、去首尾空白）；TTL=0 视为 1（auto）
+// normalizeInput validates and normalizes (type uppercased, trimmed at both ends); TTL=0 is treated as 1 (auto)
 func normalizeInput(in RecordInput) (RecordInput, error) {
 	in.Type = strings.ToUpper(strings.TrimSpace(in.Type))
 	in.Name = strings.TrimSpace(in.Name)
@@ -214,7 +214,7 @@ func normalizeInput(in RecordInput) (RecordInput, error) {
 	return in, nil
 }
 
-// CreateRecord 创建记录
+// CreateRecord creates a record
 func (p *cloudflareProvider) CreateRecord(ctx context.Context, zoneID string, input RecordInput) (*Record, error) {
 	input, err := normalizeInput(input)
 	if err != nil {
@@ -231,7 +231,7 @@ func (p *cloudflareProvider) CreateRecord(ctx context.Context, zoneID string, in
 	return &rec, nil
 }
 
-// UpdateRecord 更新记录（全量字段）
+// UpdateRecord updates a record (all fields)
 func (p *cloudflareProvider) UpdateRecord(ctx context.Context, zoneID, recordID string, input RecordInput) (*Record, error) {
 	input, err := normalizeInput(input)
 	if err != nil {
@@ -248,7 +248,7 @@ func (p *cloudflareProvider) UpdateRecord(ctx context.Context, zoneID, recordID 
 	return &rec, nil
 }
 
-// DeleteRecord 删除记录
+// DeleteRecord deletes a record
 func (p *cloudflareProvider) DeleteRecord(ctx context.Context, zoneID, recordID string) error {
 	_, err := p.do(ctx, http.MethodDelete, "/zones/"+zoneID+"/dns_records/"+recordID, nil)
 	return err

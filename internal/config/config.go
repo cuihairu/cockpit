@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config 顶层配置结构
+// Config top-level configuration structure
 type Config struct {
 	Server        *ServerConfig        `yaml:"server"`
 	Database      *DatabaseConfig      `yaml:"database"`
@@ -29,160 +29,160 @@ type Config struct {
 	Upgrade       *UpgradeConfig       `yaml:"upgrade,omitempty"`
 }
 
-// JobsConfig 执行 Job 配置（task-recovery-design §6.3 执行窗口）。
+// JobsConfig execution Job configuration (task-recovery-design §6.3 execution window).
 type JobsConfig struct {
-	// Window 执行窗口（提交时点门控）：nil = 未配置 = 全天放行
-	// （向后兼容默认）。缺省不改变既有行为。
+	// Window execution window (submission-time gating): nil = unconfigured = allow all day
+	// (backward-compatible default). The default does not change existing behavior.
 	Window *JobWindowConfig `yaml:"window,omitempty"`
 }
 
-// UpgradeConfig agent 升级与回滚配置（agent-upgrade-rollback §3.3）。
-// 未配置 = 全部默认（窗口 120s、产物上界 256MB）。
+// UpgradeConfig agent upgrade and rollback configuration (agent-upgrade-rollback §3.3).
+// Unconfigured = all defaults (window 120s, artifact cap 256MB).
 type UpgradeConfig struct {
-	// HealthWindowS 健康窗口秒数：升级后 agent 须在窗口内重注册并稳定在
-	// 目标版本才算 succeeded（≤0/缺省 = 120）
+	// HealthWindowS health window seconds: after an upgrade the agent must re-register within the window and be stably on
+	// the target version to count as succeeded (<=0/default = 120)
 	HealthWindowS int `yaml:"healthWindowS,omitempty"`
-	// MaxArtifactMB 升级产物大小上界 MB（≤0/缺省 = 256）
+	// MaxArtifactMB upgrade artifact size cap MB (<=0/default = 256)
 	MaxArtifactMB int `yaml:"maxArtifactMB,omitempty"`
 }
 
-// JobWindowConfig 执行窗口（本地时区墙钟）：Start/End 为「HH:MM」，
-// Days 为空 = 每日。提交在窗外即拒绝，不排队不补跑（不重排既有任务）。
+// JobWindowConfig execution window (local-timezone wall clock): Start/End are "HH:MM",
+// Days empty = daily. A submission outside the window is rejected immediately, not queued or backfilled (existing tasks are not rescheduled).
 type JobWindowConfig struct {
 	Start string   `yaml:"start,omitempty"`
 	End   string   `yaml:"end,omitempty"`
 	Days  []string `yaml:"days,omitempty"`
 }
 
-// StacksConfig stacks 部署相关配置（stack-deploy-design.md P2 ②）。
+// StacksConfig stacks deployment-related configuration (stack-deploy-design.md P2 ②).
 type StacksConfig struct {
-	// WebhookToken git 仓库 webhook 触发部署的令牌（X-Cockpit-Token 头）。
-	// 空 = webhook 端点关闭（默认关，显式配置开启——数据外发/外部触达
-	// 默认不接入的口径同 notification.enabled）。常量时间比对。
+	// WebhookToken the token that triggers deployment via git-repo webhook (X-Cockpit-Token header).
+	// empty = webhook endpoint disabled (off by default, enabled by explicit configuration——data egress / external trigger
+	// opt-in follows the same convention as notification.enabled). Constant-time comparison.
 	WebhookToken string `yaml:"webhook_token,omitempty"`
 }
 
-// ProbeConfig 自动拨测配置（probe-enhance-design.md M1：间隔亦可经 UI 保存，
-// DB 保存值优先于本文件）。
+// ProbeConfig automatic probe configuration (probe-enhance-design.md M1: the interval can also be saved via the UI,
+// the DB-saved value takes priority over this file).
 type ProbeConfig struct {
-	// Interval 探测间隔（每轮完整探测的周期）。默认 5m；越界自动夹到
-	// [30s, 1h]（与 internal/probe 的 Min/MaxIntervalSeconds 一致——probe
-	// 包经 notification 依赖本包，本包不能反向 import 取常量）。启动时
-	// 读一次；UI 保存的间隔（Setting 表）运行期仍可即时生效。
+	// Interval probe interval (the period of one full detection round). Default 5m; out-of-range is automatically clamped to
+	// [30s, 1h] (consistent with internal/probe's Min/MaxIntervalSeconds——probe
+	// package depends on this package via notification, this package cannot import in reverse to take the constant). At startup
+	// read once; the interval saved via the UI (Setting table) can still take effect immediately at runtime.
 	Interval time.Duration `yaml:"interval,omitempty"`
 }
 
-// 拨测间隔默认值与边界（镜像 internal/probe 的 DefaultInterval /
-// MinIntervalSeconds / MaxIntervalSeconds，见 ProbeConfig.Interval 注释）
+// probe interval default value and bounds (mirrors internal/probe's DefaultInterval /
+// MinIntervalSeconds / MaxIntervalSeconds, see the ProbeConfig.Interval comment)
 const (
 	ProbeDefaultInterval = 5 * time.Minute
 	ProbeMinInterval     = 30 * time.Second
 	ProbeMaxInterval     = time.Hour
 )
 
-// VaultConfig 密码箱配置（vault-design.md V4/V5/V7）：provider 选择与
-// 会话口径；密钥不落 yaml，走 env（COCKPIT_VAULT_KEY，回退
-// TOTP_ENCRYPTION_KEY），yaml 中不出现任何密钥字段。
+// VaultConfig vault configuration (vault-design.md V4/V5/V7): provider selection and
+// session semantics; keys are not stored in yaml, they go through env (COCKPIT_VAULT_KEY, falling back to
+// TOTP_ENCRYPTION_KEY), no key field appears in yaml.
 type VaultConfig struct {
-	// Provider 密码箱提供商：空 = local（默认本地加密实现，零外部依赖）；
-	// 未知值启动即报错（V7 不降级）
+	// Provider vault provider: empty = local (default local encryption implementation, zero external dependencies);
+	// unknown values error at startup (V7 does not degrade)
 	Provider string `yaml:"provider,omitempty"`
-	// SessionTTL provider 级解锁会话时长；0 = 进程生命周期（自托管
-	// 无人值守重启默认）。用户级重验门（vault token 10min）在 API 层不受此影响
+	// SessionTTL provider-level unlock session duration; 0 = process lifetime (self-hosted
+	// unattended-restart default). The user-level re-verification gate (vault token 10min) is not affected at the API layer
 	SessionTTL time.Duration `yaml:"session_ttl,omitempty"`
-	// Providers per-provider 配置节（V7：vault.providers.<name>.*）；仅在
-	// Provider 选中对应实现时生效。子树按已知字段严格解码，未知字段报错
-	// （防拼错键静默失效）
+	// Providers per-provider configuration section (V7: vault.providers.<name>.*); only in effect
+	// when the Provider selects the corresponding implementation. The subtree is strictly decoded by known fields; unknown fields error
+	// (guards against misspelled keys failing silently)
 	Providers *VaultProvidersConfig `yaml:"providers,omitempty"`
 }
 
-// VaultProvidersConfig per-provider 配置节（V7）。新 provider 接入时在此
-// 挂子结构体与严格解码（docs/guide/vault-design.md §5）。
+// VaultProvidersConfig per-provider configuration section (V7). When a new provider is added, here
+// hang the sub-struct and strict decoding (docs/guide/vault-design.md §5).
 type VaultProvidersConfig struct {
 	Persona *PersonaVaultConfig `yaml:"persona,omitempty"`
 }
 
-// PersonaVaultConfig persona Connect API 接入参数（只读实现，接口映射与
-// 卡点见 docs/guide/persona-vault-mapping.md）。仅在 vault.provider: persona
-// 时生效。
+// PersonaVaultConfig persona Connect API integration parameters (read-only implementation, interface mapping and
+// blockers see docs/guide/persona-vault-mapping.md). Only effective when
+// vault.provider: persona
 type PersonaVaultConfig struct {
-	// Endpoint Connect API 基址（persona connect serve，如
-	// http://127.0.0.1:8747），必填
+	// Endpoint Connect API base (persona connect serve, e.g.
+	// http://127.0.0.1:8747), required
 	Endpoint string `yaml:"endpoint,omitempty"`
-	// Token Connect token（pconn_…，视同密码）；PERSONA_CONNECT_TOKEN env
-	// 优先，yaml 不落 secret
+	// Token Connect token (pconn_…, treated like a password); PERSONA_CONNECT_TOKEN env
+	// takes priority, yaml does not store the secret
 	Token string `yaml:"token,omitempty"`
-	// Timeout Connect API HTTP 超时；0 = 5s
+	// Timeout Connect API HTTP timeout; 0 = 5s
 	Timeout time.Duration `yaml:"timeout,omitempty"`
-	// SessionTTL persona 会话时长；0 = 回退全局 vault.session_ttl
+	// SessionTTL persona session duration; 0 = fall back to global vault.session_ttl
 	SessionTTL time.Duration `yaml:"session_ttl,omitempty"`
 }
 
-// DNSConfig DNS 管理配置（M1：Cloudflare；M2 扩 DNSPod/阿里云——ACME D13，
-// provider 决定 ACME DNS-01 用的 API；DNS 管理与 DDNS 仍 Cloudflare 专属）
+// DNSConfig DNS management configuration (M1: Cloudflare; M2 extends DNSPod/Aliyun——ACME D13,
+// provider decides the API used by ACME DNS-01; DNS management and DDNS remain Cloudflare-only)
 type DNSConfig struct {
-	// Provider ACME DNS-01 provider：空 = cloudflare（向后兼容）/ dnspod / alidns
+	// Provider ACME DNS-01 provider: empty = cloudflare (backward-compatible) / dnspod / alidns
 	Provider   string               `yaml:"provider,omitempty"`
 	Cloudflare *CloudflareDNSConfig `yaml:"cloudflare,omitempty"`
 	DNSPod     *DNSPodConfig        `yaml:"dnspod,omitempty"`
 	AliDNS     *AliDNSConfig        `yaml:"alidns,omitempty"`
 }
 
-// CloudflareDNSConfig Cloudflare API token（建议用 env CLOUDFLARE_API_TOKEN
-// 注入，secret 不落 yaml）
+// CloudflareDNSConfig Cloudflare API token (recommended to use env CLOUDFLARE_API_TOKEN
+// injected, secret not stored in yaml)
 type CloudflareDNSConfig struct {
 	APIToken string `yaml:"api_token,omitempty"`
 }
 
-// DNSPodConfig DNSPod 凭据（"ID,Token" 合并格式；env DNSPOD_LOGIN_TOKEN 优先）
+// DNSPodConfig DNSPod credentials ("ID,Token" merged format; env DNSPOD_LOGIN_TOKEN takes priority)
 type DNSPodConfig struct {
 	LoginToken string `yaml:"login_token,omitempty"`
 }
 
-// AliDNSConfig 阿里云 AccessKey（env ALIYUN_ACCESS_KEY / ALIYUN_ACCESS_KEY_SECRET 优先）
+// AliDNSConfig Aliyun AccessKey (env ALIYUN_ACCESS_KEY / ALIYUN_ACCESS_KEY_SECRET takes priority)
 type AliDNSConfig struct {
 	AccessKey string `yaml:"access_key,omitempty"`
 	SecretKey string `yaml:"secret_key,omitempty"`
 }
 
-// OverlayConfig 组网云管理面配置（见 overlay-design.md M2 D12；观测在 agent，
-// 管理凭据是账号级的，server 直连云 API）
+// OverlayConfig overlay cloud management-plane configuration (see overlay-design.md M2 D12; observation is on the agent,
+// management credentials are account-level, the server talks directly to the cloud API)
 type OverlayConfig struct {
 	ZeroTier  *ZeroTierCloudConfig  `yaml:"zerotier,omitempty"`
 	Tailscale *TailscaleCloudConfig `yaml:"tailscale,omitempty"`
 }
 
-// ZeroTierCloudConfig ZeroTier Central API token（env ZEROTIER_API_TOKEN 优先）
+// ZeroTierCloudConfig ZeroTier Central API token (env ZEROTIER_API_TOKEN takes priority)
 type ZeroTierCloudConfig struct {
 	APIToken string `yaml:"api_token,omitempty"`
 }
 
-// TailscaleCloudConfig Tailscale API token（env TAILSCALE_API_TOKEN 优先；
-// Tailnet 空 = "-"，即 token 所属默认 tailnet）
+// TailscaleCloudConfig Tailscale API token (env TAILSCALE_API_TOKEN takes priority;
+// Tailnet empty = "-", i.e. the default tailnet the token belongs to)
 type TailscaleCloudConfig struct {
 	APIToken string `yaml:"api_token,omitempty"`
 	Tailnet  string `yaml:"tailnet,omitempty"`
 }
 
-// RemoteControlConfig 远程控制（Terminal/Desktop/VNC）相关配置
+// RemoteControlConfig remote control (Terminal/Desktop/VNC) related configuration
 type RemoteControlConfig struct {
-	// AllowArbitraryTarget 为 true 时跳过目标 allow-list 校验（仅开发/调试环境启用）。
-	// 默认 false：host 必须命中 AllowedTargets。
+	// when true, AllowArbitraryTarget skips the target allow-list validation (only enabled in development/debug environments).
+	// default false: the host must hit AllowedTargets.
 	AllowArbitraryTarget bool `yaml:"allow_arbitrary_target"`
-	// AllowedTargets 显式允许的目标主机名、IP 或 CIDR 列表（端口不限）。
+	// AllowedTargets explicit list of allowed target hostnames, IPs, or CIDRs (ports unrestricted).
 	AllowedTargets []string `yaml:"allowed_targets"`
-	// EgressPolicies 按 Agent 约束可访问的目标和端口；为空时不启用按 Agent 限制。
+	// EgressPolicies targets and ports accessible per Agent; when empty, per-Agent restriction is not enabled.
 	EgressPolicies []*RemoteEgressPolicy `yaml:"egress,omitempty"`
 }
 
-// RemoteEgressPolicy 定义某个 Agent 可访问的目标范围。
+// RemoteEgressPolicy defines the scope of targets a given Agent can access.
 type RemoteEgressPolicy struct {
 	AgentID        string   `yaml:"agent_id"`
 	AllowedTargets []string `yaml:"allowed_targets,omitempty"`
 	AllowedPorts   []int    `yaml:"allowed_ports,omitempty"`
 }
 
-// ServerConfig 服务器配置
+// ServerConfig server configuration
 type ServerConfig struct {
 	Host              string                   `yaml:"host"`
 	Port              int                      `yaml:"port"`
@@ -190,34 +190,34 @@ type ServerConfig struct {
 	AgentRegistration *AgentRegistrationConfig `yaml:"agent_registration"`
 }
 
-// AgentRegistrationConfig agent 注册准入策略（2026-10-18 审核整改：默认
-// fail-closed。未知 agent 仅在携带 enrollment_secret 或显式 allow_unknown
-// 时可注册；无 secret 存量 agent 重连默认拒绝，需显式 allow_secretless）。
+// AgentRegistrationConfig agent registration admission policy (2026-10-18 audit remediation: default
+// fail-closed. An unknown agent is allowed only if it carries an enrollment_secret or explicitly allow_unknown
+// to register; legacy secret-less agents are rejected on reconnect by default, requiring explicit allow_secretless).
 type AgentRegistrationConfig struct {
 	AllowUnknown     bool   `yaml:"allow_unknown"`
 	AllowSecretless  bool   `yaml:"allow_secretless"`
 	EnrollmentSecret string `yaml:"enrollment_secret"`
 }
 
-// DatabaseConfig 数据库配置
+// DatabaseConfig database configuration
 type DatabaseConfig struct {
 	Path string `yaml:"path"`
 }
 
-// JWTConfig JWT 配置
+// JWTConfig JWT configuration
 type JWTConfig struct {
 	Secret     string        `yaml:"secret"`
 	Expiration time.Duration `yaml:"expiration"`
 }
 
-// EmailConfig 邮件配置
+// EmailConfig email configuration
 type EmailConfig struct {
 	Enabled bool        `yaml:"enabled"`
 	SMTP    *SMTPConfig `yaml:"smtp"`
 	BaseURL string      `yaml:"base_url"`
 }
 
-// SMTPConfig SMTP 配置
+// SMTPConfig SMTP configuration
 type SMTPConfig struct {
 	Host     string `yaml:"host"`
 	Port     int    `yaml:"port"`
@@ -227,7 +227,7 @@ type SMTPConfig struct {
 	FromName string `yaml:"from_name"`
 }
 
-// NotificationConfig 通知配置
+// NotificationConfig notification configuration
 type NotificationConfig struct {
 	Enabled  bool                    `yaml:"enabled"`
 	Herald   *HeraldConfig           `yaml:"herald"`
@@ -237,66 +237,66 @@ type NotificationConfig struct {
 	Events   map[string]*EventConfig `yaml:"events"`
 }
 
-// HeraldConfig Herald 服务配置
+// HeraldConfig Herald service configuration
 type HeraldConfig struct {
 	BaseURL string        `yaml:"base_url"`
 	Timeout time.Duration `yaml:"timeout"`
 }
 
-// NtfyConfig ntfy 渠道配置（JSON 发布模式，POST {server}/）
+// NtfyConfig ntfy channel configuration (JSON publish mode, POST {server}/)
 type NtfyConfig struct {
 	Server   string        `yaml:"server"`
 	Topic    string        `yaml:"topic"`
 	Token    string        `yaml:"token,omitempty"`
-	Priority string        `yaml:"priority,omitempty"` // min/low/default/high/urgent，空则按 level 推导
+	Priority string        `yaml:"priority,omitempty"` // min/low/default/high/urgent, or derived from level when empty
 	Timeout  time.Duration `yaml:"timeout,omitempty"`
 }
 
-// WebhookConfig 通用 webhook 渠道配置
+// WebhookConfig generic webhook channel configuration
 type WebhookConfig struct {
 	URL     string        `yaml:"url"`
-	Secret  string        `yaml:"secret,omitempty"` // 作为 X-Cockpit-Secret 头，供接收方鉴权
+	Secret  string        `yaml:"secret,omitempty"` // as the X-Cockpit-Secret header, for the receiver to authenticate
 	Timeout time.Duration `yaml:"timeout,omitempty"`
 }
 
-// TelegramConfig Telegram Bot 渠道配置
+// TelegramConfig Telegram Bot channel configuration
 type TelegramConfig struct {
 	BotToken string        `yaml:"bot_token"`
 	ChatID   string        `yaml:"chat_id"`
 	Timeout  time.Duration `yaml:"timeout,omitempty"`
 }
 
-// EventConfig 事件配置
+// EventConfig event configuration
 type EventConfig struct {
 	Type    string `yaml:"type"`
 	Enabled bool   `yaml:"enabled"`
 }
 
-// AgentConfig Agent 配置
+// AgentConfig Agent configuration
 type AgentConfig struct {
 	APIKeyHeader string `yaml:"api_key_header"`
-	// ExpireMinutes Agent 过期判定阈值（分钟）：超过该时长无心跳/上报即判过期
-	// ——服务端自动把 DB 里假在线行标离线，UI 默认隐藏过期行（不删库，
-	// 密钥/标签/档案保留）。默认 5；负值关闭自动过期；env
-	// AGENT_EXPIRE_MINUTES 优先。
+	// ExpireMinutes Agent expiration threshold (minutes): past this duration with no heartbeat/report it is judged expired
+	// ——the server automatically marks stale-online DB rows offline, the UI hides expired rows by default (does not delete the DB,
+	// keys/labels/profiles are preserved). Default 5; negative value disables auto-expiration; env
+	// AGENT_EXPIRE_MINUTES takes priority.
 	ExpireMinutes int `yaml:"expire_minutes,omitempty"`
 }
 
-// InventoryConfig Inventory 配置
+// InventoryConfig Inventory configuration
 type InventoryConfig struct {
-	Path   string `yaml:"path,omitempty"`   // inventory 文件路径
-	Watch  bool   `yaml:"watch,omitempty"`  // 是否监听文件变化
-	Strict bool   `yaml:"strict,omitempty"` // 是否在启动时严格校验 inventory
+	Path   string `yaml:"path,omitempty"`   // inventory file path
+	Watch  bool   `yaml:"watch,omitempty"`  // whether to watch for file changes
+	Strict bool   `yaml:"strict,omitempty"` // whether to strictly validate inventory at startup
 }
 
-// Load 从文件加载配置
+// Load load configuration from a file
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 
-	// 先扩展环境变量
+	// expand environment variables first
 	expandedData := expandEnvInContent(string(data))
 
 	var cfg Config
@@ -304,8 +304,8 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	// vault.providers 子树按已知字段严格解码（V7：未知字段启动报错，防
-	// 拼错键静默失效）；其余配置节维持宽松解码（向后兼容）。
+	// the vault.providers subtree is strictly decoded by known fields (V7: unknown fields error at startup, guarding
+	// against misspelled keys failing silently); the remaining configuration sections keep lenient decoding (backward-compatible).
 	if err := strictVaultProviders([]byte(expandedData)); err != nil {
 		return nil, err
 	}
@@ -314,9 +314,9 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// strictVaultProviders 对 yaml 中 vault.providers 子树做 KnownFields 严格
-// 解码。vault/providers 节不存在（或为 null）时跳过——env 注入的 persona
-// 配置不经 yaml，无需检查。
+// strictVaultProviders applies KnownFields strict decoding to the vault.providers subtree in yaml
+// decoding. When the vault/providers section is absent (or null) it is skipped——the env-injected persona
+// configuration does not go through yaml, so no check is needed.
 func strictVaultProviders(data []byte) error {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -331,7 +331,7 @@ func strictVaultProviders(data []byte) error {
 	}
 	provNode := mappingValue(vaultNode, "providers")
 	if provNode == nil || provNode.Kind != yaml.MappingNode {
-		return nil // 节缺失或空值（null）：无可查字段
+		return nil // section missing or null: no field to check
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
@@ -348,7 +348,7 @@ func strictVaultProviders(data []byte) error {
 	return nil
 }
 
-// mappingValue 在映射节点里取 key 对应的值节点；非映射或缺失返回 nil。
+// mappingValue fetches the value node for key in a mapping node; returns nil for non-mapping or missing.
 func mappingValue(n *yaml.Node, key string) *yaml.Node {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
@@ -361,13 +361,13 @@ func mappingValue(n *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// expandEnvInContent 扩展内容中的环境变量
+// expandEnvInContent expands environment variables in content
 func expandEnvInContent(content string) string {
-	// 匹配 ${VAR_NAME} 格式
+	// matches the ${VAR_NAME} format
 	re := regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 	return re.ReplaceAllStringFunc(content, func(match string) string {
-		// 提取变量名
+		// extract the variable name
 		varName := match[2 : len(match)-1]
 		if val := os.Getenv(varName); val != "" {
 			return val
@@ -376,7 +376,7 @@ func expandEnvInContent(content string) string {
 	})
 }
 
-// LoadOrDefault 加载配置或返回默认配置
+// LoadOrDefault loads configuration or returns the default.
 func LoadOrDefault(path string) *Config {
 	cfg, err := Load(path)
 	if err != nil {
@@ -386,7 +386,7 @@ func LoadOrDefault(path string) *Config {
 	return cfg
 }
 
-// Normalize 返回补齐默认值后的配置。
+// Normalize returns the configuration with defaults filled in.
 func Normalize(cfg *Config) *Config {
 	if cfg == nil {
 		cfg = &Config{}
@@ -403,7 +403,7 @@ func applyDefaults(cfg *Config) {
 		cfg.Server.AgentRegistration = &AgentRegistrationConfig{}
 	}
 	if cfg.Server.Host == "" {
-		cfg.Server.Host = "127.0.0.1" // 默认仅监听本地，更安全
+		cfg.Server.Host = "127.0.0.1" // defaults to listening on localhost only, safer
 	}
 	if cfg.Server.Port == 0 {
 		cfg.Server.Port = 9000
@@ -478,7 +478,7 @@ func applyDefaults(cfg *Config) {
 	if cfg.DNS.AliDNS == nil {
 		cfg.DNS.AliDNS = &AliDNSConfig{}
 	}
-	// env 优先于 yaml（secret 不落文件的惯例）
+	// env takes priority over yaml (the convention of not storing secrets in files)
 	if v := os.Getenv("CLOUDFLARE_API_TOKEN"); v != "" {
 		cfg.DNS.Cloudflare.APIToken = v
 	}
@@ -514,8 +514,8 @@ func applyDefaults(cfg *Config) {
 	if cfg.Vault.Provider == "" {
 		cfg.Vault.Provider = "local"
 	}
-	// persona token：env 优先于 yaml（secret 不落文件的惯例）；Providers 节
-	// 惰性创建，local-only 部署的 yaml 不出现空节
+	// persona token: env takes priority over yaml (the convention of not storing secrets in files); the Providers section
+	// is lazily created; the yaml of a local-only deployment does not contain empty sections
 	if v := os.Getenv("PERSONA_CONNECT_TOKEN"); v != "" {
 		if cfg.Vault.Providers == nil {
 			cfg.Vault.Providers = &VaultProvidersConfig{}

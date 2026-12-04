@@ -1,10 +1,10 @@
 package vault
 
-// persona Connect API 只读实现（V7 注册表；接口映射与卡点见
-// docs/guide/persona-vault-mapping.md）。凭据是 persona Connect token
-// （env 注入，不落 yaml/日志），消费者无解锁/上锁/写入端点——Unlock 走
-// health+items 双探握手，Write/Delete 显式 ErrUnsupported。fail-closed：
-// 连不上/未解锁一律包 ErrLocked 拒绝服务，绝不降级 local。
+// persona Connect API read-only implementation (V7 registry; interface mapping and blockers see
+// docs/guide/persona-vault-mapping.md). The credential is a persona Connect token
+// (injected via env, never written to yaml/logs); consumers expose no unlock/lock/write
+// endpoints - Unlock runs a health+items double-probe handshake, Write/Delete return ErrUnsupported
+// explicitly. fail-closed: unreachable/unlocked always wraps ErrLocked and refuses service; never degrade to local.
 
 import (
 	"context"
@@ -20,15 +20,15 @@ import (
 	"time"
 )
 
-// personaConnectPath Connect API 基路径（persona connect-server build_router）。
+// personaConnectPath Connect API base path (persona connect-server build_router).
 const personaConnectPath = "/api/v1/connect"
 
-// personaDefaultTimeout HTTP 超时默认值（vault-design.md §5.5）。
+// personaDefaultTimeout default HTTP timeout (vault-design.md section 5.5).
 const personaDefaultTimeout = 5 * time.Second
 
-// personaSecretFields type slug → data 变体名与秘密字段（PascalCase 外部
-// 标签枚举，credential.rs CredentialData）。不在表内的类型无单一秘密字段
-// （bank_card/certificate/identity 为多字段组合），Value 恒空。
+// personaSecretFields type slug -> data variant name and secret field (PascalCase external
+// label enumeration, credential.rs CredentialData). Types missing from the table have no single secret field
+// (bank_card/certificate/identity are multi-field composites), Value is always empty.
 var personaSecretFields = map[string][2]string{
 	"password":         {"Password", "password"},
 	"api_key":          {"ApiKey", "api_key"},
@@ -39,27 +39,27 @@ var personaSecretFields = map[string][2]string{
 	"software_license": {"SoftwareLicense", "license_key"},
 }
 
-// PersonaProvider persona Connect API provider。
+// PersonaProvider persona Connect API provider.
 type PersonaProvider struct {
-	endpoint   string // Connect API 基址（http://127.0.0.1:port；unix 端点时为 http://localhost 占位）
-	socketPath string // 非空 = unix socket 路径（unix:// 端点），Dial 忽略 host 直连
-	token      string // Connect token（pconn_…，视同密码）
+	endpoint   string // Connect API base (http://127.0.0.1:port; placeholder http://localhost for a unix endpoint)
+	socketPath string // non-empty = unix socket path (unix:// endpoint); Dial ignores host and connects directly
+	token      string // Connect token (pconn_..., treated as a password)
 	client     *http.Client
 	sess       *Session
 	audit      AuditFunc
 }
 
-// NewPersona 构建 persona provider。cfg 键：endpoint（必填）、token（必填，
-// 通常由 PERSONA_CONNECT_TOKEN 经配置默认值注入）、timeout（可选，默认 5s）。
-// ttl 为已解析的会话时长（persona session_ttl 或全局回退，由装配方决定）。
-// endpoint/token 缺失启动即报错（fail-fast，不半初始化）。
+// NewPersona builds the persona provider. cfg keys: endpoint (required), token (required,
+// usually injected from PERSONA_CONNECT_TOKEN via the config default), timeout (optional, default 5s).
+// ttl is the parsed session duration (persona session_ttl or the global fallback, decided by the assembler).
+// Missing endpoint/token fails at startup (fail-fast, no half initialization).
 //
-// endpoint 两种形态：
-//   - http(s)://host[:port]  —— TCP 基址（`persona connect serve`，默认传输）；
-//   - unix:///abs/path.sock  —— unix domain socket（persona 的
-//     `connect serve --unix-socket`，0600 + accept 层属主 uid 校验）。
-//     请求基址固定 http://localhost（Host 头 persona 对 unix 传输不校验），
-//     实际连接经自定义 Dial 直连 socket，不经 DNS/TCP。
+// endpoint takes two forms:
+//   - http(s)://host[:port]  -- TCP base (`persona connect serve`, default transport);
+//   - unix:///abs/path.sock  -- unix domain socket (persona's
+//     `connect serve --unix-socket`, 0600 + accept-layer owner uid check).
+//     Request base is fixed http://localhost (persona does not check the Host header over unix transport);
+//     the actual connection goes straight to the socket via a custom Dial, skipping DNS/TCP.
 func NewPersona(cfg map[string]string, ttl time.Duration, audit AuditFunc) (*PersonaProvider, error) {
 	endpoint := strings.TrimRight(cfg["endpoint"], "/")
 	if endpoint == "" {
@@ -68,10 +68,10 @@ func NewPersona(cfg map[string]string, ttl time.Duration, audit AuditFunc) (*Per
 	var socketPath string
 	switch {
 	case strings.HasPrefix(endpoint, "http://"), strings.HasPrefix(endpoint, "https://"):
-		// TCP 基址原样使用。
+		// TCP base used as-is.
 	default:
-		// 绝对路径的 unix:// 端点（unix:///abs/path）；其余形态（缺路径、
-		// 非 unix scheme、非绝对路径）一律 fail-fast。
+		// absolute-path unix:// endpoint (unix:///abs/path); every other form (missing
+		// path, non-unix scheme, non-absolute path) fails fast.
 		u, err := url.Parse(endpoint)
 		if err != nil || u.Scheme != "unix" || u.Opaque != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") {
 			return nil, errors.New("vault: persona: endpoint must be an http(s) url or unix:///path/to/connect.sock")
@@ -96,8 +96,8 @@ func NewPersona(cfg map[string]string, ttl time.Duration, audit AuditFunc) (*Per
 	}
 	client := &http.Client{Timeout: timeout}
 	if socketPath != "" {
-		// 全新 Transport：不继承 http.Proxy 环境变量（unix 连接与代理无关），
-		// 无 TLS（基址固定 http）。DialContext 忽略 addr，直连 socket。
+		// fresh Transport: no inherited http.Proxy env vars (a unix connection is proxy-free),
+		// no TLS (base fixed to http). DialContext ignores addr and connects straight to the socket.
 		dialer := &net.Dialer{}
 		client.Transport = &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -115,12 +115,12 @@ func NewPersona(cfg map[string]string, ttl time.Duration, audit AuditFunc) (*Per
 	}, nil
 }
 
-// Name provider 名（V7 配置选择用）。
+// Name provider name (used for V7 config selection).
 func (p *PersonaProvider) Name() string { return "persona" }
 
-// Unlock 解锁握手（幂等）：persona 无消费者口令端点，passphrase 不参与
-// （凭据是配置注入的 token）。双探通过 = 服务可达（health）且 token 有效、
-// vault 已解锁（items），随后开本地会话门并刷新 TTL。
+// Unlock unlock handshake (idempotent): persona has no consumer passphrase endpoint, passphrase is not involved
+// (the credential is the config-injected token). Both probes pass = service reachable (health) and the token is valid,
+// vault unlocked (items), then open the local session gate and refresh the TTL.
 func (p *PersonaProvider) Unlock(passphrase string) error {
 	if _, err := p.call(http.MethodGet, "/health"); err != nil {
 		p.auditFail("vault.unlock", "")
@@ -135,13 +135,13 @@ func (p *PersonaProvider) Unlock(passphrase string) error {
 	return nil
 }
 
-// Lock 仅关本地会话门（锁不住 persona 本体——映射文档 §2）。
+// Lock only closes the local session gate (persona itself cannot be locked - mapping doc section 2).
 func (p *PersonaProvider) Lock() {
 	p.sess.Lock()
 	p.auditOK("vault.lock", "")
 }
 
-// Read 取条目（path = persona 条目 UUID；唯一明文出口）。
+// Read fetches an entry (path = persona entry UUID; the only plaintext exit).
 func (p *PersonaProvider) Read(path string) (*Entry, error) {
 	if path == "" {
 		return nil, errors.New("vault: path required")
@@ -184,7 +184,7 @@ func (p *PersonaProvider) Read(path string) (*Entry, error) {
 	}, nil
 }
 
-// Write persona 接口只读：会话门后显式 ErrUnsupported（不静默、不降级）。
+// Write persona interface is read-only: explicit ErrUnsupported after the session gate (no silent degrade).
 func (p *PersonaProvider) Write(path string, e *Entry) error {
 	if e == nil {
 		return errors.New("vault: nil entry")
@@ -199,7 +199,7 @@ func (p *PersonaProvider) Write(path string, e *Entry) error {
 	return fmt.Errorf("vault: persona write %s: %w", path, ErrUnsupported)
 }
 
-// List 列条目元数据（明文永不出库，V2）；prefix 按 path 客户端过滤。
+// List lists entry metadata (plaintext never leaves the vault, V2); prefix filters by path client-side.
 func (p *PersonaProvider) List(prefix string) ([]EntryMeta, error) {
 	if err := p.sess.Check(); err != nil {
 		return nil, err
@@ -223,7 +223,7 @@ func (p *PersonaProvider) List(prefix string) ([]EntryMeta, error) {
 		metas = append(metas, EntryMeta{
 			Path:        items[i].ID,
 			Kind:        items[i].Type,
-			HasUsername: false, // 列表元数据无 username（映射文档 §4）
+			HasUsername: false, // list metadata carries no username (mapping doc section 4)
 			HasValue:    hasSecret,
 			UpdatedAt:   items[i].UpdatedAt,
 		})
@@ -232,7 +232,7 @@ func (p *PersonaProvider) List(prefix string) ([]EntryMeta, error) {
 	return metas, nil
 }
 
-// Delete persona 接口只读：同 Write，显式 ErrUnsupported。
+// Delete persona interface is read-only: same as Write, explicit ErrUnsupported.
 func (p *PersonaProvider) Delete(path string) error {
 	if path == "" {
 		return errors.New("vault: path required")
@@ -244,8 +244,8 @@ func (p *PersonaProvider) Delete(path string) error {
 	return fmt.Errorf("vault: persona delete %s: %w", path, ErrUnsupported)
 }
 
-// personaEnvelope Connect API 包络：成功 {"ok":true,"data":…}、错误
-// {"ok":false,"error":{code,message}}。
+// personaEnvelope Connect API envelope: success {"ok":true,"data":...}, error
+// {"ok":false,"error":{code,message}}.
 type personaEnvelope struct {
 	OK    bool            `json:"ok"`
 	Data  json.RawMessage `json:"data"`
@@ -265,16 +265,16 @@ type personaItemMeta struct {
 	UpdatedAt string   `json:"updated_at"`
 }
 
-// personaItem 详情 = 元数据 + username + data（外部标签变体，原样保留
-// 交 personaExtractSecret 解析，避免把秘密字段展开进日志可见的结构体）。
+// personaItem details = metadata + username + data (external label variant, kept verbatim
+// and handed to personaExtractSecret, so secret fields never expand into the log-visible struct).
 type personaItem struct {
 	personaItemMeta
 	Username string          `json:"username"`
 	Data     json.RawMessage `json:"data"`
 }
 
-// call 发一次带 token 的 Connect API 请求并解包络。传输失败/超时/非 200/
-// ok=false 统一交 personaHTTPError 分类。
+// call issues one Connect API request with the token and unwraps the envelope. Transport
+// failure/timeout/non-200/ok=false are all classified by personaHTTPError.
 func (p *PersonaProvider) call(method, path string) (json.RawMessage, error) {
 	req, err := http.NewRequest(method, p.endpoint+personaConnectPath+path, nil)
 	if err != nil {
@@ -283,11 +283,11 @@ func (p *PersonaProvider) call(method, path string) (json.RawMessage, error) {
 	if p.token != "" {
 		req.Header.Set("Authorization", "Bearer "+p.token)
 	}
-	// 不设 Origin：persona 对带 Origin 的请求回 403（浏览器防越），非浏览器
-	// 客户端按 EXTERNAL_INTEGRATION.md 口径不带该头。
+	// Do not set Origin: persona answers 403 to Origin-bearing requests (browser cross-origin
+	// guard); non-browser clients omit this header per the EXTERNAL_INTEGRATION.md convention.
 	resp, err := p.client.Do(req)
 	if err != nil {
-		// 传输失败/超时 fail-closed：按锁定类别拒绝（不降级 local，V7）。
+		// transport failure/timeout fail-closed: reject under the locked class (no degrade to local, V7).
 		return nil, fmt.Errorf("vault: persona %s %s unreachable: %v: %w", method, path, err, ErrLocked)
 	}
 	defer resp.Body.Close()
@@ -305,10 +305,10 @@ func (p *PersonaProvider) call(method, path string) (json.RawMessage, error) {
 	return env.Data, nil
 }
 
-// personaHTTPError 按 (状态码, 错误码) 分类：404→ErrNotFound；401→显式
-// token 错误（处置是换 token，不等解锁，故不包 ErrLocked）；429→显式限流；
-// 其余（503 vault_locked/421/403/5xx）一律包 ErrLocked fail-closed。
-// 消息只带状态码与错误码，绝不含 token/明文（红线）。
+// personaHTTPError classifies by (status code, error code): 404 -> ErrNotFound; 401 -> explicit
+// token error (the remedy is swapping the token, not waiting for unlock, so do not wrap ErrLocked); 429 -> explicit rate limit;
+// everything else (503 vault_locked/421/403/5xx) always wraps ErrLocked fail-closed.
+// Messages carry only the status code and error code, never the token/plaintext (red line).
 func personaHTTPError(status int, env *personaEnvelope) error {
 	code := ""
 	if env != nil && env.Error != nil {
@@ -328,10 +328,10 @@ func personaHTTPError(status int, env *personaEnvelope) error {
 	}
 }
 
-// personaExtractSecret 从 data 变体取秘密字段值。返回 (值, 字段名清单, 错误)：
-// 有秘密映射的类型取字段值；无映射类型（bank_card 等）值空、字段名清单非空
-// （供 Meta.persona_data，字段名非敏感）；data 缺失两空。变体与 type 不符
-// 显式报错（数据形状异常不静默当空）。
+// personaExtractSecret takes the secret field value out of the data variant. Returns (value, field-name list, error):
+// mapped types take the field value; unmapped types (bank_card etc.) yield an empty value and a non-empty
+// field-name list (for Meta.persona_data, field names are not sensitive); missing data yields both empty.
+// A variant that does not match the type errors explicitly (an odd data shape is never silently treated as empty).
 func personaExtractSecret(kind string, data json.RawMessage) (string, []string, error) {
 	if len(data) == 0 || string(data) == "null" {
 		return "", nil, nil
@@ -358,7 +358,7 @@ func personaExtractSecret(kind string, data json.RawMessage) (string, []string, 
 		}
 		raw, ok := fields[ref[1]]
 		if !ok || string(raw) == "null" {
-			return "", nil, nil // 字段可空（如 server_config.password 为 Option）
+			return "", nil, nil // field may be empty (e.g. server_config.password is Option)
 		}
 		var value string
 		if err := json.Unmarshal(raw, &value); err != nil {
@@ -366,7 +366,7 @@ func personaExtractSecret(kind string, data json.RawMessage) (string, []string, 
 		}
 		return value, nil, nil
 	}
-	// 无秘密映射类型：列字段名清单（不含值，非敏感）。
+	// unmapped-secret types: list the field names only (no values, not sensitive).
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &fields); err != nil {
 		return "", nil, fmt.Errorf("decode %s data: %w", variant, err)

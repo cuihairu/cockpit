@@ -1,8 +1,8 @@
-// Package tencent 实现腾讯云 CVM 的 ComputeProvider 适配器：手写 API 3.0
-// 客户端（签名复用 internal/tcsign）直连 cvm.tencentcloudapi.com（POST JSON，
-// 地域走 X-TC-Region 头），设计见 docs/design/cloud-provider.md 片 4。与阿里云
-// 同口径：SDK 难注入 httptest endpoint，手写客户端换全链路可测性。
-// Quota/Billing 子片未落：配额服务契约未经真实账号核对，不硬造（随片 4 验收解锁）。
+// Package tencent implements the Tencent Cloud CVM ComputeProvider adapter: a hand-written API 3.0
+// client (signing reuses internal/tcsign) connects directly to cvm.tencentcloudapi.com (POST JSON, region via
+// the X-TC-Region header); design at docs/design/cloud-provider.md slice 4, same approach as Aliyun.
+// The SDK makes httptest injection hard, so a hand-written client buys full-chain testability.
+// Quota/Billing sub-slice not landed: the quota service contract is unverified against a real account, so nothing is fabricated (unlocked with slice 4 acceptance).
 package tencent
 
 import (
@@ -28,7 +28,7 @@ const (
 	maxPages    = 100
 )
 
-// Provider 腾讯云 CVM 适配器（cloud.ComputeProvider）。
+// Provider is the Tencent Cloud CVM adapter (cloud.ComputeProvider).
 type Provider struct {
 	secretID  string
 	secretKey string
@@ -37,9 +37,9 @@ type Provider struct {
 	client    *http.Client
 }
 
-// New 创建适配器；secretID/secretKey/region 任一为空返回 nil（未配置语义，
-// 接线层据此跳过注册，同 internal/dns 与 aliyun 惯例）。region 是列表查询与
-// 创建缺省的地域（CVM API 按 X-TC-Region 头携带地域，无账号级全局列表）。
+// New creates the adapter; returns nil if secretID/secretKey/region is empty (unconfigured
+// semantics), and the wiring layer skips registration accordingly, same as the internal/dns and aliyun convention. region
+// is the default region for list queries and creation (the CVM API carries the region via the X-TC-Region header, with no account-level global list).
 func New(secretID, secretKey, region string) *Provider {
 	if secretID == "" || secretKey == "" || region == "" {
 		return nil
@@ -53,7 +53,7 @@ func New(secretID, secretKey, region string) *Provider {
 	}
 }
 
-// NewWithBase 测试用：指定 base URL（httptest server）。
+// NewWithBase is for testing: specifies the base URL (httptest server).
 func NewWithBase(secretID, secretKey, region, base string) *Provider {
 	return &Provider{
 		secretID:  secretID,
@@ -64,7 +64,7 @@ func NewWithBase(secretID, secretKey, region, base string) *Provider {
 	}
 }
 
-// Identity 厂商标识。
+// Identity is the vendor identifier.
 func (p *Provider) Identity() cloud.ProviderIdentity {
 	return cloud.ProviderIdentity{
 		Vendor:      "tencent",
@@ -73,13 +73,13 @@ func (p *Provider) Identity() cloud.ProviderIdentity {
 	}
 }
 
-// Capabilities 本片只声明 compute；quota/billing 子片落地后再声明（注册表
-// fail-closed：声明即校验实现，见 internal/cloud/registry.go）。
+// Capabilities declares only compute in this slice; quota/billing is declared after the sub-slice lands
+// (registry fail-closed: declaring validates the implementation, see internal/cloud/registry.go).
 func (p *Provider) Capabilities() []cloud.Capability {
 	return []cloud.Capability{cloud.CapabilityCompute}
 }
 
-// cvmInstance DescribeInstances 条目（仅取适配所需字段）。
+// cvmInstance is a DescribeInstances entry (only the fields needed by the adapter).
 type cvmInstance struct {
 	InstanceId    string `json:"InstanceId"`
 	InstanceName  string `json:"InstanceName"`
@@ -91,12 +91,12 @@ type cvmInstance struct {
 	} `json:"Placement"`
 }
 
-// mapInstance 归一化资源模型。AccountID 留空：账号归属由接线层按
-// cloud_accounts 回填，适配器不猜。Region 取查询地域（CVM 条目不携带地域，
-// DescribeInstances 是地域级查询，不推断）。状态只映射厂商文档枚举的原值，
-// 过渡态（STARTING/STOPPING/REBOOTING/SHUTDOWN）与异常态（LAUNCH_FAILED）
-// 归 unknown 且原文保留，不推断。BillingContinues 仅按计费模式的事实填充：
-// PREPAID 持续计费至到期、与电源态无关。
+// mapInstance normalizes the resource model. AccountID is left empty: account ownership is filled by the wiring layer from
+// cloud_accounts; the adapter does not guess. Region takes the queried region (CVM entries carry no region, and
+// DescribeInstances is a region-scoped query, so it is not inferred). Status maps only the raw values of the
+// vendor's documented enums; transitional states (STARTING/STOPPING/REBOOTING/SHUTDOWN) and abnormal states
+// (LAUNCH_FAILED) map to unknown with the raw value preserved, never inferred. BillingContinues is filled only
+// from billing facts: PREPAID keeps billing until expiry, independent of power state.
 func mapInstance(e cvmInstance, region string) cloud.Instance {
 	return cloud.Instance{
 		NativeID:         e.InstanceId,
@@ -111,7 +111,7 @@ func mapInstance(e cvmInstance, region string) cloud.Instance {
 	}
 }
 
-// mapState 厂商状态 → 统一枚举；非文档值一律 unknown。
+// mapState vendor status → unified enum; undocumented values are unknown.
 func mapState(s string) cloud.InstanceStatus {
 	switch s {
 	case "PENDING":
@@ -127,7 +127,7 @@ func mapState(s string) cloud.InstanceStatus {
 	}
 }
 
-// mapBilling 计费模式：文档枚举 PREPAID/SPOTPAID/POSTPAID_BY_HOUR，缺省按量。
+// mapBilling billing mode: documented enums PREPAID/SPOTPAID/POSTPAID_BY_HOUR, default is on-demand.
 func mapBilling(charge string) cloud.BillingMode {
 	switch charge {
 	case "PREPAID":
@@ -139,13 +139,13 @@ func mapBilling(charge string) cloud.BillingMode {
 	}
 }
 
-// do 构造 TC3 签名、并发 POST JSON；返回已剥壳且无错误的 Response 原文。
-// 非 200 与 200 携带 Error 都归一为 error（错误消息只含腾讯云返回的
-// Code/Message，绝不拼 secret，D7）。地域由调用方按请求语义给出（列表查
-// 询地域、创建可覆盖），随 X-TC-Region 头参与签名。
+// do builds the TC3 signature and issues a POST in parallel; it returns the unwrapped, error-free Response body.
+// Non-200 and 200 carrying an Error are both normalized to error (the message carries only the Code/Message
+// returned by Tencent Cloud, never the secret, D7). The region is given by the caller per request semantics
+// (queried region for lists, overridable for creation) and joins the signature via the X-TC-Region header.
 func (p *Provider) do(ctx context.Context, action, region string, payload []byte) (json.RawMessage, error) {
-	// host 参与签名（TC3 签 content-type/host/x-tc-action 三头），取请求实际
-	// 发送的 Host：默认端点即 cvm.tencentcloudapi.com，测试端点即 127.0.0.1:port。
+	// host participates in the signature (TC3 signs the content-type/host/x-tc-action three headers); take the Host
+	// actually sent: the default endpoint is cvm.tencentcloudapi.com, the test endpoint is 127.0.0.1:port.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/", bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -183,7 +183,7 @@ func (p *Provider) do(ctx context.Context, action, region string, payload []byte
 		}
 		return nil, fmt.Errorf("cvm error: %s", strings.TrimSpace(string(body)))
 	}
-	// 200 也检查 Response.Error：部分产品把失败包进 200 响应体，fail-closed。
+	// 200 is also checked for Response.Error: some products wrap failure in the 200 response body, fail-closed.
 	var env struct {
 		Response json.RawMessage `json:"Response"`
 	}
@@ -205,8 +205,8 @@ func (p *Provider) do(ctx context.Context, action, region string, payload []byte
 	return env.Response, nil
 }
 
-// ListInstances 分页拉取地域内全部 CVM 实例（页大小 100）。厂商分页异常
-// （页非空但 TotalCount 永不满足）按页数上限熔断报错，不静默截断。
+// ListInstances pages through all CVM instances in the region (page size 100). A vendor pagination anomaly
+// (non-empty pages but TotalCount never satisfied) trips the page-limit circuit breaker with an error rather than silently truncating.
 func (p *Provider) ListInstances(ctx context.Context) ([]cloud.Instance, error) {
 	var out []cloud.Instance
 	for page := 1; page <= maxPages; page++ {
@@ -233,7 +233,7 @@ func (p *Provider) ListInstances(ctx context.Context) ([]cloud.Instance, error) 
 	return nil, fmt.Errorf("cvm describe instances: pagination exceeded %d pages", maxPages)
 }
 
-// getInstance 按 ID 精确拉一台（DescribeInstances 的 InstanceIds 过滤）。
+// getInstance fetches exactly one by ID (DescribeInstances InstanceIds filter).
 func (p *Provider) getInstance(ctx context.Context, id string) (cvmInstance, bool, error) {
 	raw, err := p.do(ctx, "DescribeInstances", p.region, mustJSON(struct {
 		InstanceIds []string `json:"InstanceIds"`
@@ -253,8 +253,8 @@ func (p *Provider) getInstance(ctx context.Context, id string) (cvmInstance, boo
 	return resp.InstanceSet[0], true, nil
 }
 
-// CreateInstance 发起 RunInstances（单台）。必需字段缺失在客户端即拒绝，
-// 不发厂商请求；竞价走 SPOTPAID、包月走 PREPAID、缺省 POSTPAID_BY_HOUR。
+// CreateInstance issues RunInstances (single instance). Missing required fields are rejected
+// client-side without a vendor request; spot goes SPOTPAID, monthly goes PREPAID, default POSTPAID_BY_HOUR.
 func (p *Provider) CreateInstance(ctx context.Context, spec cloud.InstanceSpec) (cloud.Operation, error) {
 	region := spec.Region
 	if region == "" {
@@ -323,23 +323,23 @@ func (p *Provider) CreateInstance(ctx context.Context, spec cloud.InstanceSpec) 
 	return op, nil
 }
 
-// StartInstance 异步开机（CVM StartInstances）。
+// StartInstance is asynchronous power-on (CVM StartInstances).
 func (p *Provider) StartInstance(ctx context.Context, id string) (cloud.Operation, error) {
 	return p.instanceAction(ctx, cloud.OperationStart, "StartInstances", id)
 }
 
-// StopInstance 异步关机（CVM StopInstances，默认软关机不带强制）。
+// StopInstance is asynchronous power-off (CVM StopInstances, default is a soft shutdown without force).
 func (p *Provider) StopInstance(ctx context.Context, id string) (cloud.Operation, error) {
 	return p.instanceAction(ctx, cloud.OperationStop, "StopInstances", id)
 }
 
-// DeleteInstance 异步销毁（CVM TerminateInstances，默认只销毁计费资源）。
+// DeleteInstance is asynchronous destruction (CVM TerminateInstances, default destroys only billable resources).
 func (p *Provider) DeleteInstance(ctx context.Context, id string) (cloud.Operation, error) {
 	return p.instanceAction(ctx, cloud.OperationDelete, "TerminateInstances", id)
 }
 
-// instanceAction 单实例动作：CVM 启停删同构（InstanceIds 数组 → RequestId），
-// 错误同步返回（受理即无错），完成态由 GetOperation 轮询实例状态推进。
+// instanceAction handles single-instance actions: CVM start/stop/delete are isomorphic (InstanceIds array → RequestId);
+// errors are returned synchronously (acceptance means no error), and the terminal state is advanced by GetOperation polling the instance status.
 func (p *Provider) instanceAction(ctx context.Context, kind cloud.OperationKind, action, id string) (cloud.Operation, error) {
 	if id == "" {
 		return cloud.Operation{}, fmt.Errorf("cvm %s: instance id is required", kind)
@@ -361,10 +361,10 @@ func (p *Provider) instanceAction(ctx context.Context, kind cloud.OperationKind,
 	return op, nil
 }
 
-// GetOperation 轮询推进操作状态。CVM 无任务查询 API，以目标实例状态推断：
-// create=实例出现即成功；start=RUNNING；stop=STOPPED；delete=查不到即成功。
-// 未到完成态输出 running。CVM 的失败同步发生在请求时（do 非 200 或带
-// Error 即报错），本面不制造 failed 态。
+// GetOperation polls to advance operation status. CVM has no task-query API, so it infers from the target instance status:
+// create=succeeds once the instance appears; start=RUNNING; stop=STOPPED; delete=succeeds once it is not found.
+// Until the terminal state it reports running. CVM failure is synchronous at request time (do reports an error on non-200
+// or an Error field), so this side never fabricates a failed state.
 func (p *Provider) GetOperation(ctx context.Context, op cloud.Operation) (cloud.Operation, error) {
 	if op.IsTerminal() {
 		return op, nil
@@ -385,23 +385,23 @@ func (p *Provider) GetOperation(ctx context.Context, op cloud.Operation) (cloud.
 		done = found && it.InstanceState == "RUNNING"
 	case cloud.OperationStop:
 		done = found && it.InstanceState == "STOPPED"
-	default: // delete（上面已收敛为四类）
+	default: // delete (the kinds above already narrow to four)
 		done = !found
 	}
 	cur := op
 	if cur.Status == cloud.OperationPending {
-		// pending → running 恒合法（前面已排除终态），错误分支不可达。
+		// pending → running is always legal (terminal states were excluded above); the error branch is unreachable.
 		cur, _ = cur.WithStatus(cloud.OperationRunning, time.Now().UTC())
 	}
 	if !done {
 		return cur, nil
 	}
-	// running → succeeded 恒合法（同上）。
+	// running → succeeded is always legal (same as above).
 	finished, _ := cur.MarkSucceeded(cur.NativeID, time.Now().UTC())
 	return finished, nil
 }
 
-// mustJSON 序列化请求体；序列化失败不可能发生（纯 struct/map），防御性报错。
+// mustJSON serializes the request body; serialization cannot fail (pure struct/map), so it panics defensively.
 func mustJSON(v interface{}) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {

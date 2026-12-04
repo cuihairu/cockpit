@@ -1,29 +1,29 @@
-// Package cloud 定义多云资源控制面的地基类型：能力声明、异步操作、资源与成本模型。
-// 设计文档：docs/design/cloud-provider.md（评审导入：docs/review/chatgpt-2026-10-20-multicloud-positioning.md）。
+// Package cloud defines the base types of the multi-cloud resource control plane: capability declarations, async operations, resource and cost models.
+// Design doc: docs/design/cloud-provider.md (review import: docs/review/chatgpt-2026-10-20-multicloud-positioning.md).
 package cloud
 
 import "time"
 
-// Capability 是 Provider 的声明式能力标识。
+// Capability is the Provider's declarative capability identifier.
 type Capability string
 
 const (
-	// CapabilityCompute 声明提供计算生命周期（列表/创建/启停/释放/操作轮询）。
+	// CapabilityCompute declares compute lifecycle support (list/create/start/stop/release/op polling).
 	CapabilityCompute Capability = "compute"
-	// CapabilityBilling 声明提供账单查询。
+	// CapabilityBilling declares billing query support.
 	CapabilityBilling Capability = "billing"
-	// CapabilityQuota 声明提供配额查询。
+	// CapabilityQuota declares quota query support.
 	CapabilityQuota Capability = "quota"
 )
 
-// ProviderIdentity 是厂商的稳定标识。
+// ProviderIdentity is the vendor's stable identifier.
 type ProviderIdentity struct {
 	Vendor      string   `json:"vendor"`
 	DisplayName string   `json:"display_name"`
 	Regions     []string `json:"regions,omitempty"`
 }
 
-// OperationKind 是异步云操作的类别。
+// OperationKind is the category of an async cloud operation.
 type OperationKind string
 
 const (
@@ -33,7 +33,7 @@ const (
 	OperationDelete OperationKind = "delete"
 )
 
-// OperationStatus 是异步云操作的状态。状态机：pending → running → succeeded|failed。
+// OperationStatus is the status of an async cloud operation. State machine: pending → running → succeeded|failed.
 type OperationStatus string
 
 const (
@@ -43,8 +43,8 @@ const (
 	OperationFailed    OperationStatus = "failed"
 )
 
-// Operation 表示一次异步云操作。云 API 返回成功不等于资源到位（例：CVM 返回
-// RequestId 后仍需轮询），统一以本模型追踪。VendorRequestID 原样保留作审计凭据。
+// Operation represents a single async cloud operation. A cloud API returning success does not mean the resource is in place (e.g. CVM returning
+// a RequestId still needs polling); tracked uniformly with this model. VendorRequestID is kept verbatim as an audit credential.
 type Operation struct {
 	ID              string          `json:"id"`
 	Kind            OperationKind   `json:"kind"`
@@ -55,7 +55,7 @@ type Operation struct {
 	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
-// InstanceStatus 是资源的运行态归一化值。
+// InstanceStatus is the normalized runtime state of a resource.
 type InstanceStatus string
 
 const (
@@ -66,7 +66,7 @@ const (
 	InstanceUnknown  InstanceStatus = "unknown"
 )
 
-// BillingMode 是计费模式。按量/包年包月/竞价不能套用同一回收策略。
+// BillingMode is the billing mode. Pay-as-you-go / annual-monthly / spot cannot share one reclamation strategy.
 type BillingMode string
 
 const (
@@ -75,7 +75,7 @@ const (
 	BillingSpot     BillingMode = "spot"
 )
 
-// Instance 是云实例的统一资源模型（新表，不动既有 ComputeInstance）。
+// Instance is the unified resource model of a cloud instance (new table, does not touch the existing ComputeInstance).
 type Instance struct {
 	AccountID        string         `json:"account_id"`
 	NativeID         string         `json:"native_id"`
@@ -85,24 +85,24 @@ type Instance struct {
 	Spec             string         `json:"spec,omitempty"`
 	Status           InstanceStatus `json:"status"`
 	BillingMode      BillingMode    `json:"billing_mode"`
-	BillingContinues bool           `json:"billing_continues"` // 资源状态≠计费状态：由适配器按厂商事实填充，不做推断
+	BillingContinues bool           `json:"billing_continues"` // resource state ≠ billing state: filled by the adapter per vendor facts, no inference
 	RawVendorStatus  string         `json:"raw_vendor_status,omitempty"`
 }
 
-// InstanceSpec 是创建实例的意图描述。
+// InstanceSpec is the intent description for creating an instance.
 type InstanceSpec struct {
 	Name    string `json:"name"`
 	Region  string `json:"region"`
 	Zone    string `json:"zone,omitempty"`
 	Spec    string `json:"spec"`
 	ImageID string `json:"image_id"`
-	// SecurityGroupID 是创建时入组的网络安全组（阿里云 SecurityGroupId /
-	// 腾讯云 SecurityGroupIds 的单组形态）；多数厂商把安全组设为创建必需项。
+	// SecurityGroupID is the security group joined at creation time (Alibaba Cloud SecurityGroupId /
+	// Tencent Cloud SecurityGroupIds in single-group form); most vendors make the security group a creation requirement.
 	SecurityGroupID string      `json:"security_group_id,omitempty"`
 	BillingMode     BillingMode `json:"billing_mode"`
 }
 
-// CostKind 区分成本三层：预计（报价）、运行估算、实际账单。
+// CostKind distinguishes the three cost layers: estimate (quoted), run estimate, actual bill.
 type CostKind string
 
 const (
@@ -111,7 +111,7 @@ const (
 	CostActual      CostKind = "actual"
 )
 
-// CostQuery 是账单查询条件。
+// CostQuery is the billing query condition.
 type CostQuery struct {
 	AccountID string    `json:"account_id,omitempty"`
 	Region    string    `json:"region,omitempty"`
@@ -119,7 +119,7 @@ type CostQuery struct {
 	To        time.Time `json:"to"`
 }
 
-// CostRecord 是一条成本记录。实际账单可能延迟（阿里云约一天），不能当实时数据用。
+// CostRecord is a cost record. Actual bills may be delayed (Alibaba Cloud about a day) and cannot be used as real-time data.
 type CostRecord struct {
 	AccountID string    `json:"account_id"`
 	NativeID  string    `json:"native_id"`
@@ -130,7 +130,7 @@ type CostRecord struct {
 	To        time.Time `json:"to"`
 }
 
-// Quota 是一个地域的配额项。Total < 0 表示厂商未提供上限。
+// Quota is a per-region quota item. Total < 0 means the vendor provides no upper limit.
 type Quota struct {
 	Region string `json:"region"`
 	Metric string `json:"metric"`

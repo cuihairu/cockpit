@@ -16,59 +16,59 @@ import (
 )
 
 var (
-	// ErrResetTokenInvalid 重置令牌无效
+	// ErrResetTokenInvalid reset token invalid
 	ErrResetTokenInvalid = errors.New("invalid or expired reset token")
-	// ErrEmailNotConfigured 邮件未配置
+	// ErrEmailNotConfigured email not configured
 	ErrEmailNotConfigured = errors.New("email service not configured")
 )
 
-// ResetTokenData 重置令牌数据
+// ResetTokenData reset token data
 type ResetTokenData struct {
 	UserID    string
 	Email     string
-	Code      string // 6位验证码
+	Code      string // 6-digit verification code
 	ExpiresAt time.Time
 }
 
-// 重置令牌存储（生产环境应使用 Redis）。
-// GenerateResetToken 会起后台清理协程，且 HTTP handler 并发调用，
-// 所有读写必须持 resetTokenMu。
+// Reset token store (production should use Redis).
+// GenerateResetToken starts a background cleanup goroutine, and HTTP handlers
+// call it concurrently, so all reads and writes must hold resetTokenMu.
 var (
 	resetTokenMu    sync.Mutex
 	resetTokenStore = make(map[string]*ResetTokenData)
 )
 
-// emailConfig 全局邮件配置
+// emailConfig global email configuration
 var emailConfig *config.EmailConfig
 var emailConfigMutex sync.RWMutex
 
-// SetEmailConfig 设置邮件配置
+// SetEmailConfig sets the email configuration
 func SetEmailConfig(cfg *config.EmailConfig) {
 	emailConfigMutex.Lock()
 	defer emailConfigMutex.Unlock()
 	emailConfig = cfg
 }
 
-// 生成6位数字验证码
+// Generate a 6-digit numeric verification code
 func generateVerificationCode() string {
 	b := make([]byte, 3)
 	rand.Read(b)
 	return fmt.Sprintf("%06d", (int(b[0])<<16|int(b[1])<<8|int(b[2]))%1000000)
 }
 
-// GenerateResetToken 生成密码重置令牌和验证码
+// GenerateResetToken generates a password reset token and verification code
 func GenerateResetToken(userID, email string) (string, string, error) {
-	// 生成32字节随机令牌
+	// Generate a 32-byte random token
 	tokenBytes := make([]byte, 32)
 	if _, err := randRead(tokenBytes); err != nil {
 		return "", "", err
 	}
 	token := hex.EncodeToString(tokenBytes)
 
-	// 生成6位验证码
+	// Generate a 6-digit verification code
 	code := generateVerificationCode()
 
-	// 存储（30分钟有效）
+	// Store it (valid for 30 minutes)
 	data := &ResetTokenData{
 		UserID:    userID,
 		Email:     email,
@@ -79,13 +79,13 @@ func GenerateResetToken(userID, email string) (string, string, error) {
 	resetTokenStore[token] = data
 	resetTokenMu.Unlock()
 
-	// 清理过期令牌
+	// Clean up expired tokens
 	go cleanupExpiredTokens()
 
 	return token, code, nil
 }
 
-// ValidateResetToken 验证重置令牌
+// ValidateResetToken validates a reset token
 func ValidateResetToken(token string) (*ResetTokenData, error) {
 	resetTokenMu.Lock()
 	defer resetTokenMu.Unlock()
@@ -103,7 +103,7 @@ func ValidateResetToken(token string) (*ResetTokenData, error) {
 	return data, nil
 }
 
-// ValidateResetCode 验证重置验证码
+// ValidateResetCode validates a reset verification code
 func ValidateResetCode(token, code string) (*ResetTokenData, error) {
 	data, err := ValidateResetToken(token)
 	if err != nil {
@@ -117,7 +117,7 @@ func ValidateResetCode(token, code string) (*ResetTokenData, error) {
 	return data, nil
 }
 
-// ConsumeResetToken 消费重置令牌（验证后删除）
+// ConsumeResetToken consumes a reset token (delete it after validation)
 func ConsumeResetToken(token string) bool {
 	resetTokenMu.Lock()
 	defer resetTokenMu.Unlock()
@@ -137,7 +137,7 @@ func ConsumeResetToken(token string) bool {
 	return true
 }
 
-// cleanupExpiredTokens 清理过期令牌
+// cleanupExpiredTokens cleans up expired tokens
 func cleanupExpiredTokens() {
 	now := time.Now()
 
@@ -150,23 +150,23 @@ func cleanupExpiredTokens() {
 	}
 }
 
-// GetEmailConfig 获取邮件配置（优先使用配置文件，否则回退到环境变量）
+// GetEmailConfig returns the email configuration (config file preferred, falling back to environment variables)
 func GetEmailConfig() *config.EmailConfig {
 	emailConfigMutex.RLock()
 	defer emailConfigMutex.RUnlock()
 
-	// 如果已通过配置文件设置，直接返回
+	// If already configured via config file, return it directly
 	if emailConfig != nil && emailConfig.Enabled {
 		cfg := *emailConfig
 		cfg.BaseURL = normalizeBaseURL(cfg.BaseURL)
 		return &cfg
 	}
 
-	// 回退到环境变量（保持向后兼容）
+	// Fall back to environment variables (kept for backwards compatibility)
 	smtpUser := os.Getenv("SMTP_USER")
 	smtpPass := os.Getenv("SMTP_PASS")
 	if smtpUser == "" || smtpPass == "" {
-		return nil // 邮件未配置
+		return nil // email not configured
 	}
 
 	return &config.EmailConfig{
@@ -196,16 +196,16 @@ func parseInt(s string) int {
 	return i
 }
 
-// SendPasswordResetEmail 发送密码重置邮件
+// SendPasswordResetEmail sends a password reset email
 func SendPasswordResetEmail(email, username, code, token string) error {
 	cfg := GetEmailConfig()
 
-	// 检查邮件配置
+	// Check the email configuration
 	if cfg == nil || !cfg.Enabled || cfg.SMTP == nil || cfg.SMTP.Username == "" || cfg.SMTP.Password == "" {
 		return ErrEmailNotConfigured
 	}
 
-	// 构建邮件内容
+	// Build the email content
 	subject := "重置您的 Cockpit 密码"
 	baseURL := normalizeBaseURL(cfg.BaseURL)
 	if baseURL == "" {
@@ -243,18 +243,18 @@ func SendPasswordResetEmail(email, username, code, token string) error {
 </html>
 `, username, code, resetURL, resetURL)
 
-	// 发送邮件
+	// Send the email
 	return sendEmail(cfg, []string{email}, subject, body)
 }
 
-// sendEmail 发送邮件
+// sendEmail sends an email
 func sendEmail(cfg *config.EmailConfig, to []string, subject, htmlBody string) error {
 	smtpCfg := cfg.SMTP
 	auth := smtp.PlainAuth("", smtpCfg.Username, smtpCfg.Password, smtpCfg.Host)
 
 	addr := fmt.Sprintf("%s:%d", smtpCfg.Host, smtpCfg.Port)
 
-	// 构建邮件内容
+	// Build the email content
 	var content bytes.Buffer
 	content.WriteString(fmt.Sprintf("From: %s <%s>\r\n", smtpCfg.FromName, smtpCfg.From))
 	content.WriteString(fmt.Sprintf("To: %s\r\n", strings.Join(to, ", ")))
@@ -266,19 +266,19 @@ func sendEmail(cfg *config.EmailConfig, to []string, subject, htmlBody string) e
 	return smtp.SendMail(addr, auth, smtpCfg.From, to, content.Bytes())
 }
 
-// getBaseURL 获取基础 URL（用于生成重置链接）
+// getBaseURL returns the base URL (used to build reset links)
 func getBaseURL() string {
 	if baseURL := os.Getenv("BASE_URL"); baseURL != "" {
 		return normalizeBaseURL(baseURL)
 	}
-	return "http://localhost:9000" // 默认本地地址
+	return "http://localhost:9000" // default local address
 }
 
 func normalizeBaseURL(baseURL string) string {
 	return strings.TrimSuffix(baseURL, "/")
 }
 
-// MaskEmail 脱敏邮箱地址
+// MaskEmail masks an email address
 func MaskEmail(email string) string {
 	parts := strings.Split(email, "@")
 	if len(parts) != 2 {
@@ -291,24 +291,24 @@ func MaskEmail(email string) string {
 		return email
 	}
 
-	// 只显示首字母和最后一位，中间用***代替
+	// Show only the first and last characters, replacing the middle with ***
 	maskedUsername := string(username[0]) + "***" + string(username[len(username)-1])
 	return maskedUsername + "@" + domain
 }
 
-// ForgotPasswordRequest 忘记密码请求
+// ForgotPasswordRequest forgot password request
 type ForgotPasswordRequest struct {
 	Username string `json:"username"`
 }
 
-// ForgotPasswordResponse 忘记密码响应
+// ForgotPasswordResponse forgot password response
 type ForgotPasswordResponse struct {
 	Message string `json:"message"`
 }
 
-// ResetPasswordRequest 重置密码请求
+// ResetPasswordRequest reset password request
 type ResetPasswordRequest struct {
 	Token       string `json:"token"`
-	Code        string `json:"code"` // 可选，用于验证码验证
+	Code        string `json:"code"` // optional, used for verification code validation
 	NewPassword string `json:"new_password"`
 }

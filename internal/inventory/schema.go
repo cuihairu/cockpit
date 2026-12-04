@@ -9,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Inventory 基础设施清单
+// Inventory infrastructure inventory
 type Inventory struct {
 	Version          string                      `yaml:"version"`
 	Metadata         Metadata                    `yaml:"metadata,omitempty"`
@@ -23,14 +23,14 @@ type Inventory struct {
 	Storages         map[string]*Storage         `yaml:"storages,omitempty"`
 }
 
-// Metadata 元数据
+// Metadata metadata
 type Metadata struct {
 	Name        string            `yaml:"name,omitempty"`
 	Description string            `yaml:"description,omitempty"`
 	Labels      map[string]string `yaml:"labels,omitempty"`
 }
 
-// Region 地域
+// Region geography region
 type Region struct {
 	ID          string            `yaml:"id"`
 	Name        string            `yaml:"name,omitempty"`
@@ -39,17 +39,17 @@ type Region struct {
 	Zones       map[string]*Zone  `yaml:"zones,omitempty"`
 }
 
-// Zone 可用区
+// Zone availability zone
 type Zone struct {
 	ID          string            `yaml:"id"`
 	Name        string            `yaml:"name,omitempty"`
 	Description string            `yaml:"description,omitempty"`
 	Labels      map[string]string `yaml:"labels,omitempty"`
-	Endpoints   []string          `yaml:"endpoints,omitempty"` // API 端点
+	Endpoints   []string          `yaml:"endpoints,omitempty"` // API endpoints
 	Agents      map[string]*Agent `yaml:"agents,omitempty"`
 }
 
-// Agent Agent 定义
+// Agent Agent definition
 type Agent struct {
 	ID           string            `yaml:"id"`
 	Name         string            `yaml:"name,omitempty"`
@@ -58,24 +58,24 @@ type Agent struct {
 	Port         int               `yaml:"port,omitempty"`
 	Labels       map[string]string `yaml:"labels,omitempty"`
 	Capabilities []string          `yaml:"capabilities,omitempty"` // pve, docker, openwrt, etc
-	Config       map[string]any    `yaml:"config,omitempty"`       // Agent 特定配置
+	Config       map[string]any    `yaml:"config,omitempty"`       // Agent specific config
 }
 
-// Domain 域名定义
+// Domain domain name definition
 type Domain struct {
 	ID           string            `yaml:"id"`
 	Domain       string            `yaml:"domain"`
 	Provider     string            `yaml:"provider,omitempty"` // cloudflare, godaddy, etc
-	Agent        string            `yaml:"agent,omitempty"`    // 关联 Agent ID
+	Agent        string            `yaml:"agent,omitempty"`    // associated Agent ID
 	AutoRenew    bool              `yaml:"autoRenew,omitempty"`
 	Labels       map[string]string `yaml:"labels,omitempty"`
 	Certificates []*Certificate    `yaml:"certificates,omitempty"`
 }
 
-// Certificate 证书定义
+// Certificate certificate definition
 type Certificate struct {
 	ID              string            `yaml:"id"`
-	Domain          string            `yaml:"domain"`             // 或引用 domains 中的 key
+	Domain          string            `yaml:"domain"`             // or a key referencing one in domains
 	Provider        string            `yaml:"provider,omitempty"` // letsencrypt, zerossl, etc
 	Agent           string            `yaml:"agent,omitempty"`
 	AutoRenew       bool              `yaml:"autoRenew,omitempty"`
@@ -83,12 +83,12 @@ type Certificate struct {
 	Labels          map[string]string `yaml:"labels,omitempty"`
 }
 
-// Ref 资源引用 (使用 Ref 关联其他资源)
+// Ref resource reference (use Ref to link to other resources)
 type Ref struct {
-	Ref string `yaml:"$ref"` // 引用路径，如 "regions.home.zone-a.servers.pve01"
+	Ref string `yaml:"$ref"` // reference path, e.g. "regions.home.zone-a.servers.pve01"
 }
 
-// Template 模板定义
+// Template template definition
 type Template struct {
 	ID          string            `yaml:"id"`
 	Description string            `yaml:"description,omitempty"`
@@ -96,7 +96,7 @@ type Template struct {
 	Spec        map[string]any    `yaml:"spec"`
 }
 
-// ComputeInstance 计算资源 (在 Zone 下定义)
+// ComputeInstance compute resource (defined under Zone)
 type ComputeInstance struct {
 	ID       string            `yaml:"id"`
 	Name     string            `yaml:"name"`
@@ -114,7 +114,7 @@ type ComputeInstance struct {
 	Tags     []string          `yaml:"tags,omitempty"`
 }
 
-// Service 服务定义
+// Service service definition
 type Service struct {
 	ID       string            `yaml:"id"`
 	Name     string            `yaml:"name"`
@@ -124,18 +124,18 @@ type Service struct {
 	Zone     string            `yaml:"zone,omitempty"`
 	URL      string            `yaml:"url,omitempty"`
 	Endpoint *Endpoint         `yaml:"endpoint,omitempty"`
-	Interval int               `yaml:"interval,omitempty"` // 检查间隔（秒）
+	Interval int               `yaml:"interval,omitempty"` // check interval (seconds)
 	Labels   map[string]string `yaml:"labels,omitempty"`
 }
 
-// Endpoint 端点定义
+// Endpoint endpoint definition
 type Endpoint struct {
 	Host string `yaml:"host"`
 	Port int    `yaml:"port"`
 	Path string `yaml:"path,omitempty"`
 }
 
-// Gateway 网关定义
+// Gateway gateway definition
 type Gateway struct {
 	ID       string            `yaml:"id"`
 	Name     string            `yaml:"name"`
@@ -149,7 +149,7 @@ type Gateway struct {
 	Labels   map[string]string `yaml:"labels,omitempty"`
 }
 
-// Storage 存储定义
+// Storage storage definition
 type Storage struct {
 	ID     string            `yaml:"id"`
 	Name   string            `yaml:"name"`
@@ -161,7 +161,7 @@ type Storage struct {
 	Labels map[string]string `yaml:"labels,omitempty"`
 }
 
-// ParseFile 解析 inventory 文件
+// ParseFile parses an inventory file
 func ParseFile(path string) (*Inventory, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -170,14 +170,14 @@ func ParseFile(path string) (*Inventory, error) {
 	return Parse(data)
 }
 
-// Parse 解析 inventory YAML
+// Parse parses inventory YAML
 func Parse(data []byte) (*Inventory, error) {
 	var inv Inventory
 	if err := yaml.Unmarshal(data, &inv); err != nil {
 		return nil, fmt.Errorf("unmarshal yaml: %w", err)
 	}
 
-	// 验证
+	// validate
 	if err := inv.Validate(); err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
 	}
@@ -185,9 +185,9 @@ func Parse(data []byte) (*Inventory, error) {
 	return &inv, nil
 }
 
-// Validate 验证 inventory 配置
+// Validate validates the inventory configuration
 func (i *Inventory) Validate() error {
-	// 检查版本
+	// check the version
 	if i.Version == "" {
 		return fmt.Errorf("version is required")
 	}
@@ -195,7 +195,7 @@ func (i *Inventory) Validate() error {
 		return fmt.Errorf("unsupported version: %s", i.Version)
 	}
 
-	// 验证域名
+	// validate domains
 	for id, domain := range i.Domains {
 		if domain == nil {
 			continue
@@ -206,21 +206,21 @@ func (i *Inventory) Validate() error {
 		}
 	}
 
-	// 验证地域
+	// validate regions
 	for regionID, region := range i.Regions {
 		if region == nil {
 			continue
 		}
 		region.ID = regionID
 
-		// 验证可用区
+		// validate zones
 		for zoneID, zone := range region.Zones {
 			if zone == nil {
 				continue
 			}
 			zone.ID = zoneID
 
-			// 验证 Agent
+			// validate Agents
 			for agentID, agent := range zone.Agents {
 				if agent == nil {
 					continue
@@ -236,8 +236,8 @@ func (i *Inventory) Validate() error {
 	return nil
 }
 
-// ResolveRef 解析引用路径
-// 支持的路径格式:
+// ResolveRef resolves a reference path
+// Supported path formats:
 // - "regions.<region>.zones.<zone>.agents.<agent>"
 // - "domains.<domain>"
 func (i *Inventory) ResolveRef(refPath string) (any, error) {
@@ -294,7 +294,7 @@ func (i *Inventory) resolveRegionRef(parts []string) (any, error) {
 	return region, nil
 }
 
-// GetAgents 获取所有 Agent
+// GetAgents gets all Agents
 func (i *Inventory) GetAgents() map[string]*AgentLocation {
 	agents := make(map[string]*AgentLocation)
 
@@ -318,7 +318,7 @@ func (i *Inventory) GetAgents() map[string]*AgentLocation {
 	return agents
 }
 
-// AgentLocation 带位置信息的 Agent
+// AgentLocation Agent with location information
 type AgentLocation struct {
 	*Agent
 	Region     string
@@ -327,7 +327,7 @@ type AgentLocation struct {
 	ZoneName   string
 }
 
-// GetDomains 获取所有域名
+// GetDomains gets all domains
 func (i *Inventory) GetDomains() []*Domain {
 	domains := make([]*Domain, 0, len(i.Domains))
 	for _, domain := range i.Domains {
@@ -338,7 +338,7 @@ func (i *Inventory) GetDomains() []*Domain {
 	return domains
 }
 
-// GetCertificates 获取所有证书
+// GetCertificates gets all certificates
 func (i *Inventory) GetCertificates() []*Certificate {
 	certs := make([]*Certificate, 0)
 	for _, domain := range i.Domains {
@@ -354,7 +354,7 @@ func (i *Inventory) GetCertificates() []*Certificate {
 	return certs
 }
 
-// GetComputeInstances 获取所有计算实例
+// GetComputeInstances gets all compute instances
 func (i *Inventory) GetComputeInstances() []*ComputeInstance {
 	instances := make([]*ComputeInstance, 0, len(i.ComputeInstances))
 	for _, inst := range i.ComputeInstances {
@@ -365,7 +365,7 @@ func (i *Inventory) GetComputeInstances() []*ComputeInstance {
 	return instances
 }
 
-// GetServices 获取所有服务
+// GetServices gets all services
 func (i *Inventory) GetServices() []*Service {
 	services := make([]*Service, 0, len(i.Services))
 	for _, svc := range i.Services {
@@ -376,7 +376,7 @@ func (i *Inventory) GetServices() []*Service {
 	return services
 }
 
-// GetGateways 获取所有网关
+// GetGateways gets all gateways
 func (i *Inventory) GetGateways() []*Gateway {
 	gateways := make([]*Gateway, 0, len(i.Gateways))
 	for _, gw := range i.Gateways {
@@ -387,7 +387,7 @@ func (i *Inventory) GetGateways() []*Gateway {
 	return gateways
 }
 
-// GetStorages 获取所有存储
+// GetStorages gets all storages
 func (i *Inventory) GetStorages() []*Storage {
 	storages := make([]*Storage, 0, len(i.Storages))
 	for _, st := range i.Storages {
@@ -398,9 +398,9 @@ func (i *Inventory) GetStorages() []*Storage {
 	return storages
 }
 
-// Write 写入 inventory 到文件
+// Write writes the inventory to a file
 func (i *Inventory) Write(path string) error {
-	// 确保目录存在
+	// make sure the directory exists
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("create directory: %w", err)
@@ -414,7 +414,7 @@ func (i *Inventory) Write(path string) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-// Merge 合并另一个 inventory
+// Merge merges another inventory
 func (i *Inventory) Merge(other *Inventory) {
 	if other == nil {
 		return
@@ -445,7 +445,7 @@ func (i *Inventory) Merge(other *Inventory) {
 	}
 }
 
-// LoadDir 加载目录下的所有 inventory 文件
+// LoadDir loads all inventory files in a directory
 func LoadDir(dir string) (*Inventory, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

@@ -13,11 +13,11 @@ import (
 	"github.com/cuihairu/cockpit/internal/protocol"
 )
 
-// connCleanupInterval 空闲连接清理周期。包级变量仅为测试可注入，
-// 默认值即生产取值
+// connCleanupInterval is the idle connection cleanup period. The package-level var exists only for test injection,
+// the default is the production value
 var connCleanupInterval = 30 * time.Second
 
-// Manager 远程连接管理器
+// Manager is the remote connection manager
 type Manager struct {
 	connections map[string]*Connection // connID -> Connection
 	mu          sync.RWMutex
@@ -25,7 +25,7 @@ type Manager struct {
 	cancel      context.CancelFunc
 }
 
-// Connection 远程连接会话
+// Connection is a remote connection session
 type Connection struct {
 	ID         string
 	Protocol   protocol.RemoteProtocol
@@ -38,7 +38,7 @@ type Connection struct {
 	closed     atomic.Bool
 }
 
-// NewManager 创建远程连接管理器
+// NewManager creates a remote connection manager
 func NewManager() *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
@@ -48,14 +48,14 @@ func NewManager() *Manager {
 	}
 }
 
-// Start 启动连接管理器
+// Start starts the connection manager
 func (m *Manager) Start() error {
-	// 启动清理协程
+	// start the cleanup goroutine
 	go m.cleanupLoop()
 	return nil
 }
 
-// Stop 停止连接管理器
+// Stop stops the connection manager
 func (m *Manager) Stop() {
 	m.cancel()
 
@@ -68,7 +68,7 @@ func (m *Manager) Stop() {
 	m.connections = make(map[string]*Connection)
 }
 
-// CreateConnection 创建新连接
+// CreateConnection creates a new connection
 func (m *Manager) CreateConnection(connID string, protocol protocol.RemoteProtocol, target string, timeout time.Duration) (*Connection, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -77,7 +77,7 @@ func (m *Manager) CreateConnection(connID string, protocol protocol.RemoteProtoc
 		return nil, fmt.Errorf("connection %s already exists", connID)
 	}
 
-	// 连接到目标服务
+	// connect to the target service
 	targetConn, err := net.DialTimeout("tcp", target, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("connect to target %s failed: %w", target, err)
@@ -99,7 +99,7 @@ func (m *Manager) CreateConnection(connID string, protocol protocol.RemoteProtoc
 	return conn, nil
 }
 
-// GetConnection 获取连接
+// GetConnection gets a connection
 func (m *Manager) GetConnection(connID string) (*Connection, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -108,7 +108,7 @@ func (m *Manager) GetConnection(connID string) (*Connection, bool) {
 	return conn, exists
 }
 
-// CloseConnection 关闭连接
+// CloseConnection closes a connection
 func (m *Manager) CloseConnection(connID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -126,7 +126,7 @@ func (m *Manager) CloseConnection(connID string) error {
 	return nil
 }
 
-// SetClientConn 设置客户端连接
+// SetClientConn sets the client connection
 func (c *Connection) SetClientConn(conn net.Conn) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -135,7 +135,7 @@ func (c *Connection) SetClientConn(conn net.Conn) {
 	c.LastActive = time.Now()
 }
 
-// HandleData 处理数据转发
+// HandleData handles data forwarding
 func (c *Connection) HandleData(data []byte, fromClient bool) error {
 	c.mu.Lock()
 	c.LastActive = time.Now()
@@ -161,16 +161,16 @@ func (c *Connection) HandleData(data []byte, fromClient bool) error {
 	return nil
 }
 
-// StartForwarding 开始数据转发（双向）
+// StartForwarding starts data forwarding (bidirectional)
 func (c *Connection) StartForwarding() {
-	// 客户端 -> 目标
+	// client -> target
 	go c.forward(c.ClientConn, c.TargetConn, true)
 
-	// 目标 -> 客户端
+	// target -> client
 	go c.forward(c.TargetConn, c.ClientConn, false)
 }
 
-// forward 单向数据转发
+// forward forwards data in one direction
 func (c *Connection) forward(src, dst net.Conn, toTarget bool) {
 	defer c.Close()
 
@@ -197,10 +197,10 @@ func (c *Connection) forward(src, dst net.Conn, toTarget bool) {
 	}
 }
 
-// Close 关闭连接
+// Close closes the connection
 func (c *Connection) Close() error {
 	if !c.closed.CompareAndSwap(false, true) {
-		return nil // 已关闭
+		return nil // already closed
 	}
 
 	if c.ClientConn != nil {
@@ -213,7 +213,7 @@ func (c *Connection) Close() error {
 	return nil
 }
 
-// cleanupLoop 清理空闲连接
+// cleanupLoop cleans up idle connections
 func (m *Manager) cleanupLoop() {
 	ticker := time.NewTicker(connCleanupInterval)
 	defer ticker.Stop()
@@ -228,7 +228,7 @@ func (m *Manager) cleanupLoop() {
 	}
 }
 
-// cleanupIdle 清理空闲超过 5 分钟的连接
+// cleanupIdle cleans up connections idle for over 5 minutes
 func (m *Manager) cleanupIdle() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -243,7 +243,7 @@ func (m *Manager) cleanupIdle() {
 	}
 }
 
-// GetStats 获取统计信息
+// GetStats gets statistics
 func (m *Manager) GetStats() map[string]interface{} {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

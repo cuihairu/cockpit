@@ -1,42 +1,42 @@
-// Package oob 定义带外管理（Out-of-Band）的统一能力模型与 Provider 抽象。
-// 设计依据：docs/review/oob-management-2026-10-20.md（三路线统一 + 三态分离）。
-// 边界：本包只做模型/注册/发现聚合，不含任何厂商协议实现（AMT/DASH/Redfish 片再接）。
+// Package oob defines the unified capability model and Provider abstraction for Out-of-Band management.
+// Design basis: docs/review/oob-management-2026-10-20.md (three-path unification + three-state separation).
+// Boundary: this package only does model/registration/discovery aggregation; it contains no vendor protocol implementations (AMT/DASH/Redfish slices come next).
 package oob
 
 import "context"
 
-// Capability 是统一操作面的带外能力项。
+// Capability is an OOB capability item on the unified operation surface.
 type Capability string
 
 const (
-	// CapabilityPower 远程电源（开机/关机/重启/强制断电）。
+	// CapabilityPower remote power (on/off/reset/force-power-off).
 	CapabilityPower Capability = "power"
-	// CapabilityInventory 硬件清单查询（带外通道读取）。
+	// CapabilityInventory hardware inventory query (read over the OOB channel).
 	CapabilityInventory Capability = "inventory"
-	// CapabilityBIOS BIOS 级远程管理。
+	// CapabilityBIOS BIOS-level remote management.
 	CapabilityBIOS Capability = "bios"
-	// CapabilityConsole 带外图形 KVM/串口控制台。
+	// CapabilityConsole OOB graphical KVM / serial console.
 	CapabilityConsole Capability = "console"
-	// CapabilityBoot 远程启动介质/启动顺序控制。
+	// CapabilityBoot boot media / boot order control.
 	CapabilityBoot Capability = "boot"
-	// CapabilityRecovery 崩溃后恢复（远程恢复/擦除）。
+	// CapabilityRecovery recovery after a crash (remote recovery/wipe).
 	CapabilityRecovery Capability = "recovery"
 )
 
-// State 是一项能力的三态分离结论：硬件支持 ≠ 已启用 ≠ 当前可达。
-// 布尔仅为存储形态，语义必须由检测与验证产生，禁止厂商宣称直填。
+// State is the three-state separation conclusion for one capability: hardware-supported ≠ enabled ≠ currently-reachable.
+// The boolean is only a storage form; semantics must be produced by detection and verification, and must not be filled directly from vendor claims.
 type State struct {
-	Supported bool `json:"supported"` // 固件/硬件支持
-	Enabled   bool `json:"enabled"`   // 已启用（BIOS/Provisioning 后）
-	Reachable bool `json:"reachable"` // 当前可达（管理引擎在线、网络通）
+	Supported bool `json:"supported"` // firmware/hardware supported
+	Enabled   bool `json:"enabled"`   // enabled (after BIOS/Provisioning)
+	Reachable bool `json:"reachable"` // currently reachable (management engine online, network up)
 }
 
-// Usable 三态齐备才算可用。
+// Usable is usable only when all three states are present.
 func (s State) Usable() bool {
 	return s.Supported && s.Enabled && s.Reachable
 }
 
-// rank 给三态一个全序用于合并仲裁：usable > 只到 reachable > 只到 enabled > 只到 supported > 无。
+// rank gives the three states a total order for merge arbitration: usable > reachable-only > enabled-only > supported-only > none.
 func (s State) rank() int {
 	switch {
 	case s.Usable():
@@ -52,27 +52,27 @@ func (s State) rank() int {
 	}
 }
 
-// DeviceInfo 是一次探测产出的设备带外画像。
+// DeviceInfo is the OOB device profile produced by one probe.
 type DeviceInfo struct {
-	// Architecture 与 CPU 架构解耦探测（amd64/arm64 等），不由架构推断能力。
+	// Architecture is detected decoupled from the CPU architecture (amd64/arm64, etc.); capabilities are not inferred from the architecture.
 	Architecture string               `json:"architecture,omitempty"`
 	Provider     string               `json:"provider"`
 	Capabilities map[Capability]State `json:"capabilities"`
-	// Discovered 表示本 Provider 的发现协议返回了一个明确的发现响应
-	// （如 WS-Management Identify 成功且产品匹配）。401/403 端点可达但
-	// 无凭据时为空能力集且 Discovered=false：这是「可达未定」，不是
-	// 已发现——调用方据此区分 Present 与 Unknown，不把 401/403 当 Present。
+	// Discovered means this Provider's discovery protocol returned a definite discovery
+	// response (e.g. WS-Management Identify succeeded and the product matched). On 401/403 the
+	// endpoint is reachable but without credentials it yields an empty capability set and
+	// Discovered=false: this is "reachable but undetermined", not discovered — the caller uses it to distinguish Present from Unknown and not treat 401/403 as Present.
 	Discovered bool `json:"discovered,omitempty"`
 }
 
-// Target 是探测目标（地址 + 可选按 Provider 的定位信息）。
+// Target is the probe target (address + optional per-Provider location hints).
 type Target struct {
 	Address string            `json:"address"`
 	Hints   map[string]string `json:"hints,omitempty"`
 }
 
-// Provider 是一条带外路线的最小公共面（AMT/DASH/Redfish/IP-KVM/OpenWrt 各为一个实现）。
-// Probe 只做发现与状态核实；电源等操作面在各自实现片中扩展，不在本包预设。
+// Provider is the minimal common surface of one OOB path (AMT/DASH/Redfish/IP-KVM/OpenWrt each get one implementation).
+// Probe only does discovery and status verification; other operations like power are extended in their own implementation slices, not preset in this package.
 type Provider interface {
 	Name() string
 	Probe(ctx context.Context, target Target) (DeviceInfo, error)

@@ -13,42 +13,42 @@ func init() {
 	Register(&HardwareDetector{})
 }
 
-// 探测路径做成包级变量仅为测试可注入（cov_* 测试指向临时目录），
-// 默认值即生产取值。
+// The probe paths are package-level vars only so tests can inject them (cov_* tests point at temp dirs);
+// the defaults are production values.
 var (
 	thermalSysPath = "/sys/class/thermal"
 	usbDevPath     = "/dev/usb"
 	sysBlockPath   = "/sys/block"
 )
 
-// HardwareDetector 硬件监控检测器
+// HardwareDetector is the hardware monitoring detector
 type HardwareDetector struct{}
 
-// Name 检测器名称
+// Name is the detector name
 func (d *HardwareDetector) Name() string {
 	return "hardware-monitor"
 }
 
-// Priority 检测优先级
+// Priority is the detection priority
 func (d *HardwareDetector) Priority() int {
 	return 30
 }
 
-// Detect 检测硬件监控能力
+// Detect detects hardware monitoring capabilities
 func (d *HardwareDetector) Detect() (*protocol.Capability, error) {
 	features := make(map[string]any)
 
-	// 1. 检测 SMART 支持
+	// 1. check SMART support
 	if d.hasSmartctl() {
 		features["smart"] = true
 	}
 
-	// 2. 检测温度监控
+	// 2. check temperature monitoring
 	if d.hasTempSensors() {
 		features["temperature"] = true
 	}
 
-	// 3. 检测 UPS 支持
+	// 3. check UPS support
 	if d.hasUPS() {
 		features["ups"] = true
 	}
@@ -63,20 +63,20 @@ func (d *HardwareDetector) Detect() (*protocol.Capability, error) {
 	}, nil
 }
 
-// hasSmartctl 检测是否有 smartctl 工具
+// hasSmartctl reports whether the smartctl tool exists
 func (d *HardwareDetector) hasSmartctl() bool {
 	_, err := exec.LookPath("smartctl")
 	if err != nil {
 		return false
 	}
-	// 尝试运行一次验证
+	// try running it once to verify
 	cmd := exec.Command("smartctl", "--version")
 	return cmd.Run() == nil
 }
 
-// hasTempSensors 检测温度传感器
+// hasTempSensors reports whether temperature sensors exist
 func (d *HardwareDetector) hasTempSensors() bool {
-	// 检查 /sys/class/thermal
+	// check /sys/class/thermal
 	if entries, err := os.ReadDir(thermalSysPath); err == nil {
 		for _, entry := range entries {
 			if strings.HasPrefix(entry.Name(), "thermal_zone") {
@@ -85,7 +85,7 @@ func (d *HardwareDetector) hasTempSensors() bool {
 		}
 	}
 
-	// 检查 lm-sensors
+	// check lm-sensors
 	_, err := exec.LookPath("sensors")
 	if err == nil {
 		cmd := exec.Command("sensors")
@@ -95,21 +95,21 @@ func (d *HardwareDetector) hasTempSensors() bool {
 	return false
 }
 
-// hasUPS 检测 UPS 支持
+// hasUPS reports whether UPS support exists
 func (d *HardwareDetector) hasUPS() bool {
-	// 检查 apcupsd
+	// check apcupsd
 	_, err := exec.LookPath("apcaccess")
 	if err == nil {
 		return true
 	}
 
-	// 检查 NUT (Network UPS Tools)
+	// check NUT (Network UPS Tools)
 	_, err = exec.LookPath("upsc")
 	if err == nil {
 		return true
 	}
 
-	// 检查 /dev/usb 设备
+	// check /dev/usb devices
 	if _, err := os.Stat(usbDevPath); err == nil {
 		entries, _ := os.ReadDir(usbDevPath)
 		for _, entry := range entries {
@@ -123,24 +123,24 @@ func (d *HardwareDetector) hasUPS() bool {
 	return false
 }
 
-// GetDisks 获取磁盘列表（用于 SMART 监控）
+// GetDisks gets the disk list (for SMART monitoring)
 func GetDisks() ([]string, error) {
 	var disks []string
 
-	// 扫描 /sys/block
+	// scan /sys/block
 	entries, err := os.ReadDir(sysBlockPath)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, entry := range entries {
-		// 跳过 loop 设备和 CD-ROM
+		// skip loop devices and CD-ROM
 		if strings.HasPrefix(entry.Name(), "loop") ||
 			strings.HasPrefix(entry.Name(), "sr") {
 			continue
 		}
 
-		// 检查是否是物理设备
+		// check whether it is a physical device
 		devicePath := filepath.Join(sysBlockPath, entry.Name())
 		if _, err := os.Stat(filepath.Join(devicePath, "device")); err == nil {
 			disks = append(disks, "/dev/"+entry.Name())

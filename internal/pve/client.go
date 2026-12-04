@@ -12,25 +12,25 @@ import (
 	"time"
 )
 
-// Client Proxmox VE API 客户端
+// Client Proxmox VE API client
 type Client struct {
 	endpoint    string
 	tokenID     string
 	tokenSecret string
 	httpClient  *http.Client
-	node        string // 默认节点，可选
+	node        string // default node, optional
 }
 
-// Config PVE 配置
+// Config PVE configuration
 type Config struct {
 	Endpoint    string
 	TokenID     string
 	TokenSecret string
-	Node        string // 可选，用于简化调用
-	InsecureTLS bool   // 是否跳过 TLS 验证
+	Node        string // optional, simplifies calls
+	InsecureTLS bool   // whether to skip TLS verification
 }
 
-// NewClient 创建 PVE 客户端
+// NewClient creates a PVE client
 func NewClient(cfg Config) *Client {
 	return &Client{
 		endpoint:    strings.TrimSuffix(cfg.Endpoint, "/"),
@@ -48,7 +48,7 @@ func NewClient(cfg Config) *Client {
 	}
 }
 
-// doRequest 执行 HTTP 请求
+// doRequest performs the HTTP request
 func (c *Client) doRequest(method, path string, body []byte) ([]byte, error) {
 	url := c.endpoint + path
 
@@ -62,7 +62,7 @@ func (c *Client) doRequest(method, path string, body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 
-	// 设置认证头
+	// set the authorization header
 	req.Header.Set("Authorization", "PVEAPIToken="+c.tokenID+"="+c.tokenSecret)
 	req.Header.Set("Content-Type", "application/json")
 
@@ -84,12 +84,12 @@ func (c *Client) doRequest(method, path string, body []byte) ([]byte, error) {
 	return respBody, nil
 }
 
-// get 执行 GET 请求
+// get performs a GET request
 func (c *Client) get(path string) ([]byte, error) {
 	return c.doRequest("GET", path, nil)
 }
 
-// post 执行 POST 请求
+// post performs a POST request
 func (c *Client) post(path string, body interface{}) ([]byte, error) {
 	jsonBody, err := json.Marshal(body)
 	if err != nil {
@@ -98,7 +98,7 @@ func (c *Client) post(path string, body interface{}) ([]byte, error) {
 	return c.doRequest("POST", path, jsonBody)
 }
 
-// put 执行 PUT 请求
+// put performs a PUT request
 func (c *Client) put(path string, body interface{}) ([]byte, error) {
 	jsonBody, err := json.Marshal(body)
 	if err != nil {
@@ -107,14 +107,14 @@ func (c *Client) put(path string, body interface{}) ([]byte, error) {
 	return c.doRequest("PUT", path, jsonBody)
 }
 
-// del 执行 DELETE 请求
+// del performs a DELETE request
 func (c *Client) del(path string) ([]byte, error) {
 	return c.doRequest("DELETE", path, nil)
 }
 
-// ============ 节点相关 ============
+// ============ node related ============
 
-// Node 节点信息
+// Node node information
 type Node struct {
 	Node    string `json:"node"`
 	Status  string `json:"status"`
@@ -129,7 +129,7 @@ type Node struct {
 	Level   string
 }
 
-// ListNodes 列出所有节点
+// ListNodes lists all nodes
 func (c *Client) ListNodes() ([]Node, error) {
 	body, err := c.get("/api2/json/nodes")
 	if err != nil {
@@ -146,7 +146,7 @@ func (c *Client) ListNodes() ([]Node, error) {
 	return resp.Data, nil
 }
 
-// GetNodeStatus 获取节点状态
+// GetNodeStatus fetches node status
 func (c *Client) GetNodeStatus(node string) (*Node, error) {
 	body, err := c.get(fmt.Sprintf("/api2/json/nodes/%s/status", node))
 	if err != nil {
@@ -163,9 +163,9 @@ func (c *Client) GetNodeStatus(node string) (*Node, error) {
 	return &resp.Data, nil
 }
 
-// ============ 虚拟机相关 ============
+// ============ virtual machine related ============
 
-// VM 虚拟机信息
+// VM virtual machine information
 type VM struct {
 	VMID      int    `json:"vmid"`
 	Name      string `json:"name"`
@@ -190,7 +190,7 @@ type VM struct {
 	PoolID    string `json:"pool"`
 }
 
-// ListVMs 列出虚拟机
+// ListVMs lists virtual machines
 func (c *Client) ListVMs(node string) ([]VM, error) {
 	if node == "" {
 		node = c.node
@@ -214,7 +214,7 @@ func (c *Client) ListVMs(node string) ([]VM, error) {
 	return resp.Data, nil
 }
 
-// GetVM 获取虚拟机详情
+// GetVM fetches virtual machine details
 func (c *Client) GetVM(node string, vmid int) (*VMConfig, error) {
 	if node == "" {
 		node = c.node
@@ -223,7 +223,7 @@ func (c *Client) GetVM(node string, vmid int) (*VMConfig, error) {
 		return nil, fmt.Errorf("node required")
 	}
 
-	// 获取当前状态
+	// fetch the current status
 	body, err := c.get(fmt.Sprintf("/api2/json/nodes/%s/qemu/%d/status/current", node, vmid))
 	if err != nil {
 		return nil, err
@@ -240,7 +240,7 @@ func (c *Client) GetVM(node string, vmid int) (*VMConfig, error) {
 		return nil, fmt.Errorf("parse status: %w", err)
 	}
 
-	// 获取配置
+	// fetch the configuration
 	configBody, err := c.get(fmt.Sprintf("/api2/json/nodes/%s/qemu/%d/config", node, vmid))
 	if err != nil {
 		return nil, err
@@ -261,7 +261,7 @@ func (c *Client) GetVM(node string, vmid int) (*VMConfig, error) {
 	}, nil
 }
 
-// VMConfig 虚拟机完整配置
+// VMConfig full virtual machine configuration
 type VMConfig struct {
 	VM        VM
 	Config    VMConfigData
@@ -269,7 +269,7 @@ type VMConfig struct {
 	QMPStatus string
 }
 
-// VMConfigData 虚拟机配置数据
+// VMConfigData virtual machine configuration data
 type VMConfigData struct {
 	Cores     int    `json:"cores"`
 	CPUType   string `json:"cpu,omitempty"`
@@ -283,7 +283,7 @@ type VMConfigData struct {
 	Sockets   int    `json:"sockets,omitempty"`
 }
 
-// StartVM 启动虚拟机
+// StartVM starts a virtual machine
 func (c *Client) StartVM(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -296,7 +296,7 @@ func (c *Client) StartVM(node string, vmid int) error {
 	return err
 }
 
-// StopVM 停止虚拟机
+// StopVM stops a virtual machine
 func (c *Client) StopVM(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -309,7 +309,7 @@ func (c *Client) StopVM(node string, vmid int) error {
 	return err
 }
 
-// RestartVM 重启虚拟机
+// RestartVM restarts a virtual machine
 func (c *Client) RestartVM(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -322,7 +322,7 @@ func (c *Client) RestartVM(node string, vmid int) error {
 	return err
 }
 
-// SuspendVM 暂停虚拟机
+// SuspendVM suspends a virtual machine
 func (c *Client) SuspendVM(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -335,7 +335,7 @@ func (c *Client) SuspendVM(node string, vmid int) error {
 	return err
 }
 
-// ResumeVM 恢复虚拟机
+// ResumeVM resumes a virtual machine
 func (c *Client) ResumeVM(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -348,9 +348,9 @@ func (c *Client) ResumeVM(node string, vmid int) error {
 	return err
 }
 
-// ============ 容器相关 ============
+// ============ container related ============
 
-// Container LXC 容器信息
+// Container LXC container information
 type Container struct {
 	VMID      int    `json:"vmid"`
 	Name      string `json:"name"`
@@ -367,7 +367,7 @@ type Container struct {
 	Templates int `json:"template"`
 }
 
-// ListContainers 列出容器
+// ListContainers lists containers
 func (c *Client) ListContainers(node string) ([]Container, error) {
 	if node == "" {
 		node = c.node
@@ -391,7 +391,7 @@ func (c *Client) ListContainers(node string) ([]Container, error) {
 	return resp.Data, nil
 }
 
-// GetContainer 获取容器详情
+// GetContainer fetches container details
 func (c *Client) GetContainer(node string, vmid int) (*ContainerConfig, error) {
 	if node == "" {
 		node = c.node
@@ -400,7 +400,7 @@ func (c *Client) GetContainer(node string, vmid int) (*ContainerConfig, error) {
 		return nil, fmt.Errorf("node required")
 	}
 
-	// 获取当前状态
+	// fetch the current status
 	body, err := c.get(fmt.Sprintf("/api2/json/nodes/%s/lxc/%d/status/current", node, vmid))
 	if err != nil {
 		return nil, err
@@ -413,7 +413,7 @@ func (c *Client) GetContainer(node string, vmid int) (*ContainerConfig, error) {
 		return nil, fmt.Errorf("parse status: %w", err)
 	}
 
-	// 获取配置
+	// fetch the configuration
 	configBody, err := c.get(fmt.Sprintf("/api2/json/nodes/%s/lxc/%d/config", node, vmid))
 	if err != nil {
 		return nil, err
@@ -432,13 +432,13 @@ func (c *Client) GetContainer(node string, vmid int) (*ContainerConfig, error) {
 	}, nil
 }
 
-// ContainerConfig 容器完整配置
+// ContainerConfig full container configuration
 type ContainerConfig struct {
 	Container Container
 	Config    map[string]string
 }
 
-// StartContainer 启动容器
+// StartContainer starts a container
 func (c *Client) StartContainer(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -451,7 +451,7 @@ func (c *Client) StartContainer(node string, vmid int) error {
 	return err
 }
 
-// StopContainer 停止容器
+// StopContainer stops a container
 func (c *Client) StopContainer(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -464,7 +464,7 @@ func (c *Client) StopContainer(node string, vmid int) error {
 	return err
 }
 
-// RestartContainer 重启容器
+// RestartContainer restarts a container
 func (c *Client) RestartContainer(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -477,7 +477,7 @@ func (c *Client) RestartContainer(node string, vmid int) error {
 	return err
 }
 
-// ShutdownContainer 关闭容器
+// ShutdownContainer shuts down a container
 func (c *Client) ShutdownContainer(node string, vmid int) error {
 	if node == "" {
 		node = c.node
@@ -490,9 +490,9 @@ func (c *Client) ShutdownContainer(node string, vmid int) error {
 	return err
 }
 
-// ============ 存储相关 ============
+// ============ storage related ============
 
-// Storage 存储信息
+// Storage storage information
 type Storage struct {
 	Storage  string `json:"storage"`
 	Node     string `json:"node"`
@@ -509,7 +509,7 @@ type Storage struct {
 	Status   string
 }
 
-// ListStorage 列出存储
+// ListStorage lists storages
 func (c *Client) ListStorage(node string) ([]Storage, error) {
 	if node == "" {
 		node = c.node
@@ -533,7 +533,7 @@ func (c *Client) ListStorage(node string) ([]Storage, error) {
 	return resp.Data, nil
 }
 
-// GetStorage 获取存储详情
+// GetStorage fetches storage details
 func (c *Client) GetStorage(node, storage string) (*StorageStatus, error) {
 	if node == "" {
 		node = c.node
@@ -557,16 +557,16 @@ func (c *Client) GetStorage(node, storage string) (*StorageStatus, error) {
 	return &resp.Data, nil
 }
 
-// StorageStatus 存储状态
+// StorageStatus storage status
 type StorageStatus struct {
 	Used  int64
 	Avail int64
 	Total int64
 }
 
-// ============ 快照相关 ============
+// ============ snapshot related ============
 
-// Snapshot 快照信息
+// Snapshot snapshot information
 type Snapshot struct {
 	Name        string
 	Snapshot    string
@@ -578,7 +578,7 @@ type Snapshot struct {
 	SnapTime    int64 `json:"snaptime"`
 }
 
-// ListVMSnapshots 列出虚拟机快照
+// ListVMSnapshots lists virtual machine snapshots
 func (c *Client) ListVMSnapshots(node string, vmid int) ([]Snapshot, error) {
 	if node == "" {
 		node = c.node
@@ -602,7 +602,7 @@ func (c *Client) ListVMSnapshots(node string, vmid int) ([]Snapshot, error) {
 	return resp.Data, nil
 }
 
-// CreateVMSnapshot 创建虚拟机快照
+// CreateVMSnapshot creates a virtual machine snapshot
 func (c *Client) CreateVMSnapshot(node string, vmid int, name, desc string) error {
 	if node == "" {
 		node = c.node
@@ -623,7 +623,7 @@ func (c *Client) CreateVMSnapshot(node string, vmid int, name, desc string) erro
 	return err
 }
 
-// DeleteVMSnapshot 删除虚拟机快照
+// DeleteVMSnapshot deletes a virtual machine snapshot
 func (c *Client) DeleteVMSnapshot(node string, vmid int, name string) error {
 	if node == "" {
 		node = c.node
@@ -636,9 +636,9 @@ func (c *Client) DeleteVMSnapshot(node string, vmid int, name string) error {
 	return err
 }
 
-// ============ 网络相关 ============
+// ============ network related ============
 
-// Version 获取版本信息
+// Version fetches version information
 func (c *Client) Version() (*VersionInfo, error) {
 	body, err := c.get("/api2/json/version")
 	if err != nil {
@@ -655,14 +655,14 @@ func (c *Client) Version() (*VersionInfo, error) {
 	return &resp.Data, nil
 }
 
-// VersionInfo 版本信息
+// VersionInfo version information
 type VersionInfo struct {
 	Version string `json:"version"`
 	Release string `json:"release"`
 	Repoid  string `json:"repoid"`
 }
 
-// GetVMID 从字符串解析 VM ID
+// GetVMID parses a VM ID from a string
 func GetVMID(vmid interface{}) (int, error) {
 	switch v := vmid.(type) {
 	case int:

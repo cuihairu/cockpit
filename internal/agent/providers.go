@@ -15,53 +15,53 @@ import (
 	"github.com/cuihairu/cockpit/internal/proxy"
 )
 
-// setupProviders 根据检测到的 capabilities 注册 RPC Provider。
+// setupProviders registers RPC Providers based on detected capabilities.
 //
-// 注册规则：
-//   - SystemProvider：始终注册（内置基础能力）
-//   - DockerProvider：检测到 "docker-api" capability 时注册，host 取自 Capability.Endpoint
-//   - StackProvider：跟随 docker-api capability，另需 linux/darwin + docker compose CLI 可用
-//   - PVEProvider：检测到 "pve-api" capability 且环境变量 PVE_TOKEN_ID / PVE_TOKEN_SECRET 同时存在时注册
-//   - OpenWrtProvider：检测到 "openwrt" capability 且 OPENWRT_HOST/OPENWRT_USER/OPENWRT_PASS 存在时注册
-//   - NginxProvider：检测到 "nginx-proxy" capability（nginx 可执行存在）时注册
-//   - TraefikProvider：检测到 "traefik-proxy" capability（动态目录存在）时注册
-//   - LogsProvider：检测到 "logs" capability（journalctl/docker 至少一个存在）时注册
-//   - DriftProvider：检测到 "drift" capability（nginx/cron/stack 任一存在）时注册，
-//     并向三者注入同一个基线挂钩
+// Registration rules:
+//   - SystemProvider: always registered (built-in basic capability)
+//   - DockerProvider: registered when "docker-api" capability is detected; host from Capability.Endpoint
+//   - StackProvider: follows the docker-api capability, additionally requires linux/darwin + docker compose CLI available
+//   - PVEProvider: registered when "pve-api" capability is detected and env vars PVE_TOKEN_ID / PVE_TOKEN_SECRET both exist
+//   - OpenWrtProvider: registered when "openwrt" capability is detected and OPENWRT_HOST/OPENWRT_USER/OPENWRT_PASS exist
+//   - NginxProvider: registered when "nginx-proxy" capability is detected (nginx executable present)
+//   - TraefikProvider: registered when "traefik-proxy" capability is detected (dynamic directory present)
+//   - LogsProvider: registered when "logs" capability is detected (at least one of journalctl/docker present)
+//   - DriftProvider: registered when "drift" capability is detected (any of nginx/cron/stack present),
+//     and injects the same baseline hook into all three
 //
-// 单个 Provider 初始化失败仅记录日志，不影响 Agent 基础心跳。
+// A single provider failing to initialize only logs, without affecting the Agent's basic heartbeat.
 func (a *Agent) setupProviders() {
 	if a.rpc == nil {
 		return
 	}
 
-	// 漂移基线存储：nginx/cron/stack 写路径挂钩共用一个实例（见 drift-design.md）
+	// drift baseline store: nginx/cron/stack write-path hooks share one instance (see drift-design.md)
 	baseline := rpc.NewDriftBaseline("")
 
-	// 1. SystemProvider 始终注册
+	// 1. SystemProvider always registered
 	a.rpc.RegisterProvider(rpc.NewSystemProvider())
 
-	// 1.5 Backup Provider：Linux 文件打包零外部依赖，无条件注册（与
-	// detectCapabilities 追加 backup capability 的条件一致）
+	// 1.5 Backup Provider: Linux file packing, zero external dependencies, unconditionally registered (same as
+	// detectCapabilities's condition for appending the backup capability)
 	if runtime.GOOS == "linux" {
 		a.rpc.RegisterProvider(rpc.NewBackupProvider(rpc.BackupConfig{}))
 	}
 
-	// 1.6 File Provider：远程文件管理，Go 标准库实现全平台可用，
-	// 无条件注册（与 detectCapabilities 追加 file capability 的条件一致）
+	// 1.6 File Provider: remote file management, Go standard-library implementation, available on all platforms,
+	// unconditionally registered (same as detectCapabilities's condition for appending the file capability)
 	a.rpc.RegisterProvider(rpc.NewFileProvider())
 
-	// 1.7 SSH Provider：远程 SSH 密钥管理（guacd 密钥认证用）
+	// 1.7 SSH Provider: remote SSH key management (for guacd key auth)
 	a.rpc.RegisterProvider(rpc.NewSSHProvider(a.config.SSHKeys))
 
-	// 1.8 Job Provider：统一执行通道（jobs-design.md），exec 平台无关无条件注册
+	// 1.8 Job Provider: unified execution channel (jobs-design.md), exec is platform-independent, unconditionally registered
 	a.rpc.RegisterProvider(rpc.NewJobProvider())
 
-	// 1.9 OOB Provider：带外兜底动作（WOL 唤醒 + 三源探活，UDP 出站零外部
-	// 依赖，无条件注册，与 oob capability 一致；见 oob-openwrt-bootstrap.md 片A/片B）
+	// 1.9 OOB Provider: out-of-band fallback actions (WOL wake + three-source probe, UDP egress, zero external
+	// dependencies, unconditionally registered, consistent with the oob capability; see oob-openwrt-bootstrap.md slice A/slice B)
 	a.rpc.RegisterProvider(rpc.NewOobProvider(nil, nil, nil))
 
-	// 2. 按检测到的能力注册
+	// 2. register by detected capability
 	for _, cap := range a.capabilities {
 		switch cap.Type {
 		case "docker-api":
@@ -72,30 +72,30 @@ func (a *Agent) setupProviders() {
 		case "openwrt":
 			a.registerOpenWrtProvider(cap)
 		case "nginx-proxy":
-			// Nginx 反代管理（见 docs/guide/proxy-design.md）
+			// Nginx reverse-proxy management (see docs/guide/proxy-design.md)
 			np := rpc.NewNginxProvider(rpc.NginxConfig{})
 			np.SetBaseline(baseline)
 			a.rpc.RegisterProvider(np)
 		case "traefik-proxy":
-			// Traefik 反代管理（见 docs/guide/proxy-design.md M2）；
-			// 动态目录取自探测阶段写入的 capability metadata
+			// Traefik reverse-proxy management (see docs/guide/proxy-design.md M2);
+			// the dynamic directory comes from the capability metadata written during the probe phase
 			dir, _ := cap.Metadata["dynamicDir"].(string)
 			tp := rpc.NewTraefikProvider(dir, nil)
 			tp.SetBaseline(baseline)
 			a.rpc.RegisterProvider(tp)
 		case "cron":
-			// Crontab 任务管理（见 docs/guide/cron-design.md）
+			// Crontab task management (see docs/guide/cron-design.md)
 			cp := rpc.NewCronProvider(nil)
 			cp.SetBaseline(baseline)
 			a.rpc.RegisterProvider(cp)
 		case "logs":
-			// 远程日志查询（见 docs/guide/logs-design.md）；M2 实时尾随经
-			// proxy 通道回推（proxyId="logs:<followId>"，与 terminal 前缀同构）
+			// remote log querying (see docs/guide/logs-design.md); M2 live tailing via
+			// the proxy channel (proxyId="logs:<followId>", same shape as the terminal prefix)
 			lp := rpc.NewLogsProvider(nil)
 			lp.SetSender(func(proxyID string, data []byte) {
 				a.proxyHandler.SendMessage(protocol.NewMessage(protocol.MessageTypeProxyData, map[string]interface{}{
 					"proxyId": proxyID,
-					"connId":  proxyID, // follow 无对端连接，server 只按 proxyId 前缀分派
+					"connId":  proxyID, // follow has no peer connection; server dispatches by proxyId prefix only
 					"data":    data,
 				}))
 			})
@@ -104,33 +104,33 @@ func (a *Agent) setupProviders() {
 			})
 			a.rpc.RegisterProvider(lp)
 		case "drift":
-			// 防漂移检测（见 docs/guide/drift-design.md）；cron 段检查
-			// 需要 crontab 命令，复用 cron capability 探测结果
+			// drift detection (see docs/guide/drift-design.md); the cron-section check
+			// needs the crontab command, reuses the cron capability probe result
 			dp := rpc.NewDriftProvider(baseline, rpc.DriftConfig{})
 			if a.hasCapability("cron") {
 				dp.SetCronRunner()
 			}
 			a.rpc.RegisterProvider(dp)
 		case "overlay":
-			// 组网工具观测 + M3 写管理（见 docs/guide/overlay-design.md）；
-			// join/leave 成功后经响应载荷刷新身份（M3 D26）
+			// overlay tool observability + M3 write management (see docs/guide/overlay-design.md);
+			// after join/leave succeeds, refresh identity via the response payload (M3 D26)
 			op := rpc.NewOverlayProvider(nil)
 			op.SetOverlayIdentityFn(detector.OverlayIdentity)
 			a.rpc.RegisterProvider(op)
 		case "hardware-monitor":
-			// SMART 磁盘健康观测（见 docs/guide/disk-health-design.md）；
-			// 无 smartctl 的主机 provider 返回 available=false，不报错
+			// SMART disk health observability (see docs/guide/disk-health-design.md);
+			// a host without smartctl has the provider return available=false, no error
 			a.rpc.RegisterProvider(rpc.NewSmartProvider(nil))
 		case "firewall":
-			// 防火墙规则集只读观测（见 docs/guide/firewall-design.md）；
-			// 无 nft/iptables 的主机 provider 返回 available=false，不报错
+			// firewall rule-set read-only observability (see docs/guide/firewall-design.md);
+			// a host without nft/iptables has the provider return available=false, no error
 			a.rpc.RegisterProvider(rpc.NewFirewallProvider(nil))
 		case "ddns":
-			// 公网出口 IP 探测（见 docs/guide/ddns-design.md D4）
+			// public egress IP probing (see docs/guide/ddns-design.md D4)
 			a.rpc.RegisterProvider(rpc.NewDDNSProvider(nil))
 		case "service":
-			// 服务管理（见 docs/guide/service-design.md D9/D10）：按 backend
-			// 区分 systemd / Windows SCM / macOS launchd
+			// service management (see docs/guide/service-design.md D9/D10): by backend
+			// distinguishes systemd / Windows SCM / macOS launchd
 			switch cap.Metadata["backend"] {
 			case "windows-scm":
 				a.rpc.RegisterProvider(rpc.NewWindowsServiceProvider())
@@ -140,11 +140,11 @@ func (a *Agent) setupProviders() {
 				a.rpc.RegisterProvider(rpc.NewServiceProvider(nil))
 			}
 		case "nas":
-			// NAS 存储观测（见 docs/guide/nas-design.md）
+			// NAS storage observability (see docs/guide/nas-design.md)
 			a.rpc.RegisterProvider(rpc.NewNasProvider(nil))
 		case "virt-libvirt":
-			// 本地 libvirt 只读面（H-B7 第一片）：virsh 存在仅是入口条件；
-			// daemon/driver 由 virt.capabilities 实连验证，不猜 hypervisor/LXC。
+			// local libvirt read-only surface (H-B7 slice A): virsh present is only an entry condition;
+			// daemon/driver verified by live virt.capabilities connection; no guessing hypervisor/LXC.
 			if !rpc.LibvirtAvailable() {
 				continue
 			}
@@ -153,7 +153,7 @@ func (a *Agent) setupProviders() {
 	}
 }
 
-// hasCapability 是否检测到指定能力
+// hasCapability whether the given capability is detected
 func (a *Agent) hasCapability(t string) bool {
 	for _, c := range a.capabilities {
 		if c.Type == t {
@@ -163,7 +163,7 @@ func (a *Agent) hasCapability(t string) bool {
 	return false
 }
 
-// registerDockerProvider 注册 Docker Provider
+// registerDockerProvider registers a Docker Provider
 func (a *Agent) registerDockerProvider(cap protocol.Capability) {
 	host := cap.Endpoint
 	if host == "" {
@@ -182,13 +182,13 @@ func (a *Agent) registerDockerProvider(cap protocol.Capability) {
 	a.rpc.RegisterProvider(p)
 }
 
-// registerStackProvider 注册 Compose Stack Provider。
+// registerStackProvider registers a Compose Stack Provider.
 //
-// 叠加条件：docker-api capability 带明确 endpoint（与 docker provider
-// 同一纪律，endpoint 缺失时不兜底连默认 socket）+ linux/darwin +
-// docker compose CLI 可用 + Docker daemon 可连。任一不满足则跳过，
-// 不影响容器管理（方案见 docs/guide/stack-deploy-design.md）。
-// stacks 根目录可用 COCKPIT_STACKS_DIR 覆盖，默认 /var/lib/cockpit/stacks。
+// Additional conditions: docker-api capability carries an explicit endpoint (same as the docker provider
+// discipline — no fallback to the default socket when endpoint is missing) + linux/darwin +
+// docker compose CLI available + Docker daemon reachable. If any is unmet, skip,
+// without affecting container management (design: docs/guide/stack-deploy-design.md).
+// the stacks root can be overridden with COCKPIT_STACKS_DIR, default /var/lib/cockpit/stacks.
 func (a *Agent) registerStackProvider(cap protocol.Capability, baseline rpc.BaselineRecorder) {
 	host := cap.Endpoint
 	if host == "" {
@@ -198,8 +198,8 @@ func (a *Agent) registerStackProvider(cap protocol.Capability, baseline rpc.Base
 		log.Printf("Skip stack provider: no endpoint detected")
 		return
 	}
-	// goos：平台快照（见 agent.go 注释），默认 runtime.GOOS，测试可注入
-	// 非 linux/darwin 平台覆盖此跳过分支
+	// goos: platform snapshot (see agent.go comment), default runtime.GOOS, test-injectable
+	// non-linux/darwin platforms override this skip branch
 	if g := injectRead(&goos); g != "linux" && g != "darwin" {
 		log.Printf("Skip stack provider: unsupported OS %s", runtime.GOOS)
 		return
@@ -220,16 +220,16 @@ func (a *Agent) registerStackProvider(cap protocol.Capability, baseline rpc.Base
 		Docker: dockerClient,
 	})
 	sp.SetBaseline(baseline)
-	// 任务日志流式推送（P2 ②）：复用日志尾随同款 proxy_data 通道，
-	// proxyId="stacktask:<followId>"，server 按 前缀分派（follow 无对端连接）
+	// task log streaming (P2 ②): reuses the same proxy_data channel as log tailing,
+	// proxyId="stacktask:<followId>", server dispatches by prefix (follow has no peer connection)
 	sp.SetSender(stackTaskFollowSender(a.proxyHandler))
 	sp.SetCloser(stackTaskFollowCloser(a.proxyHandler))
 	a.rpc.RegisterProvider(sp)
 }
 
-// stackTaskFollowSender / stackTaskFollowCloser 任务日志 follow 的数据面出口：
-// follow 无对端连接，proxy_data/proxy_close 的 connId 与 proxyId 同值，
-// server 只按 "stacktask:" 前缀分派（独立具名函数，wiring 可单测）。
+// stackTaskFollowSender / stackTaskFollowCloser data-plane exit for task log follow:
+// follow has no peer connection; proxy_data/proxy_close connId equals proxyId,
+// server dispatches by the "stacktask:" prefix only (separate named function; wiring is unit-testable).
 func stackTaskFollowSender(h *proxy.Handler) func(string, []byte) {
 	return func(proxyID string, data []byte) {
 		_ = h.SendMessage(protocol.NewMessage(protocol.MessageTypeProxyData, map[string]interface{}{
@@ -246,10 +246,10 @@ func stackTaskFollowCloser(h *proxy.Handler) func(string, string) {
 	}
 }
 
-// registerPVEProvider 注册 PVE Provider
+// registerPVEProvider registers a PVE Provider
 //
-// PVE API 需要 token 认证；endpoint 在 capability 中，但 token 必须从环境变量读取
-// （capability payload 不应包含敏感凭据）。
+// PVE API needs token auth; endpoint is in the capability, but the token must be read from environment variables
+// (the capability payload should not contain sensitive credentials).
 func (a *Agent) registerPVEProvider(cap protocol.Capability) {
 	endpoint := cap.Endpoint
 	if endpoint == "" {
@@ -266,10 +266,10 @@ func (a *Agent) registerPVEProvider(cap protocol.Capability) {
 	a.rpc.RegisterProvider(rpc.NewPVEProvider(endpoint, tokenID, tokenSecret))
 }
 
-// registerOpenWrtProvider 注册 OpenWrt Provider
+// registerOpenWrtProvider registers an OpenWrt Provider
 //
-// OpenWrt detector 只检测本地特征，但 HTTP API 访问需要凭据。
-// 凭据来源：OPENWRT_HOST / OPENWRT_PORT / OPENWRT_USER / OPENWRT_PASS 环境变量。
+// OpenWrt detector only detects local traits, but HTTP API access needs credentials.
+// Credential source: OPENWRT_HOST / OPENWRT_PORT / OPENWRT_USER / OPENWRT_PASS environment variables.
 func (a *Agent) registerOpenWrtProvider(cap protocol.Capability) {
 	host := os.Getenv("OPENWRT_HOST")
 	user := os.Getenv("OPENWRT_USER")
@@ -289,10 +289,10 @@ func (a *Agent) registerOpenWrtProvider(cap protocol.Capability) {
 	a.rpc.RegisterProvider(rpc.NewOpenWrtProvider(host, port, user, pass))
 }
 
-// applyVaultNasTargets 注册响应引导（vault-design.md V6）：server 随注册
-// 响应下发 vault nas/ 条目（无条目不下发）。已有 nas provider 时热更新
-// 目标（vault 覆盖 env 引导值），没有时补注册——纯 vault 部署无需 env 占位。
-// 载荷只经 JSON 同形解析（parseNasTargets 校验），凭据不落日志。
+// applyVaultNasTargets registration-response bootstrap (vault-design.md V6): the server sends vault nas/
+// entries with the registration response (nothing sent when there are none). When a nas provider already exists,
+// hot-update targets (vault overrides the env-guided values); otherwise register one — a pure-vault deployment needs no env placeholder.
+// the payload is parsed only via JSON shape (parseNasTargets validates); credentials never hit the logs.
 func (a *Agent) applyVaultNasTargets(payload map[string]any) {
 	raw, ok := payload["nasTargets"]
 	if !ok || raw == nil {

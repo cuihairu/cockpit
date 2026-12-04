@@ -32,84 +32,84 @@ type Agent struct {
 	conn         *websocket.Conn
 	codec        *protocol.Codec
 	rpc          *rpc.Handler
-	collector    *metrics.Collector // 系统信息采集器（core/metrics）
-	proxyHandler *proxy.Handler     // 代理处理器
-	sched        *Scheduler         // RPC 准入调度（P0 第二片：并发上限/优先级/准入超时）
+	collector    *metrics.Collector // system info collector (core/metrics)
+	proxyHandler *proxy.Handler     // proxy handler
+	sched        *Scheduler         // RPC admission scheduling (P0 second slice: concurrency cap / priority / admission timeout)
 	outbound     chan *protocol.Message
-	upstream     *report.Upstream    // 统一上行（core/report：队列消费/放行门/串行写出）
-	registrar    *register.Registrar // 注册上线（core/register：ID 派生/报文/握手）
-	heartbeats   *heartbeat.Loop     // 心跳与存活（core/heartbeat：周期组包上行）
-	execRecorder *execlog.Recorder   // 执行留痕（core/execlog：环 + 攒批上行，P5b）
+	upstream     *report.Upstream    // unified upstream (core/report: queue consumption / admission gate / serial write-out)
+	registrar    *register.Registrar // registration (core/register: ID derivation / message / handshake)
+	heartbeats   *heartbeat.Loop     // heartbeat and liveness (core/heartbeat: periodic packet uplink)
+	execRecorder *execlog.Recorder   // execution audit (core/execlog: ring + batched uplink, P5b)
 
-	// 注册信息
+	// registration info
 	agentID      string
 	location     protocol.Location
 	capabilities []protocol.Capability
 
-	// startedAt 进程启动时刻。随心跳上报，Server 据此算本次运行时长
+	// startedAt process start time. Reported with heartbeat; Server uses it to compute this run's duration
 	startedAt time.Time
 
-	// services 本机开放服务面缓存（SSH/RDP/VNC…）。后台定时重探测，
-	// 心跳回带；关掉服务最多一个周期内同步到 Server
+	// services local open service surface cache (SSH/RDP/VNC…). Refreshed periodically in background,
+	// carried in heartbeat; a stopped service syncs to Server within at most one interval
 	servicesMu   sync.RWMutex
 	services     []protocol.RemoteServicePayload
 	servicesOnce sync.Once
 
-	// 状态
+	// state
 	mu        sync.RWMutex
 	writeMu   sync.Mutex
 	connected bool
-	// connGen 连接代数：connect 成功时递增。messageLoop 启动时快照，
-	// 陈旧循环（代数失配）在继续读或触发重连前退出，避免重连后
-	// 误拆新连接或并发双读（G1）。
+	// connGen connection generation: incremented on connect success. Snapshotted when messageLoop starts,
+	// a stale loop (generation mismatch) exits before reading further or triggering reconnect, avoiding after reconnect
+	// tearing down the new connection or concurrent double-read (G1).
 	connGen      uint64
 	registered   atomic.Bool
-	reconnecting atomic.Bool // 防止并发重连
+	reconnecting atomic.Bool // prevent concurrent reconnect
 	ctx          context.Context
 	cancel       context.CancelFunc
 
-	// 配置
+	// config
 	config *Config
 
-	// liveness 带外探活调度（OpenWrt 自举节点片B）：配置了目标清单才装配
+	// liveness out-of-band liveness scheduling (OpenWrt bootstrap node slice B): assembled only when a target list is configured
 	liveness *liveness.Scheduler
 }
 
-// Agent 时序参数。做成包级变量仅为测试可注入（cov_* 测试缩短等待），
-// 默认值即生产取值，行为不变。
+// Agent timing parameters. Made package-level variables only so tests can inject them (cov_* tests shorten the wait),
+// default values are the production values, behavior unchanged.
 var (
 	heartbeatInterval   = 30 * time.Second
 	reconnectDelay      = 5 * time.Second
 	reconnectRetryDelay = 10 * time.Second
-	// servicesRefreshInterval 服务面重探测周期。探测含 SSH 认证方式握手
-	// （最坏 3s），不宜频繁；新开/关掉 SSH/RDP/VNC 最迟一个周期内同步。
-	// 心跳（30s）只回带缓存，不在关键路径上探测。
+	// servicesRefreshInterval service surface refresh period. Detection includes SSH auth method handshake
+	// (worst 3s), should not be too frequent; opening/closing SSH/RDP/VNC syncs within at most one interval.
+	// heartbeat (30s) only carries the cached value; detection is off the critical path.
 	servicesRefreshInterval = 5 * time.Minute
-	// execlogFlushInterval 执行留痕攒批上行周期（core/execlog）：执行面
-	// 是低频事件（人工操作/任务触发），30s 批足够；停机另有末次 Flush。
+	// execlogFlushInterval execution-audit batched uplink period (core/execlog): the execution surface
+	// is a low-frequency event (manual operation / task-triggered), 30s batching is enough; there is also a final Flush on shutdown.
 	execlogFlushInterval = 30 * time.Second
 )
 
-// goos 运行平台快照，默认 runtime.GOOS，生产行为与直接读 runtime.GOOS
-// 完全一致。var 化是覆盖率最小手术：detectCapabilities 的 windows/darwin
-// 分支与 registerStackProvider 的非 linux/darwin 跳过分支由编译期 GOOS
-// 决定，在 Linux CI 上永远不可达；改为未导出包级 var 后同包测试可注入
-// 平台值覆盖这些分支。风险评估：运行期只有测试写入；读方 detectCapabilities
-// （Start）与 registerStackProvider（register——跑在 reconnect 后台
-// goroutine，并非仅测试 goroutine 同步调用），故读写经 injectRead/
-// injectSwap（见 inject.go；原"后台不读、无数据竞争"的评估已被 CI race
-// 实测证伪）。
+// goos runtime platform snapshot, defaults to runtime.GOOS; production behavior identical to reading runtime.GOOS
+// directly. Making it a var is a minimal-coverage surgery: detectCapabilities's windows/darwin
+// branch and registerStackProvider's non-linux/darwin skip branch are fixed at compile time by GOOS
+// and are never reachable on Linux CI; making it an unexported package-level var lets same-package tests inject
+// platform values covering these branches. Risk assessment: at runtime only tests write; readers detectCapabilities
+// (Start) and registerStackProvider (register——running on the reconnect background
+// goroutine, not only test goroutine sync calls), so reads/writes go through injectRead/
+// injectSwap (see inject.go; the original assessment “background never reads, no data race” was disproved by CI race
+// in practice).
 var goos = runtime.GOOS
 
-// machineIDFn 机器标识读取（core/platform 编译期装配后的间接层；包级
-// var 供既有测试注入，同 machineIDPath/goos 先例）
+// machineIDFn machine id read (the indirect layer after core/platform's compile-time assembly; package-level
+// var for existing tests to inject, same precedent as machineIDPath/goos)
 var machineIDFn = func() string {
 	return platformMachineID(platform.Current())
 }
 
-// platformMachineID 平台实现缺省（未装配）返回空串，调用方回退
-// hostname+random（同 machineID 空串语义）。独立成函数使 nil 分支可直测
-// ——select_<goos>.go 编译期装配后 Current() 生产与测试二进制恒非 nil。
+// platformMachineID platform implementation default (not assembled) returns empty string, caller falls back
+// hostname+random (same as machineID empty-string semantics). Splitting into its own function makes the nil branch directly testable
+// ——after select_<goos>.go is assembled at compile time, Current() is always non-nil in production and test binaries.
 func platformMachineID(h platform.Host) string {
 	if h == nil {
 		return ""
@@ -117,36 +117,36 @@ func platformMachineID(h platform.Host) string {
 	return h.MachineID()
 }
 
-// Config Agent 配置
+// Config Agent configuration
 type Config struct {
 	ServerURL string                 `json:"server_url"`
 	AgentID   string                 `json:"agent_id,omitempty"`
-	Secret    string                 `json:"secret,omitempty"` // Agent 认证密钥
+	Secret    string                 `json:"secret,omitempty"` // Agent auth secret
 	Region    string                 `json:"region,omitempty"`
 	Zone      string                 `json:"zone,omitempty"`
 	Labels    map[string]interface{} `json:"labels,omitempty"`
-	Bias      int                    `json:"bias,omitempty"`     // 同机器多 agent 偏移量，默认 0
-	Metadata  map[string]interface{} `json:"metadata,omitempty"` // 自定义元数据 key-value
-	SSHKeys   string                 `json:"ssh_keys,omitempty"` // SSH 密钥目录，默认 ~/.ssh/
-	// Version 二进制版本（由 cmd/cockpit-agent 的 version 注入），
-	// 随注册上报，Server 侧主机列表展示
+	Bias      int                    `json:"bias,omitempty"`     // multi-agent offset on the same machine, default 0
+	Metadata  map[string]interface{} `json:"metadata,omitempty"` // custom metadata key-value
+	SSHKeys   string                 `json:"ssh_keys,omitempty"` // SSH key directory, default ~/.ssh/
+	// Version binary version (injected by cmd/cockpit-agent's version),
+	// reported with registration; shown in the Server-side host list
 	Version string `json:"version,omitempty"`
-	// LivenessTargets 带外探活目标（OpenWrt 自举节点片B）：配置后 agent
-	// 周期对目标跑 ARP/ICMP/TCP 三源探测并推送 liveness_report
+	// LivenessTargets out-of-band liveness targets (OpenWrt bootstrap node slice B): after configuration, the agent
+	// periodically runs ARP/ICMP/TCP three-source detection against the targets and pushes liveness_report
 	LivenessTargets []liveness.Target `json:"liveness_targets,omitempty"`
-	// LivenessPorts 全局 TCP 探测端口清单，回填给未自带端口的目标
+	// LivenessPorts global TCP probe port list, backfilled into targets that do not declare their own ports
 	LivenessPorts []int `json:"liveness_ports,omitempty"`
-	// LivenessIntervalSeconds 探活周期（秒），<=0 用 liveness.DefaultInterval
+	// LivenessIntervalSeconds liveness period (seconds), <=0 uses liveness.DefaultInterval
 	LivenessIntervalSeconds int `json:"liveness_interval_seconds,omitempty"`
-	// RPC 调度资源隔离（P0 第二片，见 docs/design/agent-scheduling-isolation.md）：
-	// 并发上限与准入等待预算（秒）。<=0 用默认（scheduler.go Default*）。
+	// RPC scheduling resource isolation (P0 second slice, see docs/design/agent-scheduling-isolation.md):
+	// concurrency cap and admission wait budget (seconds). <=0 uses defaults (scheduler.go Default*).
 	RPCMaxConcurrent         int `json:"rpc_max_concurrent,omitempty"`
 	RPCMaxHighConcurrent     int `json:"rpc_max_high_concurrent,omitempty"`
 	RPCAdmissionTimeoutS     int `json:"rpc_admission_timeout_s,omitempty"`
 	RPCHighAdmissionTimeoutS int `json:"rpc_high_admission_timeout_s,omitempty"`
 }
 
-// NewAgent 创建新 Agent
+// NewAgent create a new Agent
 func NewAgent(cfg Config) *Agent {
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -166,8 +166,8 @@ func NewAgent(cfg Config) *Agent {
 		cancel:       cancel,
 		config:       &cfg,
 	}
-	// 统一上行装配（core/report）：队列仍由 Agent 持有（测试可观测），
-	// 连接事实/注册门/写失败处置注入
+	// unified upstream assembly (core/report): the queue is still owned by Agent (observable in tests),
+	// connection facts / registration gate / write-failure handling injected
 	a.upstream = report.New(ctx, a.outbound, a.codec,
 		func() *websocket.Conn {
 			a.mu.RLock()
@@ -180,8 +180,8 @@ func NewAgent(cfg Config) *Agent {
 			a.registered.Store(false)
 			go a.reconnect()
 		})
-	// 注册上线装配（core/register）：平台事实（machine-id/IP/虚拟化）
-	// 与传输注入，ID 派生/报文/握手在 core
+	// registration assembly (core/register): platform facts (machine-id/IP/virtualization)
+	// and transport injected; ID derivation / message / handshake in core
 	a.registrar = register.New(
 		register.Config{
 			AgentID:  cfg.AgentID,
@@ -201,8 +201,8 @@ func NewAgent(cfg Config) *Agent {
 		},
 		func(m *protocol.Message) error { return a.upstream.WriteNow(m) },
 		func() (*protocol.Message, error) {
-			// 锁内快照 conn：Stop/reconnect 可并发把它置 nil，
-			// 裸读会把 nil 传进 ReadMessage 导致空指针 panic（CI race 实测）
+			// snapshot conn under lock: Stop/reconnect can concurrently set it to nil,
+			// a bare read would pass nil into ReadMessage causing a null-pointer panic (observed by CI race)
 			a.mu.RLock()
 			conn := a.conn
 			a.mu.RUnlock()
@@ -212,10 +212,10 @@ func NewAgent(cfg Config) *Agent {
 			return a.codec.ReadMessage(conn)
 		},
 		func() { a.registered.Store(true) },
-		// 注册响应载荷：server 随响应下发 vault NAS 目标引导（vault-design.md V6）
+		// registration response payload: server delivers vault NAS target guidance with the response (vault-design.md V6)
 		a.applyVaultNasTargets)
-	// 心跳装配（core/heartbeat）：快照事实注入，间隔在 Run 时读包级
-	// var（测试注入惯例不变）
+	// heartbeat assembly (core/heartbeat): snapshot facts injected, interval read from the package-level
+	// var at Run time (test injection convention unchanged)
 	a.heartbeats = heartbeat.New(ctx, heartbeat.Options{
 		AgentID:   func() string { return a.agentID },
 		StartedAt: a.startedAtOrNow,
@@ -230,16 +230,16 @@ func NewAgent(cfg Config) *Agent {
 		Send:       a.upstream.Enqueue,
 		OnSendFail: func() { go a.reconnect() },
 	})
-	// 执行留痕装配（core/execlog）：router Handle 单点埋点，攒批经统一上行
+	// execution-audit assembly (core/execlog): single instrumentation point in router Handle, batched through the unified upstream
 	a.execRecorder = execlog.New(execlog.DefaultCapacity, a.upstream.Enqueue)
-	// 带外探活调度（OpenWrt 自举节点片B）：配置了目标清单才装配，
-	// 推送走上行队列（未注册/队列满时按队列策略丢弃，不影响心跳）
+	// out-of-band liveness scheduling (OpenWrt bootstrap node slice B): assembled only when a target list is configured,
+	// pushed through the upstream queue (dropped per queue policy when unregistered/full, does not affect heartbeat)
 	a.liveness = newLivenessScheduler(cfg, a.sendMessage)
 	a.rpc.SetExecLogger(a.execRecorder)
 	return a
 }
 
-// startedAtOrNow 进程启动时刻（零值兜底为此刻，供未走 NewAgent 的测试构造体用）
+// startedAtOrNow process start time (zero-value fallback to now, for test constructs that do not go through NewAgent)
 func (a *Agent) startedAtOrNow() time.Time {
 	if a.startedAt.IsZero() {
 		return time.Now()
@@ -247,7 +247,7 @@ func (a *Agent) startedAtOrNow() time.Time {
 	return a.startedAt
 }
 
-// cachedServices 服务面缓存快照
+// cachedServices service surface cache snapshot
 func (a *Agent) cachedServices() []protocol.RemoteServicePayload {
 	a.servicesMu.RLock()
 	defer a.servicesMu.RUnlock()
@@ -256,28 +256,28 @@ func (a *Agent) cachedServices() []protocol.RemoteServicePayload {
 	return out
 }
 
-// setServices 写入服务面缓存
+// setServices write into the service surface cache
 func (a *Agent) setServices(services []protocol.RemoteServicePayload) {
 	a.servicesMu.Lock()
 	a.services = services
 	a.servicesMu.Unlock()
 }
 
-// detectServicesFn 服务面探测（包级 var 供测试注入，同 goos/machineIDFn
-// 先例：真探测有秒级 SSH 握手耗时，测试注入即时桩保证确定性）
+// detectServicesFn service surface detection (package-level var for test injection, same precedent as goos/machineIDFn
+// precedent: real detection has second-level SSH handshake latency, test injection uses instant stubs for determinism)
 var detectServicesFn = func() []protocol.RemoteServicePayload {
 	return detector.NewRemoteServiceDetector().DetectServices()
 }
 
-// refreshServices 重探测本机服务面并更新缓存。探测有秒级耗时（SSH 认证
-// 方式握手），故后台循环里跑，不阻塞心跳。
+// refreshServices re-detect the local service surface and update the cache. Detection takes seconds (SSH auth
+// method handshake), so it runs in a background loop and does not block heartbeat.
 func (a *Agent) refreshServices() {
 	services := injectRead(&detectServicesFn)()
 	a.setServices(services)
 	log.Printf("Remote services refreshed: %d protocol(s) open", len(services))
 }
 
-// servicesRefreshLoop 定时重探测服务面
+// servicesRefreshLoop periodically re-detect the service surface
 func (a *Agent) servicesRefreshLoop() {
 	ticker := time.NewTicker(injectRead(&servicesRefreshInterval))
 	defer ticker.Stop()
@@ -291,18 +291,18 @@ func (a *Agent) servicesRefreshLoop() {
 	}
 }
 
-// Start 启动 Agent
+// Start start the Agent
 func (a *Agent) Start() error {
 	log.Printf("Starting Cockpit Agent...")
 
-	// 0. 确保 SSH 密钥存在（没有则自动生成）
+	// 0. ensure SSH keys exist (generate automatically if missing)
 	if keyPath, err := proxy.EnsureSSHKeys(a.config.SSHKeys); err != nil {
 		log.Printf("SSH key setup warning: %v", err)
 	} else {
 		log.Printf("SSH key ready: %s", keyPath)
 	}
 
-	// 1. 运行能力检测
+	// 1. run capability detection
 	log.Printf("Running capability detection...")
 	a.capabilities = a.detectCapabilities()
 	log.Printf("Detected %d capabilities", len(a.capabilities))
@@ -310,24 +310,24 @@ func (a *Agent) Start() error {
 		log.Printf("  - %s: %s", cap.Type, cap.Endpoint)
 	}
 
-	// 1.5 按能力注册 RPC Provider
+	// 1.5 register RPC Providers by capability
 	a.setupProviders()
 
-	// 1.6 服务面初值：注册报文里先带一份基线（探测含 SSH 握手，
-	// 放在 connect 之前完成，注册即带真实结果），后台循环持续刷新
+	// 1.6 service surface initial value: carry a baseline in the registration message (detection includes SSH handshake,
+	// done before connect, so registration carries real results), background loop keeps refreshing
 	a.servicesOnce.Do(a.refreshServices)
 
-	// 2. 连接 Server
+	// 2. connect to Server
 	if err := a.connect(); err != nil {
-		// SIGTERM 落在连接/注册窗口时 Stop 已 cancel ctx：此时的失败
-		// 是退出过程的一部分，不是错误（否则 systemd stop 偶发记 failed）
+		// when SIGTERM lands during the connect/register window Stop has already cancelled ctx: a failure at this point
+		// is part of the shutdown process, not an error (otherwise systemd stop occasionally records failed)
 		if a.ctx.Err() != nil {
 			return nil
 		}
 		return fmt.Errorf("connect failed: %w", err)
 	}
 
-	// 3. 注册
+	// 3. register
 	if err := a.register(); err != nil {
 		if a.ctx.Err() != nil {
 			return nil
@@ -336,24 +336,24 @@ func (a *Agent) Start() error {
 		return fmt.Errorf("register failed: %w", err)
 	}
 
-	// 4. 启动统一发送循环和心跳
+	// 4. start the unified send loop and heartbeat
 	go a.writeLoop()
 	go a.heartbeatLoop()
 	go a.servicesRefreshLoop()
 	go a.execRecorder.Run(a.ctx, execlogFlushInterval)
 	go a.livenessLoop()
 
-	// 5. 启动消息循环
+	// 5. start the message loop
 	go a.messageLoop()
 
 	log.Printf("Agent started successfully")
 
-	// 等待退出
+	// wait for exit
 	<-a.ctx.Done()
 	return nil
 }
 
-// Stop 停止 Agent
+// Stop stop the Agent
 func (a *Agent) Stop() {
 	a.cancel()
 	if a.proxyHandler != nil {
@@ -362,16 +362,16 @@ func (a *Agent) Stop() {
 	a.closeCurrentConn()
 }
 
-// connect 连接到 Server
+// connect connect to the Server
 func (a *Agent) connect() error {
 	log.Printf("Connecting to %s...", a.serverURL)
 
-	dialer := *websocket.DefaultDialer // 值拷贝，严禁修改全局单例（并发 Dial 数据竞态）
+	dialer := *websocket.DefaultDialer // value copy; the global singleton must not be modified (concurrent Dial data race)
 	dialer.HandshakeTimeout = 10 * time.Second
 
-	// WebSocket 依赖 HTTP/1.1 Upgrade 机制；当 wss:// 经 ALPN 协商到
-	// HTTP/2 时，反向代理（如 nginx）会剥离 Connection/Upgrade 头，
-	// 导致握手失败（400 Bad Request）。强制 TLS 只协商 HTTP/1.1。
+	// WebSocket relies on the HTTP/1.1 Upgrade mechanism; when wss:// negotiates to
+	// HTTP/2 via ALPN, a reverse proxy (such as nginx) strips the Connection/Upgrade headers,
+	// causing the handshake to fail (400 Bad Request). Force TLS to negotiate only HTTP/1.1.
 	if dialer.TLSClientConfig == nil {
 		dialer.TLSClientConfig = &tls.Config{}
 	}
@@ -389,7 +389,7 @@ func (a *Agent) connect() error {
 	a.registered.Store(false)
 	a.mu.Unlock()
 
-	// 启动代理处理器
+	// start the proxy handler
 	a.proxyHandler.SetSendFunc(a.sendMessage)
 	a.proxyHandler.SetKeyDir(a.config.SSHKeys)
 	a.proxyHandler.Start(conn)
@@ -411,35 +411,35 @@ func (a *Agent) closeCurrentConn() {
 	}
 }
 
-// sendMessage 将业务消息放入统一发送队列（core/report）。
-// Gorilla WebSocket 不允许同一连接上并发 writer，所有 Agent 子模块写入都必须走 writeLoop。
+// sendMessage put business messages into the unified send queue (core/report).
+// Gorilla WebSocket does not allow concurrent writers on the same connection, so all Agent sub-module writes must go through writeLoop.
 func (a *Agent) sendMessage(msg *protocol.Message) error {
 	return a.upstream.Enqueue(msg)
 }
 
-// writeToConn 不经队列直写（注册首包），core/report 串行化
+// writeToConn write directly without the queue (first registration packet), core/report serializes it
 func (a *Agent) writeToConn(msg *protocol.Message) error {
 	return a.upstream.WriteNow(msg)
 }
 
-// writeLoop 统一上行消费循环（core/report：放行门 + 串行写出 + 写失败重连）
+// writeLoop unified upstream consumption loop (core/report: admission gate + serial write-out + write-failure reconnect)
 func (a *Agent) writeLoop() {
 	a.upstream.Run()
 }
 
-// waitRegistered 注册放行门（core/report 100ms 轮询）
+// waitRegistered registration admission gate (core/report 100ms polling)
 func (a *Agent) waitRegistered() error {
 	return report.WaitRegistered(a.ctx, func() bool { return a.registered.Load() })
 }
 
-// detectCapabilities 检测能力
+// detectCapabilities detect capabilities
 func (a *Agent) detectCapabilities() []protocol.Capability {
 	var capabilities []protocol.Capability
 
 	detectors := detector.All()
 	log.Printf("Running %d detectors...", len(detectors))
 
-	// 按优先级排序
+	// sort by priority
 	sort.Slice(detectors, func(i, j int) bool {
 		return detectors[i].Priority() < detectors[j].Priority()
 	})
@@ -457,8 +457,8 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		}
 	}
 
-	// backup capability：Linux 文件打包零外部依赖，无需专门 detector；
-	// metadata 带 rclone 存在性（M2 D23：异地推送的执行前提）
+	// backup capability: Linux file packaging has zero external dependencies, no dedicated detector needed;
+	// metadata carries rclone availability (M2 D23: a prerequisite for remote push execution)
 	if runtime.GOOS == "linux" {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:    "backup",
@@ -470,7 +470,7 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// file capability：远程文件管理，标准库实现全平台可用，无需 detector
+	// file capability: remote file management, standard-library implementation available on all platforms, no detector needed
 	capabilities = append(capabilities, protocol.Capability{
 		Type:    "file",
 		Version: "1",
@@ -480,7 +480,7 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		},
 	})
 
-	// nginx-proxy capability：探测 nginx 可执行与版本（见 proxy-design.md D8）
+	// nginx-proxy capability: detect the nginx executable and version (see proxy-design.md D8)
 	if version, ok := rpc.DetectNginx(); ok {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:     "nginx-proxy",
@@ -489,9 +489,9 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// traefik-proxy capability：探测 Traefik file provider 动态目录
-	// （见 proxy-design.md M2 D12；不依赖 traefik 二进制，容器化宿主
-	// 目录才是事实源），目录入 metadata 供 provider 初始化
+	// traefik-proxy capability: detect Traefik file provider dynamic directory
+	// (see proxy-design.md M2 D12; does not depend on the traefik binary, containerized hosts
+	// where the directory is the source of truth), directory goes into metadata for provider initialization
 	if dir, ok := rpc.DetectTraefik(); ok {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:     "traefik-proxy",
@@ -500,7 +500,7 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// cron capability：探测 crontab 命令（见 cron-design.md D7）
+	// cron capability: detect the crontab command (see cron-design.md D7)
 	if rpc.DetectCron() {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:    "cron",
@@ -508,7 +508,7 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// logs capability：journalctl 或 docker 至少一个可用（见 logs-design.md D3）
+	// logs capability: at least one of journalctl or docker available (see logs-design.md D3)
 	if rpc.LogsAvailable() {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:    "logs",
@@ -516,9 +516,9 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// drift capability：nginx-proxy / traefik-proxy / cron / docker-api
-	// （stack）任一存在，有可挂钩的管理写路径漂移检测才有意义
-	// （见 drift-design.md D9）
+	// drift capability: nginx-proxy / traefik-proxy / cron / docker-api
+	// (stack) any present, only then is drift detection on a hookable management write path meaningful
+	// (see drift-design.md D9)
 	for _, c := range capabilities {
 		if c.Type == "nginx-proxy" || c.Type == "traefik-proxy" || c.Type == "cron" || c.Type == "docker-api" {
 			capabilities = append(capabilities, protocol.Capability{
@@ -529,18 +529,18 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		}
 	}
 
-	// ddns capability：公网出口 IP 探测，标准库出站 HTTP 实现全平台
-	// 可用，无需 detector（与 file capability 同则，见 ddns-design.md D4）
+	// ddns capability: public egress IP detection, standard-library outbound HTTP implementation on all platforms
+	// available, no detector needed (same precedent as file capability, see ddns-design.md D4)
 	capabilities = append(capabilities, protocol.Capability{
 		Type:    "ddns",
 		Version: "1",
 	})
 
-	// service capability：Windows SCM 与 macOS launchd 内置恒可用（D9/D10）；
-	// 其余平台沿用 systemd 探测（systemctl + /run/systemd/system，见
-	// service-design.md D2），容器与非 systemd 平台自动跳过
+	// service capability: Windows SCM and macOS launchd are always available (D9/D10);
+	// other platforms use systemd detection (systemctl + /run/systemd/system, see
+	// service-design.md D2), containers and non-systemd platforms auto-skip
 	switch {
-	case goos == "windows": // goos：平台快照（见其注释），默认 runtime.GOOS
+	case goos == "windows": // goos: platform snapshot (see its comment), default runtime.GOOS
 		capabilities = append(capabilities, protocol.Capability{
 			Type:    "service",
 			Version: "2",
@@ -566,8 +566,8 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// nas capability：软件 RAID（/proc/mdstat）或任一存储工具存在
-	// （见 nas-design.md D4），纯容器最小系统自动跳过
+	// nas capability: software RAID (/proc/mdstat) or any storage tool present
+	// (see nas-design.md D4), pure-container minimal systems auto-skip
 	if rpc.DetectNas() {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:    "nas",
@@ -575,20 +575,20 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// oob capability：带外兜底动作面（WOL 魔术包发送，UDP 出站零外部依赖，
-	// 全平台可用，无需 detector；见 oob-openwrt-bootstrap.md 片A）
+	// oob capability: out-of-band fallback action surface (WOL magic packet send, UDP egress with zero external dependencies,
+	// available on all platforms, no detector needed; see oob-openwrt-bootstrap.md slice A)
 	capabilities = append(capabilities, protocol.Capability{
 		Type:    "oob",
 		Version: "1",
 	})
 
-	// virt-libvirt capability：本地 libvirt 只读面第一片。仅宣称 virsh
-	// 入口存在，不据此猜 daemon/driver；真实 hypervisor/LXC 探测由
-	// virt.capabilities RPC 在 daemon 连接上验证。
+	// virt-libvirt capability: first slice of the local libvirt read-only surface. Only declares the presence of virsh
+	// entrypoint, does not guess daemon/driver from it; real hypervisor/LXC detection is done by
+	// the virt.capabilities RPC against the daemon connection.
 	//
-	// 权限状态契约（P0 Agent 首片，2026-11-21）：本片只读 → Access=readonly
-	// （read_only metadata 保留向后兼容，权威字段是 Access）。libvirt 写片
-	// 上线时须把 virt-libvirt 移入写面并在此显式置 writable。
+	// access-state contract (P0 Agent first slice, 2026-11-21): this slice is read-only → Access=readonly
+	// (read_only metadata kept for backward compat, authoritative field is Access). The libvirt write slice
+	// must move virt-libvirt into the write surface and set writable explicitly here.
 	if rpc.LibvirtAvailable() {
 		capabilities = append(capabilities, protocol.Capability{
 			Type:    "virt-libvirt",
@@ -600,28 +600,28 @@ func (a *Agent) detectCapabilities() []protocol.Capability {
 		})
 	}
 
-	// 权限状态契约收口：按能力类型补默认 Access（已有显式声明的条目保持
-	// 原值）；未分类/未知能力默认 readonly（fail-closed）。
+	// access-state contract closeout: fill in default Access by capability type (explicitly declared entries keep
+	// their original value); uncategorized/unknown capabilities default to readonly (fail-closed).
 	return withCapabilityAccess(capabilities)
 }
 
-// register 注册到 Server（core/register：ID 派生/报文/握手；ID 与位置
-// 落回 Agent 字段供心跳复用——心跳受 registered 门控，仅在成功后读取）
+// register register to Server (core/register: ID derivation / message / handshake; ID and location
+// fall back to Agent fields for heartbeat reuse——heartbeat is gated by registered, read only on success)
 func (a *Agent) register() error {
 	id, loc, err := a.registrar.Register(a.startedAtOrNow(), a.capabilities, a.cachedServices())
-	// ID/位置即使失败也已派生落定（原语义：首包直写前即赋值，失败后仍可读）
+	// ID/location are already derived and set even on failure (original semantics: assigned before the first packet is written, still readable after failure)
 	a.agentID = id
 	a.location = loc
 	return err
 }
 
-// heartbeatLoop 心跳循环（core/heartbeat：间隔在 Run 时读包级 var）
+// heartbeatLoop heartbeat loop (core/heartbeat: interval read from the package-level var at Run time)
 func (a *Agent) heartbeatLoop() {
 	a.heartbeats.Run(injectRead(&heartbeatInterval))
 }
 
-// livenessLoop 带外探活调度循环（OpenWrt 自举节点片B）：未配置目标清单时
-// no-op；已配置则周期探测并推送，随 agent ctx 取消退出。
+// livenessLoop out-of-band liveness scheduling loop (OpenWrt bootstrap node slice B): no-op when no target list is configured
+// when configured, periodically detect and push, exit on agent ctx cancel.
 func (a *Agent) livenessLoop() {
 	if a.liveness == nil {
 		return
@@ -629,12 +629,12 @@ func (a *Agent) livenessLoop() {
 	a.liveness.Run(a.ctx)
 }
 
-// sendHeartbeat 发送心跳（core/heartbeat：未注册静默跳过，失败触发重连）
+// sendHeartbeat send heartbeat (core/heartbeat: silently skip when unregistered, failure triggers reconnect)
 func (a *Agent) sendHeartbeat() {
 	a.heartbeats.Beat()
 }
 
-// messageLoop 消息循环
+// messageLoop message loop
 func (a *Agent) messageLoop() {
 	a.mu.RLock()
 	gen := a.connGen
@@ -657,9 +657,9 @@ func (a *Agent) messageLoop() {
 			continue
 		}
 
-		// 连接代数失配：reconnect 已建立新连接（或本循环尚未启动时
-		// 已换代），此循环是陈旧代，必须退出，不得再读新连接（否则
-		// 与新代 messageLoop 并发双读），也不得触发重连。
+		// connection generation mismatch: reconnect has already established a new connection (or this loop had not
+		// started yet), this loop is a stale generation and must exit, not read the new connection again (otherwise
+		// concurrent double-read with the new-generation messageLoop), nor trigger reconnect.
 		if gen != curGen {
 			return
 		}
@@ -670,7 +670,7 @@ func (a *Agent) messageLoop() {
 			curGen = a.connGen
 			a.mu.RUnlock()
 			if gen != curGen {
-				// 读失败源于被替换的旧连接；新连接由新代循环管理。
+				// the read failure originates from the replaced old connection; the new connection is managed by the new-generation loop.
 				return
 			}
 			log.Printf("Read message failed: %v", err)
@@ -678,9 +678,9 @@ func (a *Agent) messageLoop() {
 			return
 		}
 
-		// 读成功后再查一次代数：读期间 reconnect 可能已换代
-		//（closeCurrentConn→connect），此时不得把本帧交给可能已
-		// 失效的 handler 状态，且避免双读。
+		// re-check the generation after a successful read: reconnect may have switched generations during the read
+		// (closeCurrentConn→connect), at which point this frame must not be handed to a possibly
+		// already-stale handler state, and double-read avoided.
 		a.mu.RLock()
 		curGen = a.connGen
 		a.mu.RUnlock()
@@ -692,7 +692,7 @@ func (a *Agent) messageLoop() {
 	}
 }
 
-// handleMessage 处理消息
+// handleMessage handle the message
 func (a *Agent) handleMessage(msg *protocol.Message) {
 	log.Printf("Received message: %s", msg.Type)
 
@@ -700,13 +700,13 @@ func (a *Agent) handleMessage(msg *protocol.Message) {
 	case protocol.MessageTypePing:
 		a.handlePing(msg)
 	case protocol.MessageTypeRPCRequest:
-		// 并发派发（M2c C2）：messageLoop 单 goroutine 串行——job.exec 阻塞期间
-		// （最长 300s）任何后续帧（含 job.cancel）都读不到。RPC 响应按消息 ID
-		// 相关（pending response map 互不干扰），sendMessage→upstream.Enqueue
-		// 已 goroutine 安全（writeLoop 串行写出），并发派发不破坏既有契约。
+		// concurrent dispatch (M2c C2): messageLoop's single goroutine runs serially——while job.exec blocks
+		// (up to 300s) no subsequent frame (including job.cancel) can be read. RPC responses are keyed by message ID
+		// (pending response maps do not interfere), sendMessage→upstream.Enqueue
+		// is already goroutine-safe (writeLoop serializes writes), concurrent dispatch does not break the existing contract.
 		go a.handleRPCRequest(msg)
 	case protocol.MessageTypeHeartbeat:
-		// 心跳响应
+		// heartbeat response
 		log.Printf("Heartbeat acknowledged")
 	case protocol.MessageTypeProxyNew:
 		a.proxyHandler.HandleProxyNew(msg)
@@ -719,7 +719,7 @@ func (a *Agent) handleMessage(msg *protocol.Message) {
 	}
 }
 
-// handlePing 处理 Ping
+// handlePing handle Ping
 func (a *Agent) handlePing(msg *protocol.Message) {
 	resp := protocol.NewMessage(protocol.MessageTypeHeartbeat, map[string]any{
 		"status":     "pong",
@@ -732,13 +732,13 @@ func (a *Agent) handlePing(msg *protocol.Message) {
 	}
 }
 
-// handleRPCRequest 处理 RPC 请求
+// handleRPCRequest handle RPC request
 func (a *Agent) handleRPCRequest(msg *protocol.Message) {
 	log.Printf("RPC request: %v", msg.Payload)
 
-	// 准入调度（P0 第二片，见 docs/design/agent-scheduling-isolation.md）：
-	// 并发上限 + 优先级车道 + 准入超时预算。准入失败＝该请求的业务错误
-	// （错误响应），不断连、不影响其他请求与后续 RPC。
+	// admission scheduling (P0 second slice, see docs/design/agent-scheduling-isolation.md):
+	// concurrency cap + priority lane + admission timeout budget. Admission failure is that request's business error
+	// (error response), it does not disconnect, does not affect other requests or later RPCs.
 	method, _ := msg.Payload["method"].(string)
 	release, err := a.sched.Acquire(a.ctx, method)
 	if err != nil {
@@ -748,7 +748,7 @@ func (a *Agent) handleRPCRequest(msg *protocol.Message) {
 	}
 	defer release()
 
-	// 使用 RPC 处理器
+	// use the RPC handler
 	resp, err := a.rpc.Handle(msg)
 	if err != nil {
 		log.Printf("RPC error: %v", err)
@@ -761,8 +761,8 @@ func (a *Agent) handleRPCRequest(msg *protocol.Message) {
 	}
 }
 
-// sendRPCError 发 RPC 层错误响应（status=error，关联请求 ID）。
-// RPC 层错误不是协议错误，发送失败仅记录日志（对端连接可能已关）。
+// sendRPCError send an RPC-layer error response (status=error, linked to the request ID).
+// an RPC-layer error is not a protocol error; a send failure only logs (the peer connection may already be closed).
 func (a *Agent) sendRPCError(msg *protocol.Message, rpcErr error) {
 	resp := protocol.NewMessage(protocol.MessageTypeRPCResponse, map[string]any{
 		"status": "error",
@@ -774,8 +774,8 @@ func (a *Agent) sendRPCError(msg *protocol.Message, rpcErr error) {
 	}
 }
 
-// reconnect 重连
-// 通过 atomic CAS 防止 heartbeat/messageLoop 并发触发多个重连循环
+// reconnect reconnect
+// use atomic CAS to prevent heartbeat/messageLoop from concurrently triggering multiple reconnect loops
 func (a *Agent) reconnect() {
 	if !a.reconnecting.CompareAndSwap(false, true) {
 		log.Printf("Reconnect already in progress, skipping")
@@ -787,9 +787,9 @@ func (a *Agent) reconnect() {
 
 	a.closeCurrentConn()
 
-	// 等待后重连：首等 reconnectDelay，失败恒按 reconnectRetryDelay
-	// 重试（core/backoff 统一旋钮，Initial/Max 同语义映射——序列
-	// 5s,10s,10s… 与原两段固定计时一致）；等待可被 ctx 中断
+	// reconnect after waiting: wait reconnectDelay first, on failure always retry with reconnectRetryDelay
+	// (core/backoff unified knob, Initial/Max mapped with same semantics——the sequence
+	// 5s,10s,10s… matches the original two-phase fixed timing); the wait is interruptible by ctx
 	it := backoff.Start(backoff.Policy{Initial: reconnectDelay, Max: reconnectRetryDelay})
 	for {
 		if !backoff.Wait(a.ctx, it.Next()) {

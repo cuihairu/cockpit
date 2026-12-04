@@ -1,8 +1,8 @@
-// Service 多渠道通知扇出（拨测增强，设计见 docs/guide/probe-enhance-design.md）。
-//
-// 渠道无关的 Notification 载荷 + Channel 接口 + 按配置构建的渠道列表；
-// 事件开关沿用 cfg.Events 白名单语义（未配置的事件类型不发送），
-// 与 Client.IsEventEnabled 保持一致。
+// Service multi-channel notification fan-out (probe-test enhancement, see
+// docs/guide/probe-enhance-design.md): channel-agnostic Notification payload +
+// Channel interface + a channel list built from config; event gating follows
+// cfg.Events whitelist semantics (unconfigured event types are not sent),
+// matching Client.IsEventEnabled.
 package notification
 
 import (
@@ -16,10 +16,10 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// EventTest 测试通知事件类型（绕过白名单，始终投递到全部渠道）
+// EventTest test notification event type (bypasses the whitelist, always delivered to all channels)
 const EventTest = "test"
 
-// Notification 渠道无关的通知载荷
+// Notification channel-agnostic notification payload
 type Notification struct {
 	EventType    string    `json:"event_type"` // service.down / service.up / certificate.expired ...
 	Title        string    `json:"title"`
@@ -30,17 +30,17 @@ type Notification struct {
 	Time         time.Time `json:"time"`
 }
 
-// Channel 单个通知渠道
+// Channel a single notification channel
 type Channel interface {
-	// Name 渠道类型名（herald / ntfy / webhook / telegram）
+	// Name channel type name (herald / ntfy / webhook / telegram)
 	Name() string
-	// Target 目标摘要（不含 token/secret 等凭据，可安全回显给前端）
+	// Target target summary (no token/secret credentials, safe to echo to the frontend)
 	Target() string
-	// Send 投递一条通知；实现须短超时、不重试
+	// Send deliver one notification; implementations need a short timeout and no retries
 	Send(ctx context.Context, n *Notification) error
 }
 
-// SendResult 单渠道投递结果
+// SendResult per-channel delivery result
 type SendResult struct {
 	Channel string `json:"channel"`
 	Target  string `json:"target,omitempty"`
@@ -48,23 +48,23 @@ type SendResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// Service 多渠道通知服务
+// Service multi-channel notification service
 type Service struct {
 	cfg      *config.NotificationConfig
 	channels []Channel
-	// ctx/cancel 生命周期 context：后台异步投递 goroutine 由它派生，Close
-	// 取消并等待全部在途投递退出（S8），避免关停中 goroutine 跑过
-	// 依赖资源（如 DB/服务关闭）。
+	// ctx/cancel lifecycle context: background async-delivery goroutines derive
+	// from it, and Close cancels it and waits for all in-flight deliveries to
+	// exit (S8), so goroutines do not outlive dependencies shutting down (e.g. DB/service).
 	ctx    context.Context
 	cancel context.CancelFunc
-	// mu 保护 wg.Add 与 closed：Close 开始后不再接受新投递，且 Add 与
-	// Wait 不同时并发（WaitGroup 契约）。
+	// mu guards wg.Add and closed: once Close begins no new deliveries are
+	// accepted, and Add and Wait never run concurrently (WaitGroup contract).
 	mu     sync.Mutex
 	wg     sync.WaitGroup
 	closed bool
 }
 
-// NewService 按配置构建通知服务；cfg 为空或未启用时返回不投递的空服务。
+// NewService builds the notification service from config; returns a no-delivery empty service when cfg is nil or disabled.
 func NewService(cfg *config.NotificationConfig) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{cfg: cfg, ctx: ctx, cancel: cancel}
@@ -94,12 +94,12 @@ func NewService(cfg *config.NotificationConfig) *Service {
 	return s
 }
 
-// Enabled 服务是否已启用且有可用渠道
+// Enabled whether the service is enabled and has usable channels
 func (s *Service) Enabled() bool {
 	return s != nil && s.cfg != nil && s.cfg.Enabled && len(s.channels) > 0
 }
 
-// ChannelSummaries 已启用渠道列表（Name + 目标摘要，不含凭据）
+// ChannelSummaries enabled channel list (Name + target summary, no credentials)
 func (s *Service) ChannelSummaries() []SendResult {
 	if s == nil {
 		return nil
@@ -111,7 +111,7 @@ func (s *Service) ChannelSummaries() []SendResult {
 	return out
 }
 
-// IsEventEnabled 事件白名单过滤：cfg.Events 里显式 enabled 才投递
+// IsEventEnabled event whitelist filter: only types explicitly enabled in cfg.Events are delivered
 func (s *Service) IsEventEnabled(eventType string) bool {
 	if !s.Enabled() {
 		return false
@@ -124,7 +124,7 @@ func (s *Service) IsEventEnabled(eventType string) bool {
 	return false
 }
 
-// SendAll 同步扇出到全部渠道（先过事件白名单），返回逐渠道结果
+// SendAll synchronously fans out to all channels (event whitelist first), returning per-channel results
 func (s *Service) SendAll(ctx context.Context, n *Notification) []SendResult {
 	if s == nil || n == nil || !s.Enabled() {
 		return nil
@@ -135,7 +135,7 @@ func (s *Service) SendAll(ctx context.Context, n *Notification) []SendResult {
 	return s.dispatch(ctx, n)
 }
 
-// TestAll 发送测试通知到全部渠道（绕过事件白名单），返回逐渠道结果
+// TestAll sends a test notification to all channels (bypassing the event whitelist), returning per-channel results
 func (s *Service) TestAll(ctx context.Context) []SendResult {
 	if s == nil || !s.Enabled() {
 		return nil
@@ -149,7 +149,7 @@ func (s *Service) TestAll(ctx context.Context) []SendResult {
 	})
 }
 
-// SendNonBlocking 异步投递（先过事件白名单），仅记录失败日志（告警/探测等异步场景用）
+// SendNonBlocking async delivery (event whitelist first), only logs failures (for alert/probe and other async scenarios)
 func (s *Service) SendNonBlocking(n *Notification) {
 	if s == nil || n == nil || !s.Enabled() {
 		return
@@ -176,8 +176,8 @@ func (s *Service) SendNonBlocking(n *Notification) {
 	}()
 }
 
-// Close 取消生命周期 context 并等待全部在途异步投递退出（S8）。
-// 幂等；nil 接收者安全。
+// Close cancels the lifecycle context and waits for all in-flight async deliveries to exit (S8).
+// Idempotent; nil receiver safe.
 func (s *Service) Close() {
 	if s == nil {
 		return
@@ -193,8 +193,8 @@ func (s *Service) Close() {
 	s.wg.Wait()
 }
 
-// SendAlertNonBlocking 将存储层 Alert 转为 Notification 后异步投递。
-// 事件类型沿用 getAlertEventType 的推导（与 Client.SendAlert 路径一致）。
+// SendAlertNonBlocking converts a storage-layer Alert to a Notification then delivers it asynchronously.
+// The event type reuses getAlertEventType's derivation (matching the Client.SendAlert path).
 func (s *Service) SendAlertNonBlocking(alert *storage.Alert) {
 	if s == nil || alert == nil || !s.Enabled() {
 		return
@@ -206,7 +206,7 @@ func (s *Service) SendAlertNonBlocking(alert *storage.Alert) {
 	s.SendNonBlocking(n)
 }
 
-// dispatch 并发扇出到全部渠道，忽略事件过滤（过滤在调用方完成）
+// dispatch concurrently fans out to all channels, ignoring event filtering (done by the caller)
 func (s *Service) dispatch(ctx context.Context, n *Notification) []SendResult {
 	results := make([]SendResult, 0, len(s.channels))
 	var mu sync.Mutex
@@ -235,7 +235,7 @@ func (s *Service) dispatch(ctx context.Context, n *Notification) []SendResult {
 	return results
 }
 
-// AlertToNotification 存储层 Alert → 通知载荷；事件类型无法推导时返回 nil。
+// AlertToNotification storage-layer Alert → notification payload; returns nil when the event type cannot be derived.
 func AlertToNotification(alert *storage.Alert) *Notification {
 	if alert == nil {
 		return nil
@@ -256,7 +256,7 @@ func AlertToNotification(alert *storage.Alert) *Notification {
 	return n
 }
 
-// notificationLabels Herald 兼容的事件标签（与既有 buildEventLabels 字段一致）
+// notificationLabels Herald-compatible event labels (fields matching the existing buildEventLabels)
 func notificationLabels(n *Notification) map[string]string {
 	labels := map[string]string{
 		"level":   n.Level,
@@ -272,7 +272,7 @@ func notificationLabels(n *Notification) map[string]string {
 	return labels
 }
 
-// targetHost 从 URL 提取 host 作为目标摘要；解析失败返回原文截断。
+// targetHost extracts the host from a URL as the target summary; on parse failure returns the raw text truncated.
 func targetHost(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {

@@ -12,7 +12,7 @@ import (
 	"github.com/cuihairu/cockpit/internal/storage"
 )
 
-// 告警阈值 Setting 键（见 docs/guide/probe-enhance-design.md M2 / D12）
+// Alert threshold Setting keys (see docs/guide/probe-enhance-design.md M2 / D12)
 const (
 	DiskThresholdSettingKey   = "alert.disk_percent"
 	MemoryThresholdSettingKey = "alert.memory_percent"
@@ -20,7 +20,7 @@ const (
 	CertInfoDaysSettingKey    = "alert.cert_info_days"
 )
 
-// 阈值边界与默认值（API 层校验同规则）
+// Threshold bounds and defaults (the API layer validates with the same rules)
 const (
 	MinPercentThreshold    = 50
 	MaxPercentThreshold    = 99
@@ -36,20 +36,20 @@ const (
 	DefaultCertInfoDays = 30
 )
 
-// Generator 警告生成器
+// Generator warning generator
 type Generator struct {
 	db              *storage.DB
 	notifier        *notification.Service
 	notificationCfg *config.NotificationConfig
-	// 阈值（M2 可配置）：CheckAllChecks 每轮从 Setting 表刷新，
-	// 单测直接调用单项 Check 时用初始默认值
+	// Thresholds (configurable in M2): CheckAllChecks refreshes them from the
+	// Setting table each round; unit tests calling a single Check directly get the initial defaults
 	diskThreshold int
 	memThreshold  int
 	certWarnDays  int
 	certInfoDays  int
 }
 
-// NewGenerator 创建警告生成器
+// NewGenerator creates a warning generator
 func NewGenerator(db *storage.DB, notifier *notification.Service, notifCfg *config.NotificationConfig) *Generator {
 	return &Generator{
 		db:              db,
@@ -62,7 +62,7 @@ func NewGenerator(db *storage.DB, notifier *notification.Service, notifCfg *conf
 	}
 }
 
-// CheckAllChecks 检查所有警告条件
+// CheckAllChecks checks all warning conditions
 func (g *Generator) CheckAllChecks() {
 	g.loadThresholds()
 	g.CheckExpiringCertificates()
@@ -73,8 +73,8 @@ func (g *Generator) CheckAllChecks() {
 	g.CheckMemoryUsage(g.memThreshold)
 }
 
-// loadThresholds 从 Setting 表读取告警阈值（M2/D13：小时级轮询每轮读一次，
-// 无缓存必要）；未配置或非法时保持当前值
+// loadThresholds reads the alert thresholds from the Setting table (M2/D13:
+// hourly polling reads once per round, no caching needed); keeps the current values when unset or out of range
 func (g *Generator) loadThresholds() {
 	applyInt := func(key string, minV, maxV int, dst *int) {
 		v, err := g.db.GetSetting(key)
@@ -91,7 +91,7 @@ func (g *Generator) loadThresholds() {
 	applyInt(CertInfoDaysSettingKey, MinCertInfoDays, MaxCertInfoDays, &g.certInfoDays)
 }
 
-// CheckExpiringCertificates 检查即将过期的证书
+// CheckExpiringCertificates checks for certificates about to expire
 func (g *Generator) CheckExpiringCertificates() {
 	certificates, err := g.db.ListCertificates()
 	if err != nil {
@@ -133,7 +133,7 @@ func (g *Generator) CheckExpiringCertificates() {
 	}
 }
 
-// CheckDownServices 检查宕机服务
+// CheckDownServices checks for down services
 func (g *Generator) CheckDownServices() {
 	services, err := g.db.ListServices()
 	if err != nil {
@@ -150,7 +150,7 @@ func (g *Generator) CheckDownServices() {
 	}
 }
 
-// CheckOfflineAgents 检查离线 Agent
+// CheckOfflineAgents checks for offline Agents
 func (g *Generator) CheckOfflineAgents() {
 	agents, err := g.db.ListAgents()
 	if err != nil {
@@ -167,7 +167,7 @@ func (g *Generator) CheckOfflineAgents() {
 	}
 }
 
-// CheckExpiredDomains 检查过期域名
+// CheckExpiredDomains checks for expired domains
 func (g *Generator) CheckExpiredDomains() {
 	domains, err := g.db.ListDomains()
 	if err != nil {
@@ -184,12 +184,12 @@ func (g *Generator) CheckExpiredDomains() {
 	}
 }
 
-// CheckDiskSpace 检查磁盘空间
+// CheckDiskSpace checks disk space
 func (g *Generator) CheckDiskSpace(thresholdPercent int) {
 	if g == nil || g.db == nil {
 		return
 	}
-	// 获取最新的系统信息快照
+	// Fetch the latest system info snapshots
 	snapshots, err := g.db.ListSystemInfoSnapshots()
 	if err != nil {
 		log.Printf("Failed to get system snapshots: %v", err)
@@ -197,7 +197,7 @@ func (g *Generator) CheckDiskSpace(thresholdPercent int) {
 	}
 
 	for _, snapshot := range snapshots {
-		// 检查磁盘使用率
+		// Check disk usage
 		if snapshot.DiskUsagePercent >= float64(thresholdPercent) {
 			title := "磁盘空间不足"
 			message := fmt.Sprintf("Agent %s (%s) 磁盘使用率已达 %.1f%%，超过阈值 %d%%",
@@ -207,12 +207,12 @@ func (g *Generator) CheckDiskSpace(thresholdPercent int) {
 	}
 }
 
-// CheckMemoryUsage 检查内存使用
+// CheckMemoryUsage checks memory usage
 func (g *Generator) CheckMemoryUsage(thresholdPercent int) {
 	if g == nil || g.db == nil {
 		return
 	}
-	// 获取最新的系统信息快照
+	// Fetch the latest system info snapshots
 	snapshots, err := g.db.ListSystemInfoSnapshots()
 	if err != nil {
 		log.Printf("Failed to get system snapshots: %v", err)
@@ -220,7 +220,7 @@ func (g *Generator) CheckMemoryUsage(thresholdPercent int) {
 	}
 
 	for _, snapshot := range snapshots {
-		// 检查内存使用率
+		// Check memory usage
 		if snapshot.MemUsagePercent >= float64(thresholdPercent) {
 			title := "内存使用率过高"
 			message := fmt.Sprintf("Agent %s (%s) 内存使用率已达 %.1f%%，超过阈值 %d%%",
@@ -230,10 +230,10 @@ func (g *Generator) CheckMemoryUsage(thresholdPercent int) {
 	}
 }
 
-// createAlertIfNotExists 同资源同标题不存在未读告警时才创建（M2/D15 真去重）。
-// 轮询期间问题持续存在只产生一条告警、只通知一次；用户标已读后同一问题
-// 再现会重新创建并通知（已读=已知晓，再现值得提醒）。查重失败按无重复
-// 处理，宁多勿漏。
+// createAlertIfNotExists creates an alert only when no unread alert with the same resource and title exists (M2/D15 real dedup).
+// While polling, a still-present problem yields one alert and one notification;
+// after the user marks it read, the same problem reappearing is recreated and notified again. A failed dedup lookup
+// is treated as no duplicate, better too many than too few — a reminder beats a miss.
 func (g *Generator) createAlertIfNotExists(alertType, title, message, resourceID, resourceType string) {
 	exists, err := g.db.HasUnreadAlert(resourceType, resourceID, title)
 	if err != nil {
@@ -256,25 +256,25 @@ func (g *Generator) createAlertIfNotExists(alertType, title, message, resourceID
 		return
 	}
 
-	// 发送外部通知（非阻塞，多渠道扇出；事件白名单在 Service 内过滤）。
-	// 仅在真正创建新告警时通知，去重命中的轮次保持安静。
+	// Send the external notification (non-blocking, multi-channel fanout; the event allowlist is filtered inside Service).
+	// Notify only when a genuinely new alert is created; rounds that hit the dedup stay quiet.
 	g.notifier.SendAlertNonBlocking(alert)
 }
 
-// CleanupOldAlerts 清理旧警告
+// CleanupOldAlerts cleans up old warnings
 func (g *Generator) CleanupOldAlerts(olderThan time.Duration) {
 	if err := g.db.DeleteOldAlerts(olderThan); err != nil {
 		log.Printf("Failed to cleanup old alerts: %v", err)
 	}
 }
 
-// DriftAlertMaxItems 漂移告警明细最多列出的对象数（超出截断提示）
+// DriftAlertMaxItems is the most objects listed in drift alert details (extra ones are truncated with a hint)
 const DriftAlertMaxItems = 10
 
-// CheckDriftScan 漂移巡检结果入告警（M2/D16）：driftedNames 非空时每
-// agent 一条汇总告警，title 固定 → 同主机未读存在期间只报一次（真去重）；
-// 空列表（全部一致）无动作，不自动 resolve——用户处理后标已读，再次漂移
-// 会重新创建并通知。
+// CheckDriftScan turns drift scan results into alerts (M2/D16): when
+// driftedNames is non-empty it emits one summary alert per agent, with a fixed
+// title → only reported once per host while unread (real dedup); an empty list
+// (all consistent) does nothing, no auto resolve — the user marks it read after handling, and a further drift recreates and notifies again.
 func (g *Generator) CheckDriftScan(agentID, hostname string, driftedNames []string) {
 	if len(driftedNames) == 0 {
 		return
@@ -294,13 +294,13 @@ func (g *Generator) CheckDriftScan(agentID, hostname string, driftedNames []stri
 	g.createAlertIfNotExists("warning", title, message, agentID, "agent")
 }
 
-// DiskAlertMaxItems 磁盘告警明细最多列出的盘数（超出截断提示）
+// DiskAlertMaxItems is the most disks listed in disk alert details (extra ones are truncated with a hint)
 const DiskAlertMaxItems = 10
 
-// CheckDiskHealth 磁盘健康巡检结果入告警（见 disk-health-design.md D9）：
-// 每 agent 一条汇总告警，title 按级别分两种 → 同级未读期间真去重，
-// 而 warning（扇区异常）升级为 error（盘 FAILED）时因 title 不同可叠加，
-// 属合理的新事件。unknown 盘（权限/不支持）由调用方过滤，不入告警。
+// CheckDiskHealth turns disk health scan results into alerts (see disk-health-design.md D9):
+// one summary alert per agent, with two title variants by level → real dedup within the same level while unread,
+// while a warning (sector anomaly) upgrading to error (disk FAILED) can stack because the title differs —
+// a reasonable new event. unknown disks (permission/unsupported) are filtered by the caller and not alerted.
 func (g *Generator) CheckDiskHealth(agentID, hostname string, hasFailed bool, issues []string) {
 	if len(issues) == 0 {
 		return
@@ -325,17 +325,17 @@ func (g *Generator) CheckDiskHealth(agentID, hostname string, hasFailed bool, is
 	g.createAlertIfNotExists(level, title, message, agentID, "agent")
 }
 
-// CheckDDNS DDNS 巡检失败告警（见 ddns-design.md D8）：title 按记录名
-// 真去重——记录名未处理期间同一失败只提醒一次；恢复不告警（静默自愈）。
+// CheckDDNS raises DDNS scan failure alerts (see ddns-design.md D8): title
+// dedups by record name — the same failure is reminded only once until it is handled; recovery is not alerted (silent self-heal).
 func (g *Generator) CheckDDNS(recordName, reason string) {
 	title := "DDNS 失败：" + recordName
 	message := "动态域名解析检查失败，域名可能已指向过期 IP：\n" + reason
 	g.createAlertIfNotExists("warning", title, message, recordName, "ddns")
 }
 
-// CheckNasPool NAS 存储池异常告警（见 nas-design.md D5）：title 按池名
-// 真去重——池名未处理期间同一异常只提醒一次；failed 升级 error 级
-// （title 同步升级，warning→error 叠加属合理新事件）；恢复后不再产生。
+// CheckNasPool raises NAS storage pool anomaly alerts (see nas-design.md D5):
+// title dedups by pool name — the same anomaly is reminded only once per pool name until it is handled;
+// failed upgrades to error level (title upgrades in sync, warning→error stacking is a reasonable new event); nothing more after recovery.
 func (g *Generator) CheckNasPool(agentID, hostname, poolName, state, detail string) {
 	title := "存储池异常：" + poolName + "（主机 " + hostname + "）"
 	level := "warning"
@@ -348,33 +348,33 @@ func (g *Generator) CheckNasPool(agentID, hostname, poolName, state, detail stri
 	g.createAlertIfNotExists(level, title, message, poolName, "nas_pool")
 }
 
-// CheckNasUsage NAS 挂载容量超阈值告警（见 nas-design.md D5）：title 按
-// 挂载路径真去重；恢复后不再产生。title 稳定不含使用率（CheckDiskSpace
-// 同模式）——否则磁盘缓涨每升 1% 就产生一条新告警。
+// CheckNasUsage raises NAS mount capacity over-threshold alerts (see nas-design.md D5): title
+// dedups by mount path; nothing more after recovery. title stays stable and carries no usage
+// figure (same pattern as CheckDiskSpace) — otherwise a slowly growing disk would emit a new alert every 1%.
 func (g *Generator) CheckNasUsage(agentID, hostname, mountPath string, usedPercent int) {
 	title := "存储空间告警：" + mountPath + "（主机 " + hostname + "）"
 	message := fmt.Sprintf("挂载点 %s 容量使用率 %d%%，超过告警阈值，请清理或扩容。", mountPath, usedPercent)
 	g.createAlertIfNotExists("warning", title, message, mountPath, "nas_mount")
 }
 
-// CheckACME 证书签发/续期失败告警（真去重：同主域名未读期间只报一次）
+// CheckACME raises certificate issuance/renewal failure alerts (real dedup: reported once per primary domain while unread)
 func (g *Generator) CheckACME(primaryDomain, reason string) {
 	title := "证书签发失败：" + primaryDomain
 	message := "ACME 自动签发/续期失败，证书可能临期无法续：\n" + reason
 	g.createAlertIfNotExists("warning", title, message, primaryDomain, "acme")
 }
 
-// ServiceHealthIssue 一条服务健康探针类告警素材（service-health D9）
+// ServiceHealthIssue is one service-health probe alert material (service-health D9)
 type ServiceHealthIssue struct {
 	ProbeID   string
-	Title     string // 需含 probeId（同探针未读期间真去重的去重键）
+	Title     string // must contain probeId (the dedup key for real dedup of the same probe while unread)
 	Message   string
 	AlertType string // error / warning
 }
 
-// CheckServiceHealth 服务健康探针结果入告警（见 service-health-design.md
-// D9）：每条 issue 独立 title（含 probeId）→ 同探针未读期间只报一次；
-// 恢复不自动 resolve（同漂移/磁盘口径：用户处理后标已读，再次下沉重建）。
+// CheckServiceHealth turns service health probe results into alerts (see service-health-design.md
+// D9): each issue carries its own title (containing probeId) → the same probe is reported once while unread;
+// recovery does not auto resolve (same stance as drift/disk: the user marks it read after handling, and a later sink recreates it).
 func (g *Generator) CheckServiceHealth(agentID string, issues []ServiceHealthIssue) {
 	for _, iss := range issues {
 		g.createAlertIfNotExists(iss.AlertType, iss.Title, iss.Message, agentID, "agent")

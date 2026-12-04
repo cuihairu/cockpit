@@ -12,26 +12,26 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// randRead 注入点：go1.26 crypto/rand.Read 不会失败，错误分支仅供测试覆盖。
+// randRead injection point: go1.26 crypto/rand.Read never fails; the error branch is for test coverage only.
 var randRead = rand.Read
 
 var (
-	// defaultsOnce 保护包级默认密钥/服务的惰性初始化。
-	// 旧实现用 init()：任何 import 本包的二进制（含根本不发 token 的
-	// `cockpit sync` CLI）启动即跑 resolveSecret，缺 JWT_SECRET 就打在
-	// 场景下纯噪音的 WARNING。现在 import 期零副作用，密钥解析与警告
-	// 推迟到首次真正用到默认服务时发生。
+	// defaultsOnce guards lazy initialization of the package-level default secret/service.
+	// The old implementation used init(): every binary importing this package
+	// (including the `cockpit sync` CLI, which never issues tokens) would run
+	// resolveSecret at startup and emit a pure-noise WARNING when JWT_SECRET
+	// was missing. Imports now have zero side effects; secret resolution and the warning are deferred until first use.
 	defaultsOnce   sync.Once
 	jwtSecret      []byte
-	jwtExpiration  time.Duration = 24 * time.Hour // 默认 24 小时
+	jwtExpiration  time.Duration = 24 * time.Hour // default 24 hours
 	defaultService *Service
 )
 
-// ensureDefaults 首次使用时解析 JWT_SECRET 并构建默认服务。
-// 语义与改前 init() 逐条一致：env 优先；缺失则随机密钥 + WARNING；
-// randRead 失败回退 "change-me"。sync.Once 保证进程内密钥恒定且并发
-// 首触发无竞态。注意本函数只影响包级默认服务；服务端实际用的
-// NewService 实例一直是独立构造的，行为不变。
+// ensureDefaults resolves JWT_SECRET and builds the default service on first use.
+// The semantics match the pre-change init() point by point: env first; if missing, a random secret plus WARNING;
+// on randRead failure fall back to "change-me". sync.Once keeps the in-process secret constant and makes the concurrent
+// first trigger race-free. Note this function only affects the package-level
+// default service; the NewService instance the server actually uses is always constructed independently, so behavior is unchanged.
 func ensureDefaults() {
 	defaultsOnce.Do(func() {
 		jwtSecret = resolveSecret(os.Getenv("JWT_SECRET"))
@@ -42,13 +42,13 @@ func ensureDefaults() {
 	})
 }
 
-// Options Auth 服务配置。
+// Options Auth service configuration.
 type Options struct {
 	Secret     string
 	Expiration time.Duration
 }
 
-// Service 封装认证依赖，避免 Server 运行期依赖包级全局状态。
+// Service wraps the authentication dependencies so the server does not depend on package-level global state at runtime.
 type Service struct {
 	db         *storage.DB
 	mu         sync.RWMutex
@@ -56,7 +56,7 @@ type Service struct {
 	expiration time.Duration
 }
 
-// NewService 创建认证服务实例。
+// NewService creates an auth service instance.
 func NewService(db *storage.DB, opts Options) *Service {
 	expiration := opts.Expiration
 	if expiration <= 0 {
@@ -69,14 +69,14 @@ func NewService(db *storage.DB, opts Options) *Service {
 	}
 }
 
-// SetDB 设置认证服务使用的数据库。
+// SetDB sets the database used by the auth service.
 func (s *Service) SetDB(db *storage.DB) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.db = db
 }
 
-// SetSecret 设置认证服务 JWT 密钥。
+// SetSecret sets the auth service JWT secret.
 func (s *Service) SetSecret(secret string) {
 	if secret == "" {
 		return
@@ -86,7 +86,7 @@ func (s *Service) SetSecret(secret string) {
 	s.secret = []byte(secret)
 }
 
-// SetExpiration 设置认证服务 JWT 过期时间。
+// SetExpiration sets the auth service JWT expiration.
 func (s *Service) SetExpiration(expiration time.Duration) {
 	if expiration <= 0 {
 		return
@@ -96,7 +96,7 @@ func (s *Service) SetExpiration(expiration time.Duration) {
 	s.expiration = expiration
 }
 
-// SetSecret 设置 JWT 密钥
+// SetSecret sets the JWT secret
 func SetSecret(secret string) {
 	if secret != "" {
 		ensureDefaults()
@@ -105,7 +105,7 @@ func SetSecret(secret string) {
 	}
 }
 
-// SetExpiration 设置 JWT token 过期时间
+// SetExpiration sets the JWT token expiration
 func SetExpiration(expiration time.Duration) {
 	if expiration > 0 {
 		ensureDefaults()
@@ -114,7 +114,7 @@ func SetExpiration(expiration time.Duration) {
 	}
 }
 
-// SecretFingerprint 返回当前 secret 的指纹（用于诊断）
+// SecretFingerprint returns a fingerprint of the current secret (for diagnostics)
 func SecretFingerprint() string {
 	ensureDefaults()
 	if len(jwtSecret) < 4 {
@@ -123,7 +123,7 @@ func SecretFingerprint() string {
 	return hex.EncodeToString(jwtSecret[:4])
 }
 
-// Claims JWT 声明
+// Claims JWT claims
 type Claims struct {
 	UserID   string `json:"user_id"`
 	Username string `json:"username"`
@@ -131,13 +131,13 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// GenerateToken 生成 JWT token
+// GenerateToken generates a JWT token
 func GenerateToken(userID, username, role string) (string, error) {
 	ensureDefaults()
 	return defaultService.GenerateToken(userID, username, role)
 }
 
-// GenerateToken 生成 JWT token
+// GenerateToken generates a JWT token
 func (s *Service) GenerateToken(userID, username, role string) (string, error) {
 	secret, expiration := s.jwtConfig()
 	claims := Claims{
@@ -155,13 +155,13 @@ func (s *Service) GenerateToken(userID, username, role string) (string, error) {
 	return token.SignedString(secret)
 }
 
-// ValidateToken 验证 JWT token
+// ValidateToken validates a JWT token
 func ValidateToken(tokenString string) (*Claims, error) {
 	ensureDefaults()
 	return defaultService.ValidateToken(tokenString)
 }
 
-// ValidateToken 验证 JWT token
+// ValidateToken validates a JWT token
 func (s *Service) ValidateToken(tokenString string) (*Claims, error) {
 	secret, _ := s.jwtConfig()
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
@@ -172,25 +172,25 @@ func (s *Service) ValidateToken(tokenString string) (*Claims, error) {
 		return nil, err
 	}
 
-	// ParseWithClaims 返回 nil 错误时令牌必已通过签名与有效期校验，
-	// Claims 类型断言随之必然成功。
+	// ParseWithClaims returns a nil error only if the token passed signature
+	// and expiry validation, so the Claims type assertion must then succeed.
 	return token.Claims.(*Claims), nil
 }
 
-// RefreshToken 刷新 token
+// RefreshToken refreshes a token
 func RefreshToken(tokenString string) (string, error) {
 	ensureDefaults()
 	return defaultService.RefreshToken(tokenString)
 }
 
-// RefreshToken 刷新 token
+// RefreshToken refreshes a token
 func (s *Service) RefreshToken(tokenString string) (string, error) {
 	claims, err := s.ValidateToken(tokenString)
 	if err != nil {
 		return "", err
 	}
 
-	// 如果 token 还没过期超过 1 小时，直接返回
+	// If the token is still more than 1 hour from expiry, return it as-is
 	if claims.ExpiresAt.Time.After(time.Now().Add(1 * time.Hour)) {
 		return tokenString, nil
 	}
@@ -200,8 +200,8 @@ func (s *Service) RefreshToken(tokenString string) (string, error) {
 
 func (s *Service) jwtConfig() ([]byte, time.Duration) {
 	if s == nil {
-		// 双保险：即便未来新增入口忘了显式 ensure，nil 服务取密钥前
-		// 也保证默认值已解析（空密钥签发是绝不可发生的安全底线）。
+		// Belt-and-suspenders: even if a future entry point forgets to call ensure
+		// explicitly, a nil service still resolves defaults before reading the secret (signing with an empty secret is an absolute security floor that must never happen).
 		ensureDefaults()
 		return cloneBytes(jwtSecret), jwtExpiration
 	}
@@ -225,7 +225,7 @@ func resolveSecret(secret string) []byte {
 		return []byte(secret)
 	}
 
-	// 生成随机 secret，并打印警告。
+	// Generate a random secret and print a warning.
 	b := make([]byte, 32)
 	if _, err := randRead(b); err != nil {
 		log.Printf("WARNING: failed to generate random JWT secret: %v", err)

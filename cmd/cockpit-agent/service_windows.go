@@ -19,16 +19,16 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// 与 install.ps1 的既有注册口径完全一致（同名/同描述/同失败重启策略），
-// setup.exe 与脚本两条安装路径可互相识别、升级时互相覆盖。
+// The existing registration semantics match install.ps1 exactly (same name/same
+// description/same failure-restart policy), so the setup.exe and script install paths can recognize each other and overwrite each other on upgrade.
 const (
 	svcName        = "CockpitAgent"
 	svcDisplayName = "Cockpit Infrastructure Monitoring Agent"
 	svcDescription = "Cockpit Agent - Connects to Cockpit Server for infrastructure monitoring"
 )
 
-// handleService `cockpit-agent service <verb>`：安装器（Inno Setup [Run]）与
-// 运维手动注册共用这一入口
+// handleService `cockpit-agent service <verb>`: shared entry point for the installer
+// (Inno Setup [Run]) and manual registration by operations.
 func handleService(args []string, stdout io.Writer) int {
 	if len(args) == 0 {
 		printServiceUsage(stdout)
@@ -62,9 +62,9 @@ func printServiceUsage(w io.Writer) {
 	fmt.Fprintln(w, "  run       服务入口（SCM 调用，勿手动执行）")
 }
 
-// svcInstall 注册（或升级已注册的）服务：Automatic 开机自启 + 崩溃自动重启
-// 5s/10s/20s（24h 计数重置，同 install.ps1 的 sc failure 策略），随后启动
-// （svcBind/svcArgsFrom 见 svcargs.go：平台无关的部分下沉，故能在 linux CI 覆盖）
+// svcInstall registers (or upgrades an already-registered) service: Automatic boot-startup
+// + crash auto-restart at 5s/10s/20s (24h counter reset, same sc failure policy as install.ps1),
+// then starts it (svcBind/svcArgsFrom see svcargs.go: the platform-independent parts are split out, so this is covered by linux CI)
 func svcInstall(args []string, stdout io.Writer) int {
 	cmd, err := svcBind(args)
 	if err != nil {
@@ -98,7 +98,7 @@ func svcInstall(args []string, stdout io.Writer) int {
 	svcArgs := svcArgsFrom(cmd)
 
 	if s, serr := m.OpenService(svcName); serr == nil {
-		// 已注册：升级路径——停服务、改二进制参数（连接信息更新）、重启
+		// already registered: upgrade path—stop the service, change binary args (connection info update), restart
 		svcWaitStopped(s)
 		cfg, cerr := s.Config()
 		if cerr != nil {
@@ -149,7 +149,7 @@ func svcInstall(args []string, stdout io.Writer) int {
 	return 0
 }
 
-// svcUninstall 停止并注销服务
+// svcUninstall stops and unregisters the service
 func svcUninstall(stdout io.Writer) int {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -207,7 +207,7 @@ func svcControl(stdout io.Writer, start bool) int {
 	return 0
 }
 
-// svcStatus 查询运行状态与启动类型
+// svcStatus queries the running state and start type
 func svcStatus(stdout io.Writer) int {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -264,7 +264,7 @@ func stateText(s svc.State) string {
 	}
 }
 
-// svcWaitStopped 发 Stop 后轮询至 Stopped（上限 30s，超时不再阻塞）
+// svcWaitStopped polls until Stopped after issuing Stop (cap 30s, no longer blocks past that)
 func svcWaitStopped(s *mgr.Service) {
 	if st, err := s.Control(svc.Stop); err == nil && st.State != svc.Stopped {
 		deadline := time.Now().Add(30 * time.Second)
@@ -278,9 +278,9 @@ func svcWaitStopped(s *mgr.Service) {
 	}
 }
 
-// redirectServiceStart SCM 上下文识别：install.ps1 存量 New-Service 直接把
-// `start -server ...` 注册为服务——此时必须转入 svc.Run 应答控制码，否则
-// 30 秒后被 SCM 判定无响应杀死（本函数即对该存量路径的修复）
+// redirectServiceStart detects the SCM context: the legacy install.ps1 New-Service registered
+// `start -server ...` directly as the service—in that case it must switch into svc.Run to answer
+// control codes, otherwise SCM kills it as unresponsive after 30s (this function is the fix for that legacy path)
 func redirectServiceStart(args []string, stdout io.Writer) bool {
 	_ = args
 	_ = stdout
@@ -291,8 +291,8 @@ func redirectServiceStart(args []string, stdout io.Writer) bool {
 	return svcRunDispatcher() == 0
 }
 
-// svcRunDispatcher SCM 派发入口：日志重定向到 ProgramData（服务无控制台，
-// 默认 stderr 不可见）
+// svcRunDispatcher the SCM dispatch entry: log output is redirected to ProgramData (the service
+// has no console, so the default stderr is invisible)
 func svcRunDispatcher() int {
 	if f, err := svcLogFile(); err == nil {
 		defer f.Close()
@@ -307,8 +307,8 @@ func svcRunDispatcher() int {
 	return 0
 }
 
-// svcLogFile %ProgramData%\CockpitAgent\agent.log（目录与 install.ps1 的
-// 配置留档目录同源，卸载时统一清理）
+// svcLogFile %ProgramData%\CockpitAgent\agent.log (the directory is the same source as install.ps1's
+// config-archive directory and is cleaned up together on uninstall)
 func svcLogFile() (*os.File, error) {
 	dir := filepath.Join(os.Getenv("ProgramData"), "CockpitAgent")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -318,16 +318,16 @@ func svcLogFile() (*os.File, error) {
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 }
 
-// agentService svc.Handler：包装 StartCmd 阻塞循环，Stop/Shutdown 触发
-// agent 优雅退出（连接断开、注册表残留清理由 agent 内部完成）
+// agentService the svc.Handler: wraps the StartCmd blocking loop, Stop/Shutdown trigger the
+// agent's graceful shutdown (disconnect and registry-residue cleanup are done inside the agent)
 type agentService struct{}
 
 func (a *agentService) Execute(args []string, r <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	const accepts = svc.AcceptStop | svc.AcceptShutdown
 	status <- svc.Status{State: svc.StartPending}
 
-	// 参数即进程命令行去掉 exe（`service run -server ...` 或存量直挂的
-	// `start -server ...`），剥掉动词后按 start 同款 flag 解析
+	// args are the process command line minus the exe (`service run -server ...` or the legacy direct-attach
+	// `start -server ...`); after stripping the verb they are parsed with the same start flags
 	flagArgs := svcStripVerbs(os.Args[1:])
 	cmd := &agent.StartCmd{Version: version}
 	fs := flag.NewFlagSet("service run", flag.ContinueOnError)
@@ -355,8 +355,8 @@ func (a *agentService) Execute(args []string, r <-chan svc.ChangeRequest, status
 			status <- svc.Status{State: svc.StopPending, WaitHint: 15000}
 			close(stop)
 			select {
-			case <-errCh: // 正常优雅退出
-			case <-time.After(12 * time.Second): // 兜底：不让 SCM 等过 WaitHint
+			case <-errCh: // normal graceful exit
+			case <-time.After(12 * time.Second): // fallback: do not let SCM wait past WaitHint
 			}
 			return false, 0
 		}
@@ -368,17 +368,17 @@ func (a *agentService) Execute(args []string, r <-chan svc.ChangeRequest, status
 	return false, 0
 }
 
-// runAgentSupervised agent 进程内看护：Server 不可达（开机时网络未就绪、
-// DNS 尚未生效、服务端临时下线）时按间隔重连，而不是让进程退出——进程退出
-// 只剩 SCM failure actions 的 3 次重启额度（5s/10s/20s），耗尽后服务就
-// 永久停了；崩溃/硬杀的兜底仍由 failure actions 负责。
-// 返回 nil 表示收到停止信号后的正常收尾。
+// runAgentSupervised in-process agent babysitting: when the Server is unreachable (network not ready at boot,
+// DNS not yet effective, or the server temporarily down) it reconnects on an interval instead of letting the
+// process exit—once the process exits only SCM failure actions' 3 restart grants remain (5s/10s/20s),
+// and once exhausted the service stays permanently stopped; the crash/hard-kill fallback is still handled by the failure actions.
+// It returns nil for the normal teardown after a stop signal is received.
 func runAgentSupervised(cmd *agent.StartCmd, stop <-chan struct{}) error {
 	const retryDelay = 15 * time.Second
 	for attempt := 1; ; attempt++ {
 		err := cmd.RunService(stop)
 		if err == nil {
-			// RunService 在 stop 关闭时返回 nil（Stop 触发的优雅退出）
+			// RunService returns nil when stop is closed (Stop-triggered graceful exit)
 			return nil
 		}
 		log.Printf("agent run failed (attempt %d), retry in %s: %v", attempt, retryDelay, err)
@@ -390,8 +390,8 @@ func runAgentSupervised(cmd *agent.StartCmd, stop <-chan struct{}) error {
 	}
 }
 
-// binPath BinaryPathName = 转义后的 exe 绝对路径 + 参数（UpdateConfig 用；
-// CreateService 内部同样按 syscall.EscapeArg 逐段转义，两条路径口径一致）
+// binPath BinaryPathName = the escaped absolute exe path + args (used by UpdateConfig;
+// CreateService escapes per segment with syscall.EscapeArg internally, the two paths use the same semantics)
 func binPath(exe string, args []string) string {
 	s := syscall.EscapeArg(exe)
 	for _, a := range args {

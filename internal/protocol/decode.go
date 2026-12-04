@@ -6,12 +6,12 @@ import (
 	"fmt"
 )
 
-// DecodePayload 将 Message.Payload（map[string]interface{}）解码到泛型结构 T。
+// DecodePayload decodes Message.Payload (map[string]interface{}) into the generic struct T.
 //
-// 内部实现：先 marshal payload 为 JSON，再 unmarshal 到 T。
-// 适用于 payload 已经是反序列化的 map，需要按字段类型化提取的场景。
+// Internally: first marshal payload to JSON, then unmarshal it into T.
+// Applies when payload is already a deserialized map and needs typed per-field extraction.
 //
-// 注意：调用方需保证 T 是带 json tag 的结构体指针或可寻址类型。
+// Note: the caller must ensure T is a pointer to a struct with json tags or an addressable type.
 func DecodePayload[T any](msg *Message) (T, error) {
 	var zero T
 	if msg == nil {
@@ -33,48 +33,48 @@ func DecodePayload[T any](msg *Message) (T, error) {
 	return result, nil
 }
 
-// DecodeRegister 解析注册消息
+// DecodeRegister parses the registration message
 func DecodeRegister(msg *Message) (RegisterPayload, error) {
 	return DecodePayload[RegisterPayload](msg)
 }
 
-// DecodeHeartbeat 解析心跳消息
+// DecodeHeartbeat parses the heartbeat message
 func DecodeHeartbeat(msg *Message) (HeartbeatPayload, error) {
 	return DecodePayload[HeartbeatPayload](msg)
 }
 
-// DecodeRPCRequest 解析 RPC 请求
+// DecodeRPCRequest parses the RPC request
 func DecodeRPCRequest(msg *Message) (RPCRequestPayload, error) {
 	return DecodePayload[RPCRequestPayload](msg)
 }
 
-// DecodeRPCResponse 解析 RPC 响应
+// DecodeRPCResponse parses the RPC response
 func DecodeRPCResponse(msg *Message) (RPCResponsePayload, error) {
 	return DecodePayload[RPCResponsePayload](msg)
 }
 
-// DecodeProxyNew 解析新建代理连接消息
+// DecodeProxyNew parses the new proxy connection message
 func DecodeProxyNew(msg *Message) (ProxyNewPayload, error) {
 	return DecodePayload[ProxyNewPayload](msg)
 }
 
-// DecodeProxyData 解析代理数据消息
+// DecodeProxyData parses the proxy data message
 //
-// Data 字段在 wire 上有三种兼容格式：
-//   - base64 字符串（最常见，json.Unmarshal 可直接还原为 []byte）
-//   - JSON 数字数组（旧客户端兼容）
-//   - 原始 []byte（codec 内部调用）
+// The Data field has three compatible wire formats:
+//   - base64 string (most common, json.Unmarshal can restore it to []byte directly)
+//   - JSON numeric array (legacy client compatibility)
+//   - raw []byte (internal codec call)
 //
-// 主路径直接走标准 JSON 解码；当 Data 不是字符串（数字数组）时，
-// 提取其它字段并手动转换 Data。
+// The main path goes straight through standard JSON decoding; when Data is not a string (a numeric array),
+// extract the other fields and convert Data manually.
 func DecodeProxyData(msg *Message) (ProxyDataPayload, error) {
 	primary, err := DecodePayload[ProxyDataPayload](msg)
 	if err == nil {
 		return primary, nil
 	}
 
-	// Fallback：Data 不是字符串，无法用 []byte 解码
-	// 手动提取字段 + 兼容三种 Data 格式
+	// Fallback: Data is not a string, so it cannot be decoded as []byte
+	// extract fields manually + stay compatible with the three Data formats
 	var p ProxyDataPayload
 	if v, ok := msg.Payload["proxyId"].(string); ok {
 		p.ProxyID = v
@@ -92,7 +92,7 @@ func DecodeProxyData(msg *Message) (ProxyDataPayload, error) {
 	return p, nil
 }
 
-// decodeDataField 兼容解码 Data 字段的三种 wire 格式
+// decodeDataField compatibly decodes the three wire formats of the Data field
 func decodeDataField(v interface{}) []byte {
 	switch d := v.(type) {
 	case string:
@@ -115,12 +115,12 @@ func decodeDataField(v interface{}) []byte {
 	return nil
 }
 
-// DecodeProxyClose 解析关闭代理连接消息
+// DecodeProxyClose parses the proxy connection close message
 func DecodeProxyClose(msg *Message) (ProxyClosePayload, error) {
 	return DecodePayload[ProxyClosePayload](msg)
 }
 
-// DecodeProxyError 解析代理错误消息
+// DecodeProxyError parses the proxy error message
 func DecodeProxyError(msg *Message) (ProxyErrorPayload, error) {
 	return DecodePayload[ProxyErrorPayload](msg)
 }

@@ -9,11 +9,11 @@ import (
 	"github.com/shirou/gopsutil/v3/host"
 )
 
-// VirtualizationType 虚拟化类型
+// VirtualizationType virtualization type
 type VirtualizationType string
 
 const (
-	VirtTypeNone       VirtualizationType = "none"       // 物理机
+	VirtTypeNone       VirtualizationType = "none"       // bare metal
 	VirtTypeKVM        VirtualizationType = "kvm"        // KVM
 	VirtTypeVMware     VirtualizationType = "vmware"     // VMware
 	VirtTypeVirtualBox VirtualizationType = "virtualbox" // VirtualBox
@@ -21,25 +21,25 @@ const (
 	VirtTypeXen        VirtualizationType = "xen"        // Xen
 	VirtTypeHyperV     VirtualizationType = "hyperv"     // Hyper-V
 	VirtTypeParallels  VirtualizationType = "parallels"  // Parallels
-	VirtTypeContainer  VirtualizationType = "container"  // 容器 (Docker/LXC)
+	VirtTypeContainer  VirtualizationType = "container"  // container (Docker/LXC)
 	VirtTypeOpenVZ     VirtualizationType = "openvz"     // OpenVZ
 	VirtTypeLXC        VirtualizationType = "lxc"        // LXC
 	VirtTypeDocker     VirtualizationType = "docker"     // Docker
 )
 
-// SystemRole 系统角色
+// SystemRole system role
 type SystemRole string
 
 const (
-	RoleGuest SystemRole = "guest" // 虚拟机/容器
-	RoleHost  SystemRole = "host"  // 物理机/宿主机
+	RoleGuest SystemRole = "guest" // VM/container
+	RoleHost  SystemRole = "host"  // bare metal/host machine
 )
 
-// VirtualizationInfo 虚拟化信息
+// VirtualizationInfo virtualization information
 type VirtualizationInfo struct {
 	Type     VirtualizationType `json:"type"`
 	Role     SystemRole         `json:"role"`
-	Platform string             `json:"platform,omitempty"` // 具体平台信息
+	Platform string             `json:"platform,omitempty"` // specific platform information
 }
 
 var (
@@ -47,9 +47,9 @@ var (
 	virtOnce       sync.Once
 )
 
-// 探测路径与外部依赖做成包级变量仅为测试可注入（cov_* 测试指向临时文件），
-// 默认值即生产取值，行为不变；读写经 injectRead/injectSwap（见 inject.go）
-// ——读方在 register 后台 goroutine 的 Facts.Virtualization 链路上。
+// The probe paths and external dependencies are package-level variables only so tests can inject them
+// (cov_* tests point at temporary files); the defaults are the production values and behavior is unchanged; reads/writes go
+// through injectRead/injectSwap (see inject.go) — the reader sits on the register background goroutine's Facts.Virtualization path.
 var (
 	sysProductNamePath    = "/sys/class/dmi/id/product_name"
 	sysHypervisorTypePath = "/sys/hypervisor/type"
@@ -57,11 +57,11 @@ var (
 	proc1CgroupPath       = "/proc/1/cgroup"
 	dockerEnvPath         = "/.dockerenv"
 
-	// hostVirtualization gopsutil 探测函数，测试可替换
+	// hostVirtualization the gopsutil probing function; replaceable in tests
 	hostVirtualization = host.Virtualization
 )
 
-// DetectVirtualization 检测虚拟化信息（带缓存）
+// DetectVirtualization detects virtualization information (cached)
 func DetectVirtualization() *VirtualizationInfo {
 	virtOnce.Do(func() {
 		cachedVirtInfo = detectVirtualizationImpl()
@@ -69,14 +69,14 @@ func DetectVirtualization() *VirtualizationInfo {
 	return cachedVirtInfo
 }
 
-// detectVirtualizationImpl 实际检测逻辑
+// detectVirtualizationImpl the actual detection logic
 func detectVirtualizationImpl() *VirtualizationInfo {
 	info := &VirtualizationInfo{
 		Type: VirtTypeNone,
 		Role: RoleHost,
 	}
 
-	// 首先尝试使用 gopsutil
+	// try gopsutil first
 	if virtType, role, err := injectRead(&hostVirtualization)(); err == nil {
 		if virtType != "" {
 			info.Type = VirtualizationType(virtType)
@@ -85,26 +85,26 @@ func detectVirtualizationImpl() *VirtualizationInfo {
 		}
 	}
 
-	// gopsutil 检测失败，尝试手动检测
+	// gopsutil detection failed; try manual detection
 	info = detectVirtualizationManual()
 	return info
 }
 
-// detectVirtualizationManual 手动检测虚拟化（fallback）
+// detectVirtualizationManual manually detects virtualization (fallback)
 func detectVirtualizationManual() *VirtualizationInfo {
 	info := &VirtualizationInfo{
 		Type: VirtTypeNone,
 		Role: RoleHost,
 	}
 
-	// 检测容器环境
+	// detect a container environment
 	if isContainer() {
 		info.Role = RoleGuest
 		info.Type = detectContainerType()
 		return info
 	}
 
-	// 检测 /sys/class/dmi/id/product_name
+	// check /sys/class/dmi/id/product_name
 	if productName, err := readSysFile(injectRead(&sysProductNamePath)); err == nil {
 		productName = strings.ToLower(productName)
 		if strings.Contains(productName, "vmware") {
@@ -134,7 +134,7 @@ func detectVirtualizationManual() *VirtualizationInfo {
 		}
 	}
 
-	// 检测 /proc/cpuinfo 中的 model name
+	// check the model name in /proc/cpuinfo
 	if cpuInfo, err := readProcCpuInfo(); err == nil {
 		cpuInfo = strings.ToLower(cpuInfo)
 		if strings.Contains(cpuInfo, "qemu") {
@@ -159,7 +159,7 @@ func detectVirtualizationManual() *VirtualizationInfo {
 		}
 	}
 
-	// 检测 /sys/hypervisor/type (Xen)
+	// check /sys/hypervisor/type (Xen)
 	if hypervisorType, err := readSysFile(injectRead(&sysHypervisorTypePath)); err == nil {
 		info.Type = VirtTypeXen
 		info.Role = RoleGuest
@@ -167,25 +167,25 @@ func detectVirtualizationManual() *VirtualizationInfo {
 		return info
 	}
 
-	// 检测 systemd-detect-virt（如果可用）
+	// check systemd-detect-virt (if available)
 	if systemdVirt, err := injectRead(&runCommand)("systemd-detect-virt", "--vm"); err == nil && systemdVirt != "" {
 		info.Type = VirtualizationType(systemdVirt)
 		info.Role = RoleGuest
 		return info
 	}
 
-	// 默认为物理机
+	// default to bare metal
 	return info
 }
 
-// isContainer 检测是否在容器中运行
+// isContainer detects whether we are running inside a container
 func isContainer() bool {
-	// 检测 /.dockerenv
+	// check /.dockerenv
 	if _, err := os.Stat(injectRead(&dockerEnvPath)); err == nil {
 		return true
 	}
 
-	// 检测 /proc/1/cgroup
+	// check /proc/1/cgroup
 	if cgroup, err := readSysFile(injectRead(&proc1CgroupPath)); err == nil {
 		cgroup = strings.ToLower(cgroup)
 		if strings.Contains(cgroup, "docker") || strings.Contains(cgroup, "lxc") || strings.Contains(cgroup, "kubepods") {
@@ -196,9 +196,9 @@ func isContainer() bool {
 	return false
 }
 
-// detectContainerType 检测容器类型
+// detectContainerType detects the container type
 func detectContainerType() VirtualizationType {
-	// 检测 /proc/1/cgroup
+	// check /proc/1/cgroup
 	if cgroup, err := readSysFile(injectRead(&proc1CgroupPath)); err == nil {
 		cgroup = strings.ToLower(cgroup)
 		if strings.Contains(cgroup, "docker") || strings.Contains(cgroup, "containerd") {
@@ -215,7 +215,7 @@ func detectContainerType() VirtualizationType {
 	return VirtTypeContainer
 }
 
-// readSysFile 读取系统文件
+// readSysFile reads a system file
 func readSysFile(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -224,7 +224,7 @@ func readSysFile(path string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-// readProcCpuInfo 读取 /proc/cpuinfo
+// readProcCpuInfo reads /proc/cpuinfo
 func readProcCpuInfo() (string, error) {
 	file, err := os.Open(injectRead(&procCpuInfoPath))
 	if err != nil {
@@ -247,28 +247,28 @@ func readProcCpuInfo() (string, error) {
 	return modelName, scanner.Err()
 }
 
-// runCommand 执行命令（简单实现，仅用于检测）。
-// 声明为变量仅为测试可注入（cov_* 测试模拟 systemd-detect-virt 输出），
-// 默认实现与原行为一致。
+// runCommand executes a command (simple implementation, only used for detection).
+// It is declared as a variable purely so tests can inject it (cov_* tests simulate
+// systemd-detect-virt output); the default implementation matches the original behavior.
 var runCommand = func(name string, args ...string) (string, error) {
-	// 简化实现，实际可以调用 exec.Command
-	// 这里返回空，让 gopsutil 和其他检测方法优先
+	// simplified implementation; it could call exec.Command in reality
+	// returning empty here lets gopsutil and the other detection methods take priority
 	return "", os.ErrNotExist
 }
 
-// IsVirtualMachine 判断是否为虚拟机
+// IsVirtualMachine reports whether it is a virtual machine
 func IsVirtualMachine() bool {
 	info := DetectVirtualization()
 	return info.Role == RoleGuest && info.Type != VirtTypeContainer
 }
 
-// IsContainer 判断是否为容器
+// IsContainer reports whether it is a container
 func IsContainer() bool {
 	info := DetectVirtualization()
 	return info.Type == VirtTypeDocker || info.Type == VirtTypeLXC || info.Type == VirtTypeContainer
 }
 
-// IsPhysicalMachine 判断是否为物理机
+// IsPhysicalMachine reports whether it is a physical machine
 func IsPhysicalMachine() bool {
 	info := DetectVirtualization()
 	return info.Role == RoleHost

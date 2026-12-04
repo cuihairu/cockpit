@@ -1,8 +1,8 @@
-// Package aliyun 实现阿里云 ECS 的 ComputeProvider 适配器：手写 RPC V1 客户端
-// （签名复用 internal/alisign）直连 ecs.aliyuncs.com（GET query），设计见
-// docs/design/cloud-provider.md 片 3。SDK（tea 栈）难注入 httptest endpoint，
-// 手写客户端换全链路可测性（同 internal/dns 惯例）。
-// Quota/Billing 子片未落：配额服务契约未经真实账号核对，不硬造（随片 4 验收解锁）。
+// Package aliyun implements the Aliyun ECS ComputeProvider adapter: a hand-written RPC V1 client
+// (signing reuses internal/alisign) connects directly to ecs.aliyuncs.com (GET query); design at
+// docs/design/cloud-provider.md slice 3. The SDK (tea stack) makes it hard to inject an httptest endpoint,
+// so a hand-written client buys full-chain testability (same as internal/dns convention).
+// Quota/Billing sub-slice not landed: the quota service contract is unverified against a real account, so nothing is fabricated (unlocked with slice 4 acceptance).
 package aliyun
 
 import (
@@ -27,7 +27,7 @@ const (
 	maxPages    = 100
 )
 
-// Provider 阿里云 ECS 适配器（cloud.ComputeProvider）。
+// Provider is the Aliyun ECS adapter (cloud.ComputeProvider).
 type Provider struct {
 	accessKey string
 	secretKey string
@@ -36,9 +36,9 @@ type Provider struct {
 	client    *http.Client
 }
 
-// New 创建适配器；accessKey/secretKey/region 任一为空返回 nil（未配置语义，
-// 接线层据此跳过注册，同 internal/dns 惯例）。region 是列表查询与创建缺省的
-// 地域（ECS API 按请求携带 RegionId，无账号级全局列表）。
+// New creates the adapter; returns nil if accessKey/secretKey/region is empty (unconfigured semantics),
+// and the wiring layer skips registration accordingly, same as the internal/dns convention. region
+// is the default region for list queries and creation (the ECS API carries RegionId per request, with no account-level global list).
 func New(accessKey, secretKey, region string) *Provider {
 	if accessKey == "" || secretKey == "" || region == "" {
 		return nil
@@ -52,7 +52,7 @@ func New(accessKey, secretKey, region string) *Provider {
 	}
 }
 
-// NewWithBase 测试用：指定 base URL（httptest server）。
+// NewWithBase is for testing: specifies the base URL (httptest server).
 func NewWithBase(accessKey, secretKey, region, base string) *Provider {
 	return &Provider{
 		accessKey: accessKey,
@@ -63,7 +63,7 @@ func NewWithBase(accessKey, secretKey, region, base string) *Provider {
 	}
 }
 
-// Identity 厂商标识。
+// Identity is the vendor identifier.
 func (p *Provider) Identity() cloud.ProviderIdentity {
 	return cloud.ProviderIdentity{
 		Vendor:      "aliyun",
@@ -72,13 +72,13 @@ func (p *Provider) Identity() cloud.ProviderIdentity {
 	}
 }
 
-// Capabilities 本片只声明 compute；quota/billing 子片落地后再声明（注册表
-// fail-closed：声明即校验实现，见 internal/cloud/registry.go）。
+// Capabilities declares only compute in this slice; quota/billing is declared after the sub-slice lands
+// (registry fail-closed: declaring validates the implementation, see internal/cloud/registry.go).
 func (p *Provider) Capabilities() []cloud.Capability {
 	return []cloud.Capability{cloud.CapabilityCompute}
 }
 
-// ecsInstance DescribeInstances 条目（仅取适配所需字段）。
+// ecsInstance is a DescribeInstances entry (only the fields needed by the adapter).
 type ecsInstance struct {
 	InstanceId         string `json:"InstanceId"`
 	InstanceName       string `json:"InstanceName"`
@@ -90,7 +90,7 @@ type ecsInstance struct {
 	SpotStrategy       string `json:"SpotStrategy"`
 }
 
-// instancesResponse DescribeInstances 响应（列表与按 ID 精查共用）。
+// instancesResponse is the DescribeInstances response (shared by list and by-ID lookup).
 type instancesResponse struct {
 	TotalCount int `json:"TotalCount"`
 	Instances  struct {
@@ -98,11 +98,11 @@ type instancesResponse struct {
 	} `json:"Instances"`
 }
 
-// mapInstance 归一化资源模型。AccountID 留空：账号归属由接线层按
-// cloud_accounts 回填，适配器不猜。状态只映射厂商文档枚举的原值，
-// 过渡态（Starting/Stopping/Rebooting）归 unknown 且原文保留，不推断。
-// BillingContinues 仅按计费模式的事实填充：包月持续计费至到期、与电源态
-// 无关；按量实例停机后计算费停收（磁盘另计），不推断为持续。
+// mapInstance normalizes the resource model. AccountID is left empty: account ownership is filled by the wiring layer from
+// cloud_accounts; the adapter does not guess. Status maps only the raw values of the vendor's documented
+// enums; transitional states (Starting/Stopping/Rebooting) map to unknown with the raw value preserved,
+// never inferred. BillingContinues is filled only from billing facts: monthly keeps billing until expiry, independent of
+// power state; on-demand instances stop compute fees after shutdown (disk billed separately), not inferred as continuing.
 func mapInstance(e ecsInstance) cloud.Instance {
 	return cloud.Instance{
 		NativeID:         e.InstanceId,
@@ -117,7 +117,7 @@ func mapInstance(e ecsInstance) cloud.Instance {
 	}
 }
 
-// mapStatus 厂商状态 → 统一枚举；非文档值一律 unknown。
+// mapStatus vendor status → unified enum; undocumented values are unknown.
 func mapStatus(s string) cloud.InstanceStatus {
 	switch s {
 	case "Pending":
@@ -133,8 +133,8 @@ func mapStatus(s string) cloud.InstanceStatus {
 	}
 }
 
-// mapBilling 计费模式：SpotStrategy 携带竞价证据时优先归竞价，其后按
-// InstanceChargeType（文档枚举仅 PrePaid/PostPaid，缺省按量）。
+// mapBilling billing mode: when SpotStrategy carries evidence of bidding, classify as spot first; then by
+// InstanceChargeType (documented enums only PrePaid/PostPaid, default on-demand).
 func mapBilling(charge, spotStrategy string) cloud.BillingMode {
 	switch {
 	case spotStrategy == "SpotWithPrice" || spotStrategy == "SpotAsPriceGo":
@@ -146,8 +146,8 @@ func mapBilling(charge, spotStrategy string) cloud.BillingMode {
 	}
 }
 
-// do 构造公共参数、签名并发 GET；业务数据由调用方解。非 200 都归一为
-// error（错误消息只含阿里云返回的 Code/Message，绝不拼 AccessKey/secret，D7）。
+// do builds common parameters and signs, then issues a GET; business data is decoded by the caller. Non-200 is
+// normalized to error (the message carries only the Code/Message returned by Aliyun, never AccessKey/secret, D7).
 func (p *Provider) do(ctx context.Context, action string, params url.Values) ([]byte, error) {
 	params.Set("Action", action)
 	params.Set("Format", "json")
@@ -172,7 +172,7 @@ func (p *Provider) do(ctx context.Context, action string, params url.Values) ([]
 		return nil, fmt.Errorf("read ecs response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		// RPC 错误响应：{"RequestId","Code","Message",...}
+		// RPC error response: {"RequestId","Code","Message",...}
 		var e struct {
 			Code    string `json:"Code"`
 			Message string `json:"Message"`
@@ -189,8 +189,8 @@ func (p *Provider) do(ctx context.Context, action string, params url.Values) ([]
 	return body, nil
 }
 
-// ListInstances 分页拉取地域内全部 ECS 实例（页大小 100）。厂商分页异常
-// （页非空但 TotalCount 永不满足）按页数上限熔断报错，不静默截断。
+// ListInstances pages through all ECS instances in the region (page size 100). A vendor pagination anomaly
+// (non-empty pages but TotalCount never satisfied) trips the page-limit circuit breaker with an error rather than silently truncating.
 func (p *Provider) ListInstances(ctx context.Context) ([]cloud.Instance, error) {
 	var out []cloud.Instance
 	for page := 1; page <= maxPages; page++ {
@@ -216,7 +216,7 @@ func (p *Provider) ListInstances(ctx context.Context) ([]cloud.Instance, error) 
 	return nil, fmt.Errorf("ecs describe instances: pagination exceeded %d pages", maxPages)
 }
 
-// getInstance 按 ID 精确拉一台（DescribeInstances 的 InstanceIds JSON 数组）。
+// getInstance fetches exactly one by ID (the InstanceIds JSON array of DescribeInstances).
 func (p *Provider) getInstance(ctx context.Context, id string) (ecsInstance, bool, error) {
 	ids, _ := json.Marshal([]string{id})
 	body, err := p.do(ctx, "DescribeInstances", url.Values{
@@ -236,8 +236,8 @@ func (p *Provider) getInstance(ctx context.Context, id string) (ecsInstance, boo
 	return resp.Instances.Instance[0], true, nil
 }
 
-// CreateInstance 发起 RunInstances（单台）。必需字段缺失在客户端即拒绝，
-// 不发厂商请求；竞价走 SpotAsPriceGo（系统出价，无需限价参数）。
+// CreateInstance issues RunInstances (single instance). Missing required fields are rejected client-side
+// without a vendor request; spot goes SpotAsPriceGo (system-priced, no price-limit parameters).
 func (p *Provider) CreateInstance(ctx context.Context, spec cloud.InstanceSpec) (cloud.Operation, error) {
 	region := spec.Region
 	if region == "" {
@@ -292,23 +292,23 @@ func (p *Provider) CreateInstance(ctx context.Context, spec cloud.InstanceSpec) 
 	return op, nil
 }
 
-// StartInstance 异步开机（ECS StartInstance）。
+// StartInstance is asynchronous power-on (ECS StartInstance).
 func (p *Provider) StartInstance(ctx context.Context, id string) (cloud.Operation, error) {
 	return p.instanceAction(ctx, cloud.OperationStart, "StartInstance", id)
 }
 
-// StopInstance 异步关机（ECS StopInstance，默认安全关机不带 ForceStop）。
+// StopInstance is asynchronous power-off (ECS StopInstance, default is a safe shutdown without ForceStop).
 func (p *Provider) StopInstance(ctx context.Context, id string) (cloud.Operation, error) {
 	return p.instanceAction(ctx, cloud.OperationStop, "StopInstance", id)
 }
 
-// DeleteInstance 异步释放（ECS DeleteInstance，不带 Force）。
+// DeleteInstance is asynchronous release (ECS DeleteInstance, without Force).
 func (p *Provider) DeleteInstance(ctx context.Context, id string) (cloud.Operation, error) {
 	return p.instanceAction(ctx, cloud.OperationDelete, "DeleteInstance", id)
 }
 
-// instanceAction 单实例动作：ECS 启停删同构（InstanceId → RequestId），
-// 错误同步返回（受理即无错），完成态由 GetOperation 轮询实例状态推进。
+// instanceAction handles single-instance actions: ECS start/stop/delete are isomorphic (InstanceId → RequestId);
+// errors are returned synchronously (acceptance means no error), and the terminal state is advanced by GetOperation polling the instance status.
 func (p *Provider) instanceAction(ctx context.Context, kind cloud.OperationKind, action, id string) (cloud.Operation, error) {
 	if id == "" {
 		return cloud.Operation{}, fmt.Errorf("ecs %s: instance id is required", kind)
@@ -328,10 +328,10 @@ func (p *Provider) instanceAction(ctx context.Context, kind cloud.OperationKind,
 	return op, nil
 }
 
-// GetOperation 轮询推进操作状态。ECS 无任务查询 API，以目标实例状态推断：
-// create=实例出现即成功；start=Running；stop=Stopped；delete=查不到即成功。
-// 未到完成态输出 running。ECS 的失败同步发生在请求时（do 非 200 即报错），
-// 本面不制造 failed 态。
+// GetOperation polls to advance operation status. ECS has no task-query API, so it infers from the target instance status:
+// create=succeeds once the instance appears; start=Running; stop=Stopped; delete=succeeds once it is not found.
+// Until the terminal state it reports running. ECS failure is synchronous at request time (do reports an error on non-200),
+// so this side never fabricates a failed state.
 func (p *Provider) GetOperation(ctx context.Context, op cloud.Operation) (cloud.Operation, error) {
 	if op.IsTerminal() {
 		return op, nil
@@ -352,18 +352,18 @@ func (p *Provider) GetOperation(ctx context.Context, op cloud.Operation) (cloud.
 		done = found && it.Status == "Running"
 	case cloud.OperationStop:
 		done = found && it.Status == "Stopped"
-	default: // delete（上面已收敛为四类）
+	default: // delete (the kinds above already narrow to four)
 		done = !found
 	}
 	cur := op
 	if cur.Status == cloud.OperationPending {
-		// pending → running 恒合法（前面已排除终态），错误分支不可达。
+		// pending → running is always legal (terminal states were excluded above); the error branch is unreachable.
 		cur, _ = cur.WithStatus(cloud.OperationRunning, time.Now().UTC())
 	}
 	if !done {
 		return cur, nil
 	}
-	// running → succeeded 恒合法（同上）。
+	// running → succeeded is always legal (same as above).
 	finished, _ := cur.MarkSucceeded(cur.NativeID, time.Now().UTC())
 	return finished, nil
 }

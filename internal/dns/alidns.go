@@ -1,9 +1,9 @@
 package dns
 
-// alidns.go 阿里云云解析 provider：手写 RPC V1 签名客户端直连
-// alidns.aliyuncs.com（GET query），M2 D13。SDK（tea 栈）难注入 httptest
-// endpoint，手写签名 ~40 行换全链路可测性与三 client 同构。
-// Zone.ID 用域名本身（D14）；MX/SRV Priority 独立参数（D15）。
+// alidns.go is the Alibaba Cloud DNS provider: a hand-written RPC V1 signed client connecting straight to
+// alidns.aliyuncs.com (GET query), M2 D13. The SDK (tea stack) makes httptest
+// endpoint injection hard; hand-written signing costs ~40 lines for full-path testability and three-client isomorphism.
+// Zone.ID is the domain name itself (D14); MX/SRV Priority is a separate parameter (D15).
 
 import (
 	"context"
@@ -25,7 +25,7 @@ const (
 	aliPageSize    = 50
 )
 
-// aliProvider 阿里云实现（RPC V1 签名）
+// aliProvider is the Alibaba Cloud implementation (RPC V1 signing)
 type aliProvider struct {
 	accessKey string
 	secretKey string
@@ -33,7 +33,7 @@ type aliProvider struct {
 	client    *http.Client
 }
 
-// NewAliDNS 创建阿里云客户端；任一密钥为空返回 nil（未配置语义）
+// NewAliDNS creates an Alibaba Cloud client; if either key is empty it returns nil (not-configured semantics)
 func NewAliDNS(accessKey, secretKey string) Provider {
 	if accessKey == "" || secretKey == "" {
 		return nil
@@ -46,7 +46,7 @@ func NewAliDNS(accessKey, secretKey string) Provider {
 	}
 }
 
-// NewAliDNSWithBase 测试用：指定 base URL（httptest server）
+// NewAliDNSWithBase is for tests: specifies the base URL (httptest server)
 func NewAliDNSWithBase(accessKey, secretKey, base string) Provider {
 	return &aliProvider{
 		accessKey: accessKey,
@@ -56,8 +56,8 @@ func NewAliDNSWithBase(accessKey, secretKey, base string) Provider {
 	}
 }
 
-// do 构造公共参数、签名并发 GET；业务数据由调用方解。非 200 都归一为
-// error（错误消息只含阿里云返回的 Code/Message，绝不拼 AccessKey/secret，D7）
+// do builds the common parameters, signs and sends the GET; callers decode the business data. Any non-200 is normalized to
+// an error (the error message only carries the Code/Message returned by Alibaba Cloud, never AccessKey/secret, D7)
 func (p *aliProvider) do(ctx context.Context, action string, params url.Values) ([]byte, error) {
 	if params == nil {
 		params = url.Values{}
@@ -85,7 +85,7 @@ func (p *aliProvider) do(ctx context.Context, action string, params url.Values) 
 		return nil, fmt.Errorf("read alidns response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		// RPC 错误响应：{"RequestId","Code","Message",...}
+		// RPC error response: {"RequestId","Code","Message",...}
 		var e struct {
 			Code    string `json:"Code"`
 			Message string `json:"Message"`
@@ -102,7 +102,7 @@ func (p *aliProvider) do(ctx context.Context, action string, params url.Values) 
 	return body, nil
 }
 
-// ListZones 拉取域名列表（单页 50，足够个人场景）；Zone.ID 即域名（D14）
+// ListZones fetches the domain list (50 per page, enough for personal scenarios); Zone.ID is the domain (D14)
 func (p *aliProvider) ListZones(ctx context.Context) ([]Zone, error) {
 	body, err := p.do(ctx, "DescribeDomains", url.Values{
 		"PageSize":   {"50"},
@@ -128,8 +128,8 @@ func (p *aliProvider) ListZones(ctx context.Context) ([]Zone, error) {
 	return zones, nil
 }
 
-// ListRecords 分页拉取记录；DescribeDomainRecords 无精确 type 过滤参数，
-// recordType 在 client 侧过滤（TotalPage 仍按全集算，可能翻到空页）
+// ListRecords fetches records with paging; DescribeDomainRecords has no exact type filter parameter,
+// so recordType is filtered client-side (TotalPage is still computed over the full set, which may page into an empty page)
 func (p *aliProvider) ListRecords(ctx context.Context, zoneID, recordType string, page int) (*RecordsPage, error) {
 	if page < 1 {
 		page = 1
@@ -165,7 +165,7 @@ func (p *aliProvider) ListRecords(ctx context.Context, zoneID, recordType string
 	return out, nil
 }
 
-// aliRecord 阿里云记录条目（RR 为子域语义；Priority 仅 MX/SRV 有值）
+// aliRecord is an Alibaba Cloud record entry (RR carries subdomain semantics; Priority is only set for MX/SRV)
 type aliRecord struct {
 	RecordId string `json:"RecordId"`
 	Type     string `json:"Type"`
@@ -189,8 +189,8 @@ func (r aliRecord) toRecord(zoneID string) Record {
 	return rec
 }
 
-// aliRecordValue 拆 MX/SRV content：首词优先级进 Priority 参数（阿里云
-// SRV value 为 "weight port target" 三段，D15）
+// aliRecordValue splits MX/SRV content: the leading priority word goes into the Priority parameter (Alibaba Cloud
+// SRV value is the three-part "weight port target", D15)
 func aliRecordValue(params url.Values, in RecordInput) error {
 	if in.Type != "MX" && in.Type != "SRV" {
 		params.Set("Value", in.Content)
@@ -205,7 +205,7 @@ func aliRecordValue(params url.Values, in RecordInput) error {
 	return nil
 }
 
-// CreateRecord 创建记录
+// CreateRecord creates a record
 func (p *aliProvider) CreateRecord(ctx context.Context, zoneID string, input RecordInput) (*Record, error) {
 	input, err := normalizeInput(input)
 	if err != nil {
@@ -235,7 +235,7 @@ func (p *aliProvider) CreateRecord(ctx context.Context, zoneID string, input Rec
 	return &Record{ID: resp.RecordId, Type: input.Type, Name: input.Name, Content: input.Content, TTL: input.TTL}, nil
 }
 
-// UpdateRecord 更新记录（全量字段）
+// UpdateRecord updates a record (all fields)
 func (p *aliProvider) UpdateRecord(ctx context.Context, zoneID, recordID string, input RecordInput) (*Record, error) {
 	input, err := normalizeInput(input)
 	if err != nil {
@@ -258,7 +258,7 @@ func (p *aliProvider) UpdateRecord(ctx context.Context, zoneID, recordID string,
 	return &Record{ID: recordID, Type: input.Type, Name: input.Name, Content: input.Content, TTL: input.TTL}, nil
 }
 
-// DeleteRecord 删除记录
+// DeleteRecord deletes a record
 func (p *aliProvider) DeleteRecord(ctx context.Context, zoneID, recordID string) error {
 	_, err := p.do(ctx, "DeleteDomainRecord", url.Values{"RecordId": {recordID}})
 	return err

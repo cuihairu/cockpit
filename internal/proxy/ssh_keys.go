@@ -13,21 +13,21 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// 覆盖率注入点（同 agent.go goos 范式）：生产实现对内存操作恒成功
-// （ed25519 密钥生成/PEM 序列化不会失败），错误分支仅供测试注入覆盖。
+// Coverage injection point (same agent.go goos pattern): production code always succeeds on in-memory ops
+// (ed25519 key generation / PEM serialization never fail); error branches exist only for test injection coverage.
 var (
 	generateEd25519Key = ed25519.GenerateKey
 	marshalPrivateKey  = ssh.MarshalPrivateKey
 )
 
-// EnsureSSHKeys 确保 keyDir 下有可用的 SSH 密钥。
-// 如果不存在，自动生成 Ed25519 密钥对。返回使用的密钥路径。
+// EnsureSSHKeys makes sure a usable SSH key exists under keyDir.
+// If none exists, auto-generate an Ed25519 key pair. Returns the key path used.
 func EnsureSSHKeys(keyDir string) (string, error) {
 	if keyDir == "" {
 		keyDir = defaultSSHDir()
 	}
 
-	// 已有可用密钥，直接返回
+	// A usable key already exists, return it directly
 	for _, name := range defaultKeyNames {
 		keyPath := filepath.Join(keyDir, name)
 		if _, err := os.Stat(keyPath); err == nil {
@@ -35,7 +35,7 @@ func EnsureSSHKeys(keyDir string) (string, error) {
 		}
 	}
 
-	// 没有密钥，自动生成 Ed25519
+	// No key, auto-generate Ed25519
 	if err := os.MkdirAll(keyDir, 0700); err != nil {
 		return "", fmt.Errorf("create ssh dir %s: %w", keyDir, err)
 	}
@@ -45,7 +45,7 @@ func EnsureSSHKeys(keyDir string) (string, error) {
 		return "", fmt.Errorf("generate ed25519 key: %w", err)
 	}
 
-	// 序列化私钥为 PEM
+	// Serialize the private key to PEM
 	privDER, err := marshalPrivateKey(priv, "cockpit-agent@auto")
 	if err != nil {
 		return "", fmt.Errorf("marshal private key: %w", err)
@@ -57,7 +57,7 @@ func EnsureSSHKeys(keyDir string) (string, error) {
 		return "", fmt.Errorf("write private key: %w", err)
 	}
 
-	// 写公钥
+	// Write the public key
 	pub, _ := ssh.NewPublicKey(priv.Public())
 	pubLine := string(ssh.MarshalAuthorizedKey(pub))
 	pubPath := keyPath + ".pub"
@@ -69,7 +69,7 @@ func EnsureSSHKeys(keyDir string) (string, error) {
 	return keyPath, nil
 }
 
-// 默认私钥文件名（按优先级排列）
+// Default private key file names (ordered by priority)
 var defaultKeyNames = []string{
 	"id_ed25519",
 	"id_rsa",
@@ -77,15 +77,15 @@ var defaultKeyNames = []string{
 	"id_dsa",
 }
 
-// defaultSSHDir 返回默认 SSH 密钥目录。
-// 优先 COCKPIT_SSH_KEYS 环境变量；其次实际登录用户（SUDO_USER）的 ~/.ssh/；
-// 最后 fallback 到当前用户的 ~/.ssh/。
+// defaultSSHDir returns the default SSH key directory.
+// COCKPIT_SSH_KEYS env var first; then the actually logged-in user's (SUDO_USER) ~/.ssh/;
+// finally fall back to the current user's ~/.ssh/.
 func defaultSSHDir() string {
-	// 环境变量优先
+	// Environment variable takes priority
 	if dir := os.Getenv("COCKPIT_SSH_KEYS"); dir != "" {
 		return dir
 	}
-	// sudo 运行时 SUDO_USER 指向实际用户
+	// under sudo, SUDO_USER points at the real user
 	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
 		if u, err := os.UserHomeDir(); err == nil {
 			// /home/{SUDO_USER}/.ssh
@@ -96,9 +96,9 @@ func defaultSSHDir() string {
 	return filepath.Join(home, ".ssh")
 }
 
-// LoadDefaultSSHKeys 从 keyDir 加载默认 SSH 私钥。
-// 扫描 defaultKeyNames 列表，返回所有成功解析的 AuthMethod。
-// keyDir 为空时使用 defaultSSHDir()。
+// LoadDefaultSSHKeys loads default SSH private keys from keyDir.
+// Scans the defaultKeyNames list and returns every successfully parsed AuthMethod.
+// Uses defaultSSHDir() when keyDir is empty.
 func LoadDefaultSSHKeys(keyDir string) ([]ssh.AuthMethod, error) {
 	if keyDir == "" {
 		keyDir = defaultSSHDir()
@@ -109,18 +109,18 @@ func LoadDefaultSSHKeys(keyDir string) ([]ssh.AuthMethod, error) {
 		keyPath := filepath.Join(keyDir, name)
 		data, err := os.ReadFile(keyPath)
 		if err != nil {
-			continue // 文件不存在，跳过
+			continue // file missing, skip
 		}
 		signer, err := ssh.ParsePrivateKey(data)
 		if err != nil {
-			continue // 解析失败（可能有密码保护），跳过
+			continue // parse failed (maybe passphrase protected), skip
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
 	return methods, nil
 }
 
-// LoadSSHKeyFromFile 从指定路径加载单个 SSH 私钥。
+// LoadSSHKeyFromFile loads a single SSH private key from the given path.
 func LoadSSHKeyFromFile(keyPath string) (ssh.AuthMethod, error) {
 	data, err := os.ReadFile(keyPath)
 	if err != nil {
@@ -133,7 +133,7 @@ func LoadSSHKeyFromFile(keyPath string) (ssh.AuthMethod, error) {
 	return ssh.PublicKeys(signer), nil
 }
 
-// HasPrivateKeyFiles 检查 keyDir 下是否有可用的私钥文件。
+// HasPrivateKeyFiles reports whether keyDir holds any usable private key file.
 func HasPrivateKeyFiles(keyDir string) bool {
 	if keyDir == "" {
 		keyDir = defaultSSHDir()
@@ -141,7 +141,7 @@ func HasPrivateKeyFiles(keyDir string) bool {
 	for _, name := range defaultKeyNames {
 		path := filepath.Join(keyDir, name)
 		if _, err := os.Stat(path); err == nil {
-			// 检查对应的 .pub 文件也存在（确认是密钥对）
+			// check the matching .pub file also exists (confirm it is a key pair)
 			pubPath := path + ".pub"
 			if _, err := os.Stat(pubPath); err == nil {
 				return true
@@ -151,7 +151,7 @@ func HasPrivateKeyFiles(keyDir string) bool {
 	return false
 }
 
-// ListSSHKeyNames 返回 keyDir 下可用的私钥文件名。
+// ListSSHKeyNames returns the usable private key file names under keyDir.
 func ListSSHKeyNames(keyDir string) []string {
 	if keyDir == "" {
 		keyDir = defaultSSHDir()
@@ -168,7 +168,7 @@ func ListSSHKeyNames(keyDir string) []string {
 		if entry.IsDir() || strings.HasSuffix(name, ".pub") || strings.HasPrefix(name, ".") {
 			continue
 		}
-		// 检查是否是私钥文件
+		// check whether it is a private key file
 		for _, def := range defaultKeyNames {
 			if name == def {
 				keys = append(keys, name)

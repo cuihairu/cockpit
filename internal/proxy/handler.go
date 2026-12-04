@@ -13,7 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Handler Agent 端代理处理器
+// Handler Agent-side proxy handler
 type Handler struct {
 	mu       sync.RWMutex
 	conn     *websocket.Conn
@@ -21,70 +21,70 @@ type Handler struct {
 	connSeq  atomic.Uint64
 	sendFunc func(*protocol.Message) error
 	running  atomic.Bool
-	keyDir   string // SSH 密钥目录，默认 ~/.ssh/
+	keyDir   string // SSH key directory, defaults to ~/.ssh/
 }
 
-// SetKeyDir 设置 SSH 密钥目录。
+// SetKeyDir sets the SSH key directory.
 func (h *Handler) SetKeyDir(dir string) {
 	h.keyDir = dir
 }
 
-// AgentTargetConn Agent 端的连接。
-// Conn 抽象为 io.ReadWriteCloser：裸 TCP 目标是 net.Conn，SSH 目标是
-// PTY 会话适配流（sshStream），二者共用 readFromTarget 转发管道。
+// AgentTargetConn is an Agent-side connection.
+// Conn is abstracted as io.ReadWriteCloser: a raw TCP target is a net.Conn, an SSH target is
+// a PTY session adapter stream (sshStream); both share the readFromTarget forwarding pipe.
 type AgentTargetConn struct {
 	ID      string
 	ProxyID string
 	Target  string
 	Conn    io.ReadWriteCloser
 	Created time.Time
-	// sshSess 非空时表示 SSH 终端会话，用于 PTY WindowChange
+	// sshSess non-nil means an SSH terminal session, used for PTY WindowChange
 	sshSess *SSHSession
 	mu      sync.RWMutex
 	closed  atomic.Bool
 }
 
-// windowResizer 可调整终端窗口尺寸的目标连接（SSH PTY）。
+// windowResizer is a target connection whose terminal window size is adjustable (SSH PTY).
 type windowResizer interface {
 	WindowChange(rows, cols int) error
 }
 
-// targetWriteTimeout 数据面写目标的超时（审核修复批 P1-4）。包级变量仅为
-// 测试可注入，默认值即生产取值。
+// targetWriteTimeout is the timeout for writing to the target on the data plane (audit fix batch P1-4). The package-level
+// variable exists only for test injection; the default is the production value.
 var targetWriteTimeout = 30 * time.Second
 
-// NewHandler 创建 Agent 端代理处理器
+// NewHandler creates an Agent-side proxy handler
 func NewHandler() *Handler {
 	return &Handler{
 		conns: make(map[string]*AgentTargetConn),
 	}
 }
 
-// Start 启动处理器并绑定 websocket 连接。
-// 多次调用安全：conn 字段每次都会更新（用于 Agent 重连场景）。
+// Start starts the handler and binds the websocket connection.
+// Safe to call multiple times: the conn field is updated every time (used for the Agent reconnect case).
 func (h *Handler) Start(wsConn *websocket.Conn) {
 	h.AttachConn(wsConn)
 	h.running.Store(true)
 	log.Println("Agent proxy handler started")
 }
 
-// SetSendFunc 设置发送函数。Agent 注入统一 writer，避免多 goroutine 并发写 websocket。
+// SetSendFunc sets the send function. The Agent injects the unified writer to avoid concurrent websocket writes from multiple goroutines.
 func (h *Handler) SetSendFunc(fn func(*protocol.Message) error) {
 	h.mu.Lock()
 	h.sendFunc = fn
 	h.mu.Unlock()
 }
 
-// AttachConn 更新当前 websocket 连接（Agent 重连后调用以替换旧 conn）
+// AttachConn updates the current websocket connection (called after Agent reconnect to replace the old conn)
 func (h *Handler) AttachConn(wsConn *websocket.Conn) {
 	h.mu.Lock()
 	h.conn = wsConn
 	h.mu.Unlock()
 }
 
-// removeConn 从活动连接表删除指定条目。删除前校验指针一致：
-// 同 connID 复用（覆盖重建）时旧协程的 defer 不得删除新条目（G3）。
-// 返回 true 表示实际删除成功。
+// removeConn deletes the given entry from the active connection table. It verifies the pointer matches before
+// deleting: when the same connID is reused (overwrite/rebuild), the old goroutine's defer must not delete the new entry (G3).
+// Returns true if a deletion actually happened.
 func (h *Handler) removeConn(connID string, conn *AgentTargetConn) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -96,8 +96,8 @@ func (h *Handler) removeConn(connID string, conn *AgentTargetConn) bool {
 	return true
 }
 
-// replaceConn 注册新连接并关闭同 connID 的旧条目（S7）。覆盖重建场景下
-// 旧连接及其读协程必须先关闭，否则旧协程会继续转发并长期占用资源。
+// replaceConn registers a new connection and closes the old entry with the same connID (S7). In the overwrite/rebuild case the
+// old connection and its read goroutine must be closed first, otherwise the old goroutine keeps forwarding and holds resources indefinitely.
 func (h *Handler) replaceConn(connID string, agentConn *AgentTargetConn) {
 	h.mu.Lock()
 	old, ok := h.conns[connID]
@@ -108,13 +108,13 @@ func (h *Handler) replaceConn(connID string, agentConn *AgentTargetConn) {
 	}
 }
 
-// Stop 停止处理器
+// Stop stops the handler
 func (h *Handler) Stop() {
 	if !h.running.CompareAndSwap(true, false) {
 		return
 	}
 
-	// 关闭所有连接
+	// Close all connections
 	h.mu.Lock()
 	for _, conn := range h.conns {
 		conn.Close()
@@ -125,7 +125,7 @@ func (h *Handler) Stop() {
 	log.Println("Agent proxy handler stopped")
 }
 
-// HandleProxyNew 处理新建代理连接请求
+// HandleProxyNew handles a new proxy connection request
 func (h *Handler) HandleProxyNew(msg *protocol.Message) error {
 	p, err := protocol.DecodeProxyNew(msg)
 	if err != nil {
@@ -136,17 +136,17 @@ func (h *Handler) HandleProxyNew(msg *protocol.Message) error {
 		return fmt.Errorf("invalid proxy new message: missing required fields")
 	}
 
-	// SSH 终端：agent 侧终结 SSH 协议（Dial → 认证 → PTY → Shell），
-	// 之后的 proxy_data 双向流即 PTY 字节流。telnet 等仍走裸 TCP。
+	// SSH terminal: the agent side terminates the SSH protocol (Dial -> auth -> PTY -> Shell);
+	// afterwards the bidirectional proxy_data stream is the PTY byte stream. telnet etc. still use raw TCP.
 	if p.Terminal && p.Protocol == string(protocol.RemoteProtocolSSH) {
 		return h.openSSHProxy(p)
 	}
 
-	// 裸 TCP 目标（telnet / 普通 TCP 代理）
+	// Raw TCP target (telnet / ordinary TCP proxy)
 	targetConn, err := net.DialTimeout("tcp", p.Target, 10*time.Second)
 	if err != nil {
 		log.Printf("Failed to connect to target %s: %v", p.Target, err)
-		// 发送错误消息给 Server
+		// Send an error message to the Server
 		h.SendError(p.ProxyID, p.ConnID, err.Error())
 		return err
 	}
@@ -163,13 +163,13 @@ func (h *Handler) HandleProxyNew(msg *protocol.Message) error {
 
 	log.Printf("Agent: New proxy connection %s -> %s", p.ConnID, p.Target)
 
-	// 启动数据读取协程
+	// Start the data reading goroutine
 	go h.readFromTarget(agentConn)
 
 	return nil
 }
 
-// openSSHProxy 建立 SSH 终端代理：SSH 会话即 Conn，转发管道复用裸 TCP 路径。
+// openSSHProxy establishes an SSH terminal proxy: the SSH session is the Conn and the forwarding pipe reuses the raw TCP path.
 func (h *Handler) openSSHProxy(p protocol.ProxyNewPayload) error {
 	log.Printf("SSH proxy: target=%s username=%q hasPassword=%v hasKey=%v keyDir=%s",
 		p.Target, p.Username, p.Password != "", p.PrivateKey != "", h.keyDir)
@@ -196,7 +196,7 @@ func (h *Handler) openSSHProxy(p protocol.ProxyNewPayload) error {
 	return nil
 }
 
-// HandleProxyData 处理来自 Server 的数据
+// HandleProxyData handles data coming from the Server
 func (h *Handler) HandleProxyData(msg *protocol.Message) error {
 	p, err := protocol.DecodeProxyData(msg)
 	if err != nil {
@@ -215,9 +215,9 @@ func (h *Handler) HandleProxyData(msg *protocol.Message) error {
 		return fmt.Errorf("connection %s already closed", p.ConnID)
 	}
 
-	// 终端窗口尺寸变更：调 PTY WindowChange，不写数据。
-	// SSH 会话的 WindowChange 在 SSHSession 上（Stream 是纯 IO 适配器，
-	// 不实现 windowResizer），优先走 sshSess；其余目标按接口探测。
+	// Terminal window resize: call PTY WindowChange, do not write data.
+	// The SSH session's WindowChange lives on SSHSession (Stream is a pure IO adapter and
+	// does not implement windowResizer), so prefer sshSess; other targets are probed via the interface.
 	if p.Resize {
 		var rz windowResizer
 		if conn.sshSess != nil {
@@ -225,7 +225,7 @@ func (h *Handler) HandleProxyData(msg *protocol.Message) error {
 		} else if r, ok := conn.Conn.(windowResizer); ok {
 			rz = r
 		} else {
-			return nil // 裸 TCP 目标无 PTY 概念，静默忽略
+			return nil // a raw TCP target has no PTY concept, silently ignore
 		}
 		if err := rz.WindowChange(p.Rows, p.Cols); err != nil {
 			log.Printf("Window change error on %s: %v", p.ConnID, err)
@@ -233,11 +233,11 @@ func (h *Handler) HandleProxyData(msg *protocol.Message) error {
 		return nil
 	}
 
-	// 写入数据到目标。写前设 deadline（审核修复批 P1-4）：目标停滞（TCP
-	// 零窗口）时无 deadline 的 Write 会把 messageLoop 永久卡死——agent
-	// 停止读帧且不触发重连，心跳由独立 goroutine 继续发，server 侧表现为
-	// 「在线但全部 RPC 超时」。每次写前重设覆盖上一轮残留值，无需回清；
-	// sshStream 等无 SetWriteDeadline 的目标保持原语义。
+	// Write the data to the target. Set a deadline before writing (audit fix batch P1-4): if the target stalls (TCP
+	// zero window), a Write without a deadline would block messageLoop forever -- the agent stops reading frames
+	// and does not reconnect, heartbeats keep flowing from an independent goroutine, and the server side appears
+	// online while all RPC calls time out. Resetting before each write covers any leftover value from the previous
+	// round with no need to clear it; targets such as sshStream without SetWriteDeadline keep the original semantics.
 	if d, ok := conn.Conn.(interface{ SetWriteDeadline(time.Time) error }); ok {
 		_ = d.SetWriteDeadline(time.Now().Add(targetWriteTimeout))
 	}
@@ -252,7 +252,7 @@ func (h *Handler) HandleProxyData(msg *protocol.Message) error {
 	return nil
 }
 
-// HandleProxyClose 处理来自 Server 的关闭连接请求
+// HandleProxyClose handles a close request from the Server
 func (h *Handler) HandleProxyClose(msg *protocol.Message) error {
 	p, err := protocol.DecodeProxyClose(msg)
 	if err != nil {
@@ -274,12 +274,12 @@ func (h *Handler) HandleProxyClose(msg *protocol.Message) error {
 	return nil
 }
 
-// readFromTarget 从目标读取数据并发送给 Server
+// readFromTarget reads data from the target and sends it to the Server
 func (h *Handler) readFromTarget(conn *AgentTargetConn) {
 	defer conn.Close()
-	// 目标关闭或写错退出后必须从活动连接表摘除，否则长跑 agent 会话
-	// 泄漏 AgentTargetConn（G3）。defer 删除仅摘除自身条目（同 ID 覆盖
-	// 重建时不误删新条目）。
+	// After the target closes or a write error exits, the connection must be removed from the active
+	// connection table, otherwise a long-running agent session leaks AgentTargetConn (G3). The defer
+	// only removes its own entry (when rebuilt under the same ID it does not delete the new entry).
 	defer h.removeConn(conn.ID, conn)
 
 	buf := make([]byte, 32*1024) // 32KB buffer
@@ -293,10 +293,10 @@ func (h *Handler) readFromTarget(conn *AgentTargetConn) {
 			break
 		}
 
-		// 发送数据给 Server。必须拷贝：SendMessage 只是把消息入队（writeLoop
-		// 异步序列化），buf 下一轮 Read 即被覆写——RDP 握手这类亚毫秒连发
-		// 场景会读到被覆写后的垃圾字节，TLS 流直接损坏（2026-10-02 验收
-		// S14 间歇失败的根因）
+		// Send data to the Server. The copy is required: SendMessage only enqueues the message (writeLoop
+		// serializes asynchronously) and buf is overwritten on the next Read round -- RDP handshake-style sub-millisecond
+		// bursts would read overwritten garbage bytes and corrupt the TLS stream directly (root cause of the
+		// intermittent 2026-10-02 acceptance S14 failure)
 		dataMsg := protocol.NewMessage(protocol.MessageTypeProxyData, map[string]interface{}{
 			"proxyId": conn.ProxyID,
 			"connId":  conn.ID,
@@ -309,11 +309,11 @@ func (h *Handler) readFromTarget(conn *AgentTargetConn) {
 		}
 	}
 
-	// 通知 Server 连接关闭
+	// Notify the Server that the connection is closed
 	h.SendClose(conn.ProxyID, conn.ID, "target closed")
 }
 
-// SendMessage 发送消息给 Server
+// SendMessage sends a message to the Server
 func (h *Handler) SendMessage(msg *protocol.Message) error {
 	if !h.running.Load() {
 		return fmt.Errorf("handler not running")
@@ -328,7 +328,7 @@ func (h *Handler) SendMessage(msg *protocol.Message) error {
 	return sendFunc(msg)
 }
 
-// SendError 发送错误消息
+// SendError sends an error message
 func (h *Handler) SendError(proxyID, connID, errMsg string) {
 	msg := protocol.NewMessage(protocol.MessageTypeProxyError, map[string]interface{}{
 		"proxyId": proxyID,
@@ -338,7 +338,7 @@ func (h *Handler) SendError(proxyID, connID, errMsg string) {
 	h.SendMessage(msg)
 }
 
-// SendClose 发送关闭消息
+// SendClose sends a close message
 func (h *Handler) SendClose(proxyID, connID, reason string) {
 	msg := protocol.NewMessage(protocol.MessageTypeProxyClose, map[string]interface{}{
 		"proxyId": proxyID,
@@ -348,13 +348,13 @@ func (h *Handler) SendClose(proxyID, connID, reason string) {
 	h.SendMessage(msg)
 }
 
-// Close 关闭代理连接
+// Close closes the proxy connection
 func (ac *AgentTargetConn) Close() error {
 	if !ac.closed.CompareAndSwap(false, true) {
-		return nil // 已经关闭
+		return nil // already closed
 	}
 	if ac.sshSess != nil {
-		// SSH：关会话（PTY/shell）+ 底层连接，幂等
+		// SSH: close the session (PTY/shell) and the underlying connection, idempotent
 		return ac.sshSess.Close()
 	}
 	return ac.Conn.Close()
