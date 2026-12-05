@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 执行 Job 验收：本地 cockpit 实例（端口 19994，单在线 agent）：
-#   a1 jobs-acc-a1  在线执行目标（uptime/exit 3/超时/截断场景）
-#   离线样本用从未注册的 ghost id（jobs-acc-ghost）——registry 缺席即 503，
-#   与「曾在线后掉线」走同一 registry.Get 分支（logs T4 同口径注明）
-# 产物（.acceptance/jobs/instance/）：二进制/配置/db/logs/token/各 pid
+# Job execution acceptance: local cockpit instance (port 19994, one online agent):
+#   a1 jobs-acc-a1  online execution target (uptime/exit 3/timeout/truncation scenarios)
+#   the offline sample uses a never-registered ghost id (jobs-acc-ghost) -- absent from the registry means 503,
+#   the same registry.Get branch as "went offline after being online" (noted with the same framing as logs T4)
+# Artifacts (.acceptance/jobs/instance/): binary/config/db/logs/token/each pid
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -17,8 +17,8 @@ ADMIN_PASS="${ADMIN_PASSWORD:-e2e-strong-pass-1}"
 
 mkdir -p "${WORK_DIR}"/{data,bin,logs}
 
-# 复跑归一：清上一轮实例 DB——台账是本轮断言基线（J1 台账新增 / J5 不落
-# 幽灵记录按计数对照），旧 Job 行会污染；用户与角色由启动 env 重建
+# Rerun normalization: wipe the previous round's instance DB -- the ledger is this round's assertion baseline (J1 ledger
+# additions / J5 ghost records compared by count), stale Job rows would pollute it; users and roles are rebuilt from startup env
 rm -f "${WORK_DIR}/data/cockpit.db" "${WORK_DIR}/data/cockpit.db-"*
 
 cat > "${WORK_DIR}/cockpit.yaml" <<EOF
@@ -57,7 +57,7 @@ echo "== 启动 agent（${A1_ID}）=="
     > "${WORK_DIR}/logs/agent-a1.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a1.pid"
 
-# 等 agent 注册 + 登录拿 token
+# wait for agent registration + login to fetch a token
 TOKEN=""
 for i in $(seq 1 60); do
     TOKEN=$(curl -sf -X POST "http://127.0.0.1:${PORT}/api/auth/login" \

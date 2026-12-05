@@ -1,6 +1,6 @@
-# 真机验收夹具（2026-09-28 实测通过，见 docs/guide/stack-deploy-design.md 验收记录）：
-# 命名卷跨容器共享 + depends_on 启动顺序——db 先写 /data/seed.txt，
-# app 启动后 cat 应读到 db-ready（依赖顺序 + 卷共享双验证）。
+# Real-machine acceptance fixture (verified on 2026-09-28, see the acceptance record in docs/guide/stack-deploy-design.md):
+# named volume shared across containers + depends_on startup order — db writes /data/seed.txt first,
+# and app's cat should read db-ready after startup (double verification of dependency order + volume sharing).
 services:
   db:
     image: busybox:latest

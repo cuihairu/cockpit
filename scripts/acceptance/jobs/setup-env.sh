@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 执行 Job 真机验收（jobs-design.md，acceptance-checklist「统一 Job 执行」节）：
-# 环境搭建。
+# Job execution real-machine acceptance (jobs-design.md, acceptance-checklist "Unified Job Execution" section):
+# environment setup.
 #
-# 形态（全部本机，端口 19994，避开 guac 19990 / traefik 19991 / logs 19992 /
-# services 19993）：Job 链路只依赖 server + 在线 agent + agent 侧 sh——
-# 无 systemd unit、无容器、无 sudo。环境核验仅构建工具与端口占用。
-# 产物（.acceptance/jobs/，已 gitignore）。
+# Shape (all local, port 19994, avoiding guac 19990 / traefik 19991 / logs 19992 /
+# services 19993): the Job pipeline only needs server + online agent + agent-side sh --
+# no systemd unit, no containers, no sudo. Environment check covers build tools and port occupancy only.
+# Artifacts (.acceptance/jobs/, gitignored).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

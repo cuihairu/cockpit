@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Cockpit 磁盘健康（SMART）真机验收探针（docs/guide/disk-health-design.md）。
+# Cockpit disk health (SMART) real-machine acceptance probe (docs/guide/disk-health-design.md).
 #
-# 本机带物理盘（/dev/sda）但 smartctl 读数需 root（非 root 只回空壳 JSON），
-# agent 以 sudo -n 拉起（probe-hosts modprobe 同先例）；本机为 VM 虚拟盘，
-# smartctl 只有 health=passed、无温度传感器无 attr 表——断言面相应为：
+# This host has a physical disk (/dev/sda) but smartctl reads need root (non-root only returns an empty-shell
+# JSON), so the agent is launched with sudo -n (same precedent as probe-hosts modprobe); the host's disk is a VM virtual
+# disk — smartctl only reports health=passed, no temperature sensor, no attr table — the assertion surface is therefore:
 #
-#   S1  盘发现：available=true + lsblk 物理盘齐（/dev/sda）
-#   S2  健康态：health 与 smartctl -H 一致（本机健康盘 = passed）
-#   S3  温度通道一致：有传感器时 0-100 且相等；本机无传感器 → 双侧同缺
-#   S4  attr 缺失不伪造：重映射/待定扇区在 ground truth 无 attr 表时，
-#       面板同样缺省（不造 0 值冒充真读）
+#   S1  Disk discovery: available=true + lsblk physical disks present (/dev/sda)
+#   S2  Health state: health agrees with smartctl -H (this host's healthy disk = passed)
+#   S3  Temperature channel agreement: 0-100 and equal when a sensor exists; this host has no sensor → both sides missing alike
+#   S4  Missing attrs are not fabricated: when ground truth has no attr table, remapped/pending sectors
+#       are likewise absent from the panel (no 0 values posing as real readings)
 #
-# 未清项注记：attr 数值面（重映射/待定扇区/NVMe media_errors 的非零真值）
-# 需带真 attr 表的主机（NAS/物理机），与本机无关；146（FAILED 盘告警）
-# 需真坏盘不可造，去重逻辑单测覆盖；147（非 root sudo 提权读取）需改宿主
-# sudoers，不做系统级变更——均维持挂起。
+# Open items note: the attr numeric surface (non-zero real values for remapped/pending sectors/NVMe media_errors)
+# needs a host with a real attr table (NAS/physical machine), unrelated to this host; 146 (FAILED disk alert)
+# needs a really bad disk that cannot be fabricated, dedup logic is unit-tested; 147 (non-root sudo elevated reads)
+# would require changing the host sudoers — no system-level changes. All stay pending.
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/smart/probe.sh
-#   SMART_KEEP=1 ./scripts/acceptance/smart/probe.sh   # 保留现场排查
+#   SMART_KEEP=1 ./scripts/acceptance/smart/probe.sh   # keep the scene for troubleshooting
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/smart/probe.log
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/smart/probe.log
 
 set -euo pipefail
 
@@ -41,8 +41,8 @@ SERVER_PID=""
 AGENT_PID=""
 
 cleanup() {
-  # root agent 杀不掉就用端口唯一模式兜底（$AGENT_PID 是 sudo 的 pid，
-  # cui 的信号到不了里面的 root 进程）
+  # if the root agent cannot be killed, fall back to port-unique mode ($AGENT_PID is the sudo pid —
+  # cui's signal never reaches the root process inside it)
   if [[ -n "$AGENT_PID" ]]; then
     sudo -n pkill -f "cockpit-agent start -server ws://${SERVER_HOST}:${SERVER_PORT}" 2>/dev/null || true
     kill "$AGENT_PID" 2>/dev/null || true
@@ -62,7 +62,7 @@ command -v python3 >/dev/null || { err "需要 python3"; exit 1; }
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$EVIDENCE_DIR"
 : > "$LOG_FILE"
 
-# ---- 构建 + server + 本机 agent ----
+# ---- build + server + local agent ----
 log "S0: building server + agent..."
 (cd "$ROOT_DIR" && GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit ./cmd/cockpit-agent)
 
@@ -121,7 +121,7 @@ print(any(a.get('id') == '${AGENT_ID}' and a.get('status') == 'online' for a in 
 done
 log "S0: agent online"
 
-# ---- ground truth：smartctl 直读（root——非 root 只回空壳 JSON）----
+# ---- ground truth: smartctl direct read (root — non-root only returns an empty-shell JSON)----
 GT=$(sudo -n smartctl --json -H -A /dev/sda 2>/dev/null || true)
 GT_HEALTH=$(python3 -c "
 import json,sys

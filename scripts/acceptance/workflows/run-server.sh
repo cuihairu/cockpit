@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Workflow 编排验收：本地 cockpit 实例（端口 20010，双在线 agent）：
-#   a1 workflows-acc-a1  在线执行目标（成功链/失败停/重试/取消场景）
-#   a2 workflows-acc-a2  第二在线目标（W10 多目标扇出）
-#   离线样本用从未注册的 ghost id（workflows-acc-ghost）——registry 缺席即
-#   503，与「曾在线后掉线」走同一 registry.Get 分支（jobs 探针同口径注明）
-# 产物（.acceptance/workflows/instance/）：二进制/配置/db/logs/token/各 pid
+# Workflow orchestration acceptance: local cockpit instance (port 20010, two online agents):
+#   a1 workflows-acc-a1  online execution target (success chain / fail-stop / retry / cancel scenarios)
+#   a2 workflows-acc-a2  second online target (W10 multi-target fan-out)
+#   offline samples use a ghost id that never registered (workflows-acc-ghost) -- absent from the registry means
+#   503, the same registry.Get branch as "was online then went offline" (noted with the same rationale as the jobs probe)
+# Artifacts (.acceptance/workflows/instance/): binaries/config/db/logs/token/each pid
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -19,8 +19,8 @@ ADMIN_PASS="${ADMIN_PASSWORD:-e2e-strong-pass-1}"
 
 mkdir -p "${WORK_DIR}"/{data,bin,logs}
 
-# 复跑归一：清上一轮实例 DB——本轮断言基线是空台账（W2 run 台账恰 N 条等
-# 按计数对照），旧 Workflow/Job 行会污染；用户与角色由启动 env 重建
+# Re-run normalization: wipe the previous round's instance DB -- this round's assertion baseline is an empty ledger
+# (W2 run-ledger-has-exactly-N compares by count), stale Workflow/Job rows would pollute it; users and roles are rebuilt from start env
 rm -f "${WORK_DIR}/data/cockpit.db" "${WORK_DIR}/data/cockpit.db-"*
 
 cat > "${WORK_DIR}/cockpit.yaml" <<EOF
@@ -64,7 +64,7 @@ echo "== 启动 agent（${A2_ID}）=="
     > "${WORK_DIR}/logs/agent-a2.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a2.pid"
 
-# 等 agent 注册 + 登录拿 token
+# Wait for agent registration + login to fetch a token
 TOKEN=""
 for i in $(seq 1 60); do
     TOKEN=$(curl -sf -X POST "http://127.0.0.1:${PORT}/api/auth/login" \

@@ -1,8 +1,8 @@
 #!/bin/bash
 set -e
 
-# Dev 服务器初始化脚本
-# 用法: ssh dev 'bash -s' < setup-dev.sh
+# Dev server initialization script
+# Usage: ssh dev 'bash -s' < setup-dev.sh
 
 DOMAIN="cockpit.cuihairu.site"
 DEPLOY_DIR="/opt/cockpit"
@@ -10,20 +10,20 @@ NGINX_CONF="/etc/nginx/sites-available/${DOMAIN}"
 
 echo "=== Cockpit Dev 服务器初始化 ==="
 
-# 1. 创建部署目录
+# 1. Create the deploy directory
 echo "创建部署目录..."
 sudo mkdir -p ${DEPLOY_DIR}/web
 sudo mkdir -p /var/lib/cockpit
 sudo mkdir -p /etc/cockpit
 
-# 2. 创建 cockpit 用户（如果不存在）
+# 2. Create the cockpit user (if it does not exist)
 if ! id cockpit &>/dev/null; then
     echo "创建 cockpit 用户..."
     sudo useradd --system --user-group --home-dir /var/lib/cockpit --shell /usr/sbin/nologin cockpit
 fi
 sudo chown -R cockpit:cockpit /var/lib/cockpit
 
-# 3. 配置 nginx
+# 3. Configure nginx
 echo "配置 nginx..."
 sudo tee ${NGINX_CONF} > /dev/null << 'NGINX_EOF'
 server {
@@ -43,7 +43,7 @@ server {
     listen 443 ssl http2;
     server_name cockpit.cuihairu.site;
 
-    # 自签名证书（后续可用 ACME 替换）
+    # self-signed certificate (can be replaced with ACME later)
     ssl_certificate /etc/nginx/ssl/${DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/nginx/ssl/${DOMAIN}/privkey.pem;
 
@@ -105,7 +105,7 @@ server {
 }
 NGINX_EOF
 
-# 4. 生成自签名证书（临时）
+# 4. Generate a self-signed certificate (temporary)
 echo "生成自签名证书..."
 sudo mkdir -p /etc/nginx/ssl/${DOMAIN}
 if [ ! -f /etc/nginx/ssl/${DOMAIN}/fullchain.pem ]; then
@@ -116,13 +116,13 @@ if [ ! -f /etc/nginx/ssl/${DOMAIN}/fullchain.pem ]; then
         -addext "subjectAltName=DNS:${DOMAIN}"
 fi
 
-# 5. 启用站点
+# 5. Enable the site
 echo "启用 nginx 站点..."
 sudo ln -sf ${NGINX_CONF} /etc/nginx/sites-enabled/${DOMAIN}
 sudo nginx -t
 sudo systemctl reload nginx
 
-# 6. 创建 systemd 服务
+# 6. Create the systemd service
 echo "创建 cockpit systemd 服务..."
 sudo tee /etc/systemd/system/cockpit.service > /dev/null << 'EOF'
 [Unit]
@@ -153,7 +153,7 @@ LimitNOFILE=65536
 WantedBy=multi-user.target
 EOF
 
-# 7. 创建默认配置（如果不存在）
+# 7. Create the default config (if it does not exist)
 if [ ! -f /etc/cockpit/config.yaml ]; then
     echo "创建默认配置..."
     sudo tee /etc/cockpit/config.yaml > /dev/null << 'EOF'
@@ -189,7 +189,7 @@ EOF
     sudo chmod 600 /etc/default/cockpit-server
 fi
 
-# 8. 重载 systemd
+# 8. Reload systemd
 sudo systemctl daemon-reload
 
 echo ""

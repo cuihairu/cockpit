@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Agent 文件备份真机验收（backup-design.md，acceptance-checklist「备份与恢复
-# （agent 侧）」节）：环境搭建。
+# Agent file backup real-machine acceptance (backup-design.md, acceptance-checklist "Backup and Recovery
+# (agent side)" section): environment setup.
 #
-# 形态（全部本机，端口 19998，避开 guac 19990 / traefik 19991 / logs 19992 /
-# services 19993 / jobs 19994 / server-backup 19995-19996 / notify 19997）：
-# 备份链路只依赖 server + 在线 agent + agent 侧文件系统——无 systemd unit、
-# 无容器、无 sudo。webhook 接收器占 9701（9700 归 notify）。
-# 产物（.acceptance/agent-backup/，已 gitignore）。
+# Shape (all local, port 19998, avoiding guac 19990 / traefik 19991 / logs 19992 /
+# services 19993 / jobs 19994 / server-backup 19995-19996 / notify 19997):
+# the backup chain only needs server + an online agent + the agent-side filesystem -- no systemd unit,
+# no containers, no sudo. The webhook receiver takes 9701 (9700 belongs to notify).
+# Artifacts (.acceptance/agent-backup/, gitignored).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

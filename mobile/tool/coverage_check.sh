@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 覆盖率收口检查：flutter test --coverage 后解析 lcov，
-# 未覆盖行必须全部登记在 known_uncoverable.txt（附理由），否则失败。
-# 用法：mobile/tool/coverage_check.sh [--skip-test]（已有 lcov 时跳过跑测试）
+# Coverage closeout check: parse lcov after flutter test --coverage;
+# every uncovered line must be registered in known_uncoverable.txt (with a reason), or the check fails.
+# Usage: mobile/tool/coverage_check.sh [--skip-test] (skip running tests when an lcov already exists)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,9 +16,9 @@ KNOWN=tool/known_uncoverable.txt
 [[ -f "$LCOV" ]] || { echo "缺少 $LCOV（先跑 flutter test --coverage）" >&2; exit 1; }
 [[ -f "$KNOWN" ]] || { echo "缺少 $KNOWN" >&2; exit 1; }
 
-# lcov 新鲜度：覆盖结论必须基于本轮源码。沿用上轮残留 lcov（未重跑
-# flutter test --coverage）等于把上一版覆盖算成现在——同 Go 端 2026-10-11
-# 假绿。只比本 lcov 覆盖到的文件（SF 里没有的文件不算过期）。
+# lcov freshness: coverage conclusions must be based on this round's source. Reusing a leftover lcov from the
+# previous round (without re-running flutter test --coverage) counts the old coverage as current -- same as the Go side's 2026-10-11
+# false green. Only files covered by this lcov are compared (files absent from SF do not count as stale).
 stale_src=$(comm -12 \
   <(find lib -type f -name '*.dart' -newer "$LCOV" -printf '%p\n' 2>/dev/null | sort -u) \
   <(awk -F: '/^SF:/ { print $2 }' "$LCOV" | sort -u))
@@ -29,7 +29,7 @@ if [[ -n "$stale_src" ]]; then
   exit 1
 fi
 
-# 未覆盖行 → "path:line" 列表；路径归一到 lib/ 开头
+# Uncovered lines -> "path:line" list; paths normalized to be relative to lib/
 missed=$(awk -F'[,:]' '
   /^SF:/ { file=$2 }
   /^DA:/ { if ($3 == 0) print file ":" $2 }
@@ -41,11 +41,11 @@ registered=$(grep -v '^\s*#' "$KNOWN" | grep -v '^\s*$' \
 total_missed=$(printf '%s\n' "$missed" | sed '/^$/d' | wc -l)
 total_known=$(printf '%s\n' "$registered" | sed '/^$/d' | wc -l)
 
-# 未登记的缺行 = missed - registered
+# Missed but unregistered = missed - registered
 unregistered=$(comm -23 <(printf '%s\n' "$missed" | sed '/^$/d') \
   <(printf '%s\n' "$registered" | sed '/^$/d'))
 
-# 登记了但实际已覆盖 = registered - missed（登记表过期，提醒清理）
+# Registered but actually covered = registered - missed (registry is stale, nudge to clean up)
 stale=$(comm -13 <(printf '%s\n' "$missed" | sed '/^$/d') \
   <(printf '%s\n' "$registered" | sed '/^$/d'))
 

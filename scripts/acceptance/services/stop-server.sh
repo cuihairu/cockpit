@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 停止 run-server.sh 起的本地实例（不动 .acceptance 证据与测试 unit）
-# a1 是 sudo 起的 root 进程：cui 直接 kill 会 EPERM，回退 sudo -n kill
+# Stop the local instances started by run-server.sh (leaves .acceptance evidence and test units untouched)
+# a1 is a root process started by sudo: cui killing it directly hits EPERM, so fall back to sudo -n kill
 set -euo pipefail
 WORK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/.acceptance/services/instance"
 for pidfile in "${WORK_DIR}"/agent-a*.pid "${WORK_DIR}/server.pid"; do

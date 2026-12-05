@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Cockpit 组网观测 frp 分级真机验收（acceptance-checklist「组网观测」节：
-# 零配置只出版本+进程；配 admin 地址后隧道计数出现）。本机无 frp，容器造形态：
-# debian:12 容器内跑真 frps + frpc（GitHub release 二进制），agent 同容器——
-# frp 就运行在 agent 所在主机，观测面全部真实。
+# Cockpit overlay observance frp tiering real-machine acceptance (acceptance-checklist "Overlay
+# Observance" section: zero config publishes only version+processes; tunnel counts appear after admin addresses are set). No frp on this host, so containers build the shape:
+# a debian:12 container runs real frps + frpc (GitHub release binaries), the agent lives in the same container --
+# frp runs exactly on the host the agent runs on, the whole observance surface is real.
 #
-#   O0  容器编排：frps（bind 7100 + admin 7400）+ frpc（一条 tcp proxy +
-#       admin 7500）真实起进程、真实注册
-#   O1  零配置分级：agent 不配 COCKPIT_FRPC_ADMIN/FRPS_ADMIN → frp tool
-#       status=ok + version + frpc/frps running=true，且无 tunnels/proxies 键
-#   O2  admin 计数：配双 admin 地址 → frpc.tunnels ≥1、frps.proxies ≥1
-#   O3  降级分级：COCKPIT_FRPC_ADMIN 指死端口 → status=degraded +
-#       frpc.adminError 有值（frps 侧不受影响 proxies 照出）
+#   O0  container orchestration: frps (bind 7100 + admin 7400) + frpc (one tcp proxy +
+#       admin 7500) really start processes, really register
+#   O1  zero-config tier: agent without COCKPIT_FRPC_ADMIN/FRPS_ADMIN -> frp tool
+#       status=ok + version + frpc/frps running=true, and no tunnels/proxies keys
+#   O2  admin counts: both admin addresses set -> frpc.tunnels >=1, frps.proxies >=1
+#   O3  degraded tier: COCKPIT_FRPC_ADMIN points at a dead port -> status=degraded +
+#       frpc.adminError set (the frps side is unaffected, proxies still reported)
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/overlay/probe-frp.sh
-#   OVL_KEEP=1 ./scripts/acceptance/overlay/probe-frp.sh   # 保留容器现场
+#   OVL_KEEP=1 ./scripts/acceptance/overlay/probe-frp.sh   # keep the container scene
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/overlay/probe-frp.log
+# Exit code: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/overlay/probe-frp.log
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-SERVER_HOST="0.0.0.0"  # 容器 agent 经 host.docker.internal 拨入，须听 0.0.0.0（nginx 探针同先例）
+SERVER_HOST="0.0.0.0"  # container agents dial in via host.docker.internal, so it must listen on 0.0.0.0 (same precedent as the nginx probe)
 SERVER_PORT="${OVL_PORT:-19997}"
 SERVER_URL="http://${SERVER_HOST}:${SERVER_PORT}"
 AGENT_ID="ovl-acc-frp"
@@ -87,7 +87,7 @@ TOKEN=$(curl -fsSL -X POST "${SERVER_URL}/api/auth/login" \
   | python3 -c 'import sys, json; print(json.load(sys.stdin).get("token", ""))')
 [[ -n "$TOKEN" ]] || { err "登录失败"; exit 1; }
 
-# ---- O0: 容器编排——真 frps + 真 frpc ----
+# ---- O0: container orchestration -- real frps + real frpc ----
 log "O0: starting container ${CT} (debian:12)..."
 docker rm -f "$CT" >/dev/null 2>&1 || true
 docker run -d --name "$CT" --add-host host.docker.internal:host-gateway debian:12 \
@@ -118,7 +118,7 @@ localPort = 80
 remotePort = 7200
 EOF'
 
-# frps 先起（frpc 首连撞上未监听会 loginFailExit 永久退出）
+# Start frps first (if frpc's first connect hits a not-yet-listening port, loginFailExit makes it exit permanently)
 docker exec -d "$CT" sh -c 'frps -c /etc/frps.toml >/var/log/frps.log 2>&1'
 sleep 1
 docker exec -d "$CT" sh -c 'frpc -c /etc/frpc.toml >/var/log/frpc.log 2>&1'
@@ -127,7 +127,7 @@ FRP_UP=$(docker exec "$CT" sh -c 'pgrep -x frps >/dev/null && pgrep -x frpc >/de
 [[ "$FRP_UP" == "FRP-UP" ]] || { err "frps/frpc 未起来"; docker exec "$CT" sh -c 'cat /var/log/frps.log /var/log/frpc.log' >&2; exit 1; }
 log "O0: frps + frpc running (bind 7100 / admin 7400+7500 / proxy web->7200)"
 
-# agent 入容器（admin 环境变量按阶段在 docker run 时注入）
+# Put the agent into the container (admin env vars injected per scenario)
 copy_agent() {
   docker cp "$WORK_DIR/bin/cockpit-agent" "$CT:/usr/local/bin/cockpit-agent"
   docker exec "$CT" chmod +x /usr/local/bin/cockpit-agent
@@ -170,7 +170,7 @@ check() {
     FAIL=$((FAIL+1)); log "[FAIL] $1 — $3"
   fi
 }
-# frp_tool：从 overlay.status 里摘 frp tool 的 JSON
+# frp_tool: extract the frp tool's JSON from overlay.status
 frp_tool() {
   api GET "/api/agents/${AGENT_ID}/overlay/status"
   echo "$API_BODY" | python3 -c "
@@ -185,7 +185,7 @@ for t in d.get('tools', []):
 
 copy_agent
 
-# ---- O1 零配置分级：无 admin env → 版本+进程，无 tunnels/proxies ----
+# ---- O1 zero-config tier: no admin env -> version+processes, no tunnels/proxies ----
 log "O1: agent without admin env..."
 kill_agent
 start_agent ""
@@ -207,7 +207,7 @@ print('OK' if ok else 'BAD')
 check "O1 零配置：status=ok + version + 双进程 running + 无 tunnels/proxies 键" \
   "$O1" "$(frp_tool | head -c 300)"
 
-# ---- O2 admin 计数：双 admin 地址 → tunnels/proxies ≥1 ----
+# ---- O2 admin counts: dual admin addresses -> tunnels/proxies >=1 ----
 log "O2: agent with live admin env..."
 kill_agent
 start_agent "COCKPIT_FRPC_ADMIN=127.0.0.1:7500 COCKPIT_FRPS_ADMIN=127.0.0.1:7400"
@@ -226,7 +226,7 @@ print('OK' if ok else 'BAD')
 check "O2 admin 计数：frpc.tunnels >=1 + frps.proxies >=1" \
   "$O2" "$(frp_tool | head -c 300)"
 
-# ---- O3 降级分级：frpc admin 死端口 → degraded + adminError，frps 侧照常 ----
+# ---- O3 degraded tier: frpc admin dead port -> degraded + adminError, frps side unaffected ----
 log "O3: agent with dead frpc admin..."
 kill_agent
 start_agent "COCKPIT_FRPC_ADMIN=127.0.0.1:7499 COCKPIT_FRPS_ADMIN=127.0.0.1:7400"

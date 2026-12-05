@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# 面板数据库备份（server 侧）真机验收（server-backup-design.md，
-# acceptance-checklist「面板数据库备份」节）：环境搭建。
+# Panel database backup (server side) real-machine acceptance (server-backup-design.md,
+# acceptance-checklist "Panel database backup" section): environment setup.
 #
-# 形态（全部本机，端口 19995/19996，避开 guac 19990 / traefik 19991 /
-# logs 19992 / services 19993 / jobs 19994）：备份链路只依赖 server 本体
-# （VACUUM INTO + 目录扫描 + 定时循环），无 agent、无 systemd、无容器、
-# 无 sudo。额外依赖 sqlite3（验收要求产物用 sqlite3 重新打开抽查表数据）。
-# 定时路径证据须等真二进制的 1h tick（serverBackupTick=time.Hour 不可
-# 注入）；双实例并行（retention=1 / retention=0）一次等待同证两行。
-# 产物（.acceptance/server-backup/，已 gitignore）。
+# Form (all local, ports 19995/19996, avoiding guac 19990 / traefik 19991 /
+# logs 19992 / services 19993 / jobs 19994): the backup chain depends only on the server itself
+# (VACUUM INTO + directory scan + timer loop); no agent, no systemd, no containers,
+# no sudo. Extra dependency: sqlite3 (acceptance requires reopening the artifacts with sqlite3 to spot-check table data).
+# Timer-path evidence must wait for the real binary's 1h tick (serverBackupTick=time.Hour is not
+# injectable); two instances run in parallel (retention=1 / retention=0) — one wait proves both rows.
+# Artifacts (.acceptance/server-backup/, gitignored).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

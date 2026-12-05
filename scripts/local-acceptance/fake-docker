@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# fake-docker 模拟 docker CLI 的 compose 子命令，供 Cockpit Compose Stack
-# 本地验收使用（放进 PATH 后由 stack provider 以 "docker compose ..." 调用）。
+# fake-docker emulates the compose subcommands of the docker CLI, for use by Cockpit Compose Stack
+# local acceptance (put it on PATH and the stack provider invokes it as "docker compose ...").
 #
-# 行为约定：
-#   compose version              输出版本（provider 探测用）
-#   compose config -q ...        校验：文件可读且含顶层 services:；内容含
-#                                "invalid-" 视为非法（模拟 docker compose config 报错）
-#   compose up -d ...            睡眠 FAKE_COMPOSE_UP_DELAY 秒（制造并发 409 窗口），
-#                                解析顶层 services 及 image 写状态
-#                                <project>.json（fake-docker-daemon 据此返回容器）
-#   compose down ...             删除 <project>.json
-#   compose logs ...             输出固定日志行
+# Behavior contract:
+#   compose version              prints a version (used for provider detection)
+#   compose config -q ...        validates: the file must be readable and contain a top-level services:; content containing
+#                                "invalid-" is treated as invalid (simulating a docker compose config error)
+#   compose up -d ...            sleeps FAKE_COMPOSE_UP_DELAY seconds (creates a concurrent 409 window), then
+#                                parses top-level services and images and writes state to
+#                                <project>.json (fake-docker-daemon returns containers based on it)
+#   compose down ...             deletes <project>.json
+#   compose logs ...             prints fixed log lines
 #
-# 环境变量：FAKE_COMPOSE_STATE_DIR（必填）
+# Environment variable: FAKE_COMPOSE_STATE_DIR (required)
 set -u
 
 STATE_DIR="${FAKE_COMPOSE_STATE_DIR:-}"
@@ -22,7 +22,7 @@ if [ -z "$STATE_DIR" ]; then
 fi
 mkdir -p "$STATE_DIR"
 
-# parse_kv 从参数列表里取 "-X VALUE" 形式的 VALUE
+# parse_kv grabs the VALUE of a "-X VALUE" pair from the argument list
 parse_kv() {
   local key="$1"; shift
   while [ $# -gt 0 ]; do
@@ -40,9 +40,9 @@ unsupported() {
   exit 1
 }
 
-# find_sub 从参数中取 compose 子命令：子命令可能出现在 flag 之前或之后
-# （provider 实际调用形如 "docker compose --project-directory DIR -f FILE config -q"），
-# 跳过 "-X VALUE" 形式的 flag 对，把第一个自由 token 视为子命令。
+# find_sub picks the compose subcommand out of the arguments: it may appear before or after flags
+# (the provider's actual call looks like "docker compose --project-directory DIR -f FILE config -q"),
+# skip "-X VALUE" flag pairs and treat the first free token as the subcommand.
 find_sub() {
   local skip=0 a
   for a in "$@"; do
@@ -100,15 +100,15 @@ case "$sub" in
     echo "[fake] Network ${project}_default  Creating"
     echo "[fake] Network ${project}_default  Created"
     sleep "${FAKE_COMPOSE_UP_DELAY:-2}"
-    # 解析顶层 service 名与 image，生成容器状态 JSON
+    # Parse top-level service names and images, generate container state JSON
     body="$(sed -n '/^services:/,$p' "$file")"
     svcs="$(echo "$body" | grep -E '^  [A-Za-z0-9_-]+:' | sed -E 's/^  ([A-Za-z0-9_-]+):.*/\1/')"
     items=""
     for svc in $svcs; do
       image="$(echo "$body" | sed -n "/^  $svc:/,/^[A-Za-z]/p" | grep -E '^[[:space:]]+image:' | head -1 | sed -E 's/.*image:[[:space:]]*//; s/["'\'']//g')"
       [ -n "$image" ] || image="unknown:latest"
-      # ports 段：- "8080:80/tcp" / - "8080:80" → 发布映射（host:container[/proto]，
-      # 缺省 tcp）；短语法 "80"（仅容器端口）不带 PublicPort，与真实 daemon 一致
+      # ports section: - "8080:80/tcp" / - "8080:80" -> published mapping (host:container[/proto],
+      # default tcp); short syntax "80" (container port only) has no PublicPort, same as the real daemon
       ports_json=""
       blk="$(echo "$body" | awk -v hdr="^  $svc:" '
         $0 ~ hdr { f=1; print; next }
@@ -121,8 +121,8 @@ case "$sub" in
         esac
         [ "$in_ports" = 1 ] || continue
         case "$line" in
-          "    "*) ;;                      # 服务块内的缩进行
-          *) in_ports=0; continue ;;       # 回到 2 空格同层 key，ports 段结束
+          "    "*) ;;                      # indented line inside the service block
+          *) in_ports=0; continue ;;       # back to a 2-space sibling key, ports section ends
         esac
         entry="${line#*- }"
         [ "$entry" != "$line" ] || continue

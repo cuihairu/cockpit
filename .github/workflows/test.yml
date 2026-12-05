@@ -49,22 +49,22 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          # server 包 -short 插桩峰值贴 600s（CI 慢机已两次撞线 panic，
-          # 本地负载下亦实测 600.7s——见 todo 2026-09-27 运维坑），对齐
-          # 下方 race 步骤放宽到 900s
+          # server package -short instrumentation peaks near 600s (the slow CI runner has already tripped a panic at that limit twice,
+          # and 600.7s was also observed locally under load -- see the 2026-09-27 ops pit in todo), so it is aligned with
+          # the race step below and relaxed to 900s
           go test -short ./... -coverprofile=coverage.out -covermode=atomic -timeout 900s
 
       - name: Check coverage threshold
         run: |
-          # 块级校验：未覆盖语句块必须登记 tool/known_uncoverable.txt 并附理由，
-          # 有效覆盖 100%。取代原「total 恒 100%」grep——探针 main() 场景编排、
-          # 真机命令默认闭包、死防御等无法进程内确定性覆盖，属结构性边界须登记豁免
+          # Block-level check: uncovered statement blocks must be registered in tool/known_uncoverable.txt with a reason;
+          # effective coverage 100%. Replaces the old "total always 100%" grep -- probe main() scenario orchestration,
+          # default closure of real-machine commands, dead defenses and the like cannot be covered deterministically in-process; these structural boundaries require a registered exemption
           bash tool/coverage_check.sh coverage.out
 
       - name: Run tests with race detector
         run: |
-          # race 插桩比覆盖步更慢：server 包本地实测 1004s（2026-10-13，
-          # P2 ② stack webhook/follow 用例入账后），900s 已不够，放宽到 1500s
+          # Race instrumentation is slower than the coverage step: the server package measured 1004s locally (2026-10-13,
+          # after the P2 (2) stack webhook/follow cases landed), so 900s is no longer enough and it is relaxed to 1500s
           go test -race -short ./... -timeout 1500s
 
       - name: Upload coverage to Codecov

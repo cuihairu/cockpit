@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Windows 图标全链再生（SVG → 多尺寸 ico → rsrc .syso）
-# 用法：bash scripts/gen-windows-icon.sh
-# 产物：
-#   packaging/windows/agent.ico                 ← Inno Setup / 快捷方式 / 卸载条目
+# Regenerate the full Windows icon chain (SVG -> multi-size ico -> rsrc .syso)
+# Usage: bash scripts/gen-windows-icon.sh
+# Outputs:
+#   packaging/windows/agent.ico                 <- Inno Setup / shortcuts / uninstall entry
 #   cmd/cockpit-agent/rsrc_windows_amd64.syso   ← GOOS=windows GOARCH=amd64
 #   cmd/cockpit-agent/rsrc_windows_arm64.syso   ← GOOS=windows GOARCH=arm64
-# 依赖：ImageMagick (magick)、go install github.com/akavel/rsrc@latest
+# Dependencies: ImageMagick (magick), go install github.com/akavel/rsrc@latest
 
 set -euo pipefail
 

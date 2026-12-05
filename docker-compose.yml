@@ -8,9 +8,9 @@ services:
     restart: unless-stopped
     ports:
       - "${COCKPIT_HTTP_PORT:-9000}:9000"
-      # 9090：CF Tunnel（cockpit.cuihairu.site）控制台里的历史回源端口
-      # （originService=http://192.168.5.188:9090）。CI 侧无法改控制台，
-      # 先双端口兼容让公网恢复；控制台改回 9000 后可移除此行
+      # 9090: the legacy origin port configured in the CF Tunnel (cockpit.cuihairu.site) console
+      # (originService=http://192.168.5.188:9090). CI cannot change the console,
+      # so dual-port compatibility restores public access first; remove this line once the console is switched back to 9000
       - "9090:9000"
     environment:
       ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
@@ -21,32 +21,32 @@ services:
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
       TZ: "${TZ:-Asia/Shanghai}"
       AGENT_ENROLLMENT_SECRET: "${AGENT_ENROLLMENT_SECRET:-}"
-      # 远程桌面网关（guacd）启用时设为 guacd:4822（同网络 DNS 名）；
-      # 留空 = 不启用 Guacamole 远程桌面（RDP/VNC/SSH 入口隐藏）
-      # 见 docs/remote-desktop-guacamole-design.md（D1/D2）与
-      # docs/remote-access-integration-design.md（D1）
+      # Set to guacd:4822 (same-network DNS name) when the remote desktop gateway (guacd) is enabled;
+      # empty = Guacamole remote desktop disabled (RDP/VNC/SSH entries hidden)
+      # See docs/remote-desktop-guacamole-design.md (D1/D2) and
+      # docs/remote-access-integration-design.md (D1)
       GUACD_ADDR: "${GUACD_ADDR:-}"
-      # 中继绑定连接 guacd 的路由本地 IP；分离网络/NAT 时可显式覆盖，禁止 0.0.0.0。
+      # Local routable IP the relay binds to reach guacd; override explicitly for split networks/NAT; 0.0.0.0 is forbidden.
       GUAC_RELAY_BIND_ADDR: "${GUAC_RELAY_BIND_ADDR:-}"
       GUAC_RELAY_HOST: "${GUAC_RELAY_HOST:-}"
-      # guacd 录制目录：须与 guacd 服务的挂载点同卷同路径——guacd 按 connect
-      # 指令的 recording-path 写 <session>.guac，Go 网关会话结束时从同一路径
-      # 收走归档到 /data/recordings（collectGuacRecording）
+      # guacd recording directory: must be the same volume and path as the guacd service's mount point -- guacd writes <session>.guac
+      # per the connect instruction's recording-path, and the Go gateway collects and archives it from the same path
+      # to /data/recordings when the session ends (collectGuacRecording)
       GUACD_RECORDING_PATH: "${GUACD_RECORDING_PATH:-/var/lib/guacamole}"
     volumes:
       - cockpit-data:/data
-      # 与 guacd 服务共用录制卷（少了这份挂载，.guac 归档永远收不到）
+      # Shares the recording volume with the guacd service (without this mount the .guac archive is never collected)
       - guacd-recordings:/var/lib/guacamole
     networks:
       - cockpit-net
 
-  # guacd 远程桌面网关（预留服务位）——Apache Guacamole 协议守护进程，
-  # 把 RDP/VNC 翻译成 Guacamole 指令流（跳过 guacamole-web Java 层）。
-  # 启用：docker compose --profile guacd up -d  （并设 GUACD_ADDR=guacd:4822）
-  # 文档：deployments/guacd/README.md 与 docs/remote-desktop-guacamole-design.md
-  # 要点：无用户概念/无状态（会话·权限·审计在 Cockpit server）；端口不对外
-  # 暴露（Go 网关同网络反代，浏览器走 /api/remote/guacamole WS）；
-  # GUACD_LOG_LEVEL 别开 debug（会打 connect 参数含口令）
+  # guacd remote desktop gateway (reserved service slot) -- the Apache Guacamole protocol daemon,
+  # translating RDP/VNC into the Guacamole instruction stream (skips the guacamole-web Java layer).
+  # Enable: docker compose --profile guacd up -d  (and set GUACD_ADDR=guacd:4822)
+  # Docs: deployments/guacd/README.md and docs/remote-desktop-guacamole-design.md
+  # Key points: no user concept / stateless (sessions, permissions, auditing live in the Cockpit server); the port is not
+  # exposed externally (the Go gateway reverse-proxies it on the same network; browsers use the /api/remote/guacamole WS);
+  # do not set GUACD_LOG_LEVEL to debug (it logs connect params including passwords)
   guacd:
     profiles: ["guacd"]
     image: guacamole/guacd:1.5.5
@@ -55,8 +55,8 @@ services:
     networks:
       - cockpit-net
     volumes:
-      # guacd session recording 落盘（connect 的 recording-path 指向这里，
-      # 白捡桌面会话审计回放，见设计「guacd session recording」节）
+      # Where guacd session recordings land on disk (the connect instruction's recording-path points here;
+      # desktop session audit replay comes for free; see the design's "guacd session recording" section)
       - guacd-recordings:/var/lib/guacamole
     environment:
       GUACD_LOG_LEVEL: "${GUACD_LOG_LEVEL:-info}"

@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Cockpit Agent 一键安装（Linux / macOS）
+# Cockpit Agent one-line installer (Linux / macOS)
 #
-# 从每日构建（nightly release，匿名可直链下载）拉取与本机 OS/架构匹配的
-# cockpit-agent 并安装，可选注册开机自启服务（systemd / launchd）。
+# Downloads the cockpit-agent matching this machine's OS/arch from the daily build
+# (nightly release, anonymous direct download) and installs it, optionally registering a boot-start service (systemd / launchd).
 #
-# 用法:
-#   # Linux / macOS 一键（自动检测 OS 与架构）:
+# Usage:
+#   # Linux / macOS one-liner (auto-detects OS and arch):
 #   curl -fsSL https://raw.githubusercontent.com/cuihairu/cockpit/main/install.sh | bash
 #
-#   # 带参数（注册开机自启服务）:
+#   # With arguments (registers a boot-start service):
 #   curl -fsSL https://raw.githubusercontent.com/cuihairu/cockpit/main/install.sh | \
 #     bash -s -- --with-service --server wss://cockpit.cuihairu.site/ws
 #
-#   # 静默安装（零交互；不带 --server 则装完打印手动配置指引）:
+#   # Silent install (zero interaction; without --server it prints manual config guidance after installing):
 #   ./install.sh --silent --server=wss://cockpit.cuihairu.site/ws
 #
-#   # 本地执行:
-#   ./install.sh [--with-service] [--server URL] [选项]
-#   （不带 --server 且终端可交互时，会提示输入服务端地址）
+#   # Run locally:
+#   ./install.sh [--with-service] [--server URL] [options]
+#   (without --server, on an interactive terminal it prompts for the server address)
 #
-# 幂等：重跑即升级（覆盖二进制；已注册服务则自动重启加载新二进制）。
-# 兼容 macOS 自带 bash 3.2（无关联数组/大小写展开等 4.0 特性）。
+# Idempotent: rerunning upgrades in place (overwrites the binary; a registered service is restarted automatically to load the new binary).
+# Compatible with macOS's bundled bash 3.2 (no 4.0 features like associative arrays or case expansion).
 set -euo pipefail
 
 REPO_DEFAULT="cuihairu/cockpit"
@@ -63,7 +63,7 @@ Cockpit Agent 一键安装（Linux / macOS）
 EOF
 }
 
-# ---------- 参数与环境变量 ----------
+# ---------- arguments and environment variables ----------
 INSTALL_DIR="${COCKPIT_INSTALL_DIR:-}"
 WITH_SERVICE="${COCKPIT_WITH_SERVICE:-0}"
 SILENT="${COCKPIT_SILENT:-0}"
@@ -130,7 +130,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-# ---------- OS / 架构检测 ----------
+# ---------- OS / arch detection ----------
 OS_RAW="$(uname -s)"
 ARCH_RAW="$(uname -m)"
 
@@ -169,7 +169,7 @@ info "  架构: ${ARCH} (${ARCH_RAW})"
 info "  来源: ${URL}"
 info ""
 
-# ---------- root 提权辅助（非交互：只接受免密 sudo） ----------
+# ---------- root privilege helper (non-interactive: only passwordless sudo accepted) ----------
 as_root() {
 	if [ "$(id -u)" -eq 0 ]; then
 		"$@"
@@ -180,9 +180,9 @@ as_root() {
 	fi
 }
 
-# ---------- 下载工具 ----------
+# ---------- download helpers ----------
 fetch() {
-	# fetch <url> <输出文件>
+	# fetch <url> <output file>
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --retry 3 --connect-timeout 15 -o "$2" "$1"
 	elif command -v wget >/dev/null 2>&1; then
@@ -205,7 +205,7 @@ fi
 tar xzf "$TMPDIR_DL/cockpit-agent.tar.gz" -C "$TMPDIR_DL"
 [ -f "$TMPDIR_DL/cockpit-agent" ] || die "解包异常：包内未找到 cockpit-agent 二进制"
 
-# ---------- 安装目录决策 ----------
+# ---------- install dir decision ----------
 if [ -z "$INSTALL_DIR" ]; then
 	if [ "$(id -u)" -eq 0 ]; then
 		INSTALL_DIR="/usr/local/bin"
@@ -227,7 +227,7 @@ fi
 
 BIN_PATH="$INSTALL_DIR/cockpit-agent"
 
-# ---------- 安装后验证 ----------
+# ---------- post-install verification ----------
 VER_OUTPUT="$("$BIN_PATH" --version 2>/dev/null)" ||
 	die "安装后验证失败：无法执行 $BIN_PATH --version（挂载点是否 noexec？）"
 case "$VER_OUTPUT" in
@@ -242,11 +242,11 @@ case ":$PATH:" in
 	;;
 esac
 
-# ---------- 服务端地址：规范化 / 交互提示 / 校验 ----------
+# ---------- server address: normalization / interactive prompt / validation ----------
 normalize_server_url() {
-	# $1 = 用户输入（域名/IP[:端口] 或完整 ws(s):// URL）→ SERVER_URL_NORM
-	# 纯地址默认按 wss:// 构造（服务端前置 nginx 80 端口 301 到 https，
-	# ws:// 握手不跟随重定向会 bad handshake）；要走 ws:// 请输完整 URL
+	# $1 = user input (domain/IP[:port] or a full ws(s):// URL) -> SERVER_URL_NORM
+	# A bare address is built as wss:// by default (the server fronts with nginx on port 80 doing a 301 to https,
+	# and a ws:// handshake does not follow redirects, giving bad handshake); pass a full URL to use ws://
 	local s port
 	s="$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 	[ -n "$s" ] || return 1
@@ -262,9 +262,9 @@ normalize_server_url() {
 		;;
 	*)
 		if printf '%s' "$s" | grep -qE '^[A-Za-z0-9._-]+(:[0-9]{1,5})?$'; then
-			: # 域名 / IPv4[:端口]
+			: # domain / IPv4[:port]
 		elif printf '%s' "$s" | grep -qE '^\[[0-9A-Fa-f:]+\](:[0-9]{1,5})?$'; then
-			: # [IPv6][:端口]
+			: # [IPv6][:port]
 		else
 			return 1
 		fi
@@ -284,10 +284,10 @@ normalize_server_url() {
 }
 
 prompt_server_interactive() {
-	# 交互输入服务端地址。curl | bash 下 stdin 是脚本本身，必须读 /dev/tty；
-	# 输入有效 → SERVER 置规范化 URL 返回 0；跳过 / 非交互 / 重试耗尽 → 返回 1
-	# 注意：exec 的重定向持久生效，吞错须用组内重定向（否则 stderr 被永久
-	# 指向 /dev/null，后续提示与 xtrace 全部静默——本节走查踩过的坑）
+	# Interactively prompt for the server address. Under curl | bash stdin is the script itself, so read /dev/tty;
+	# valid input -> SERVER set to the normalized URL and returns 0; skip / non-interactive / retries exhausted -> returns 1
+	# Note: exec redirections persist, so swallowing errors needs a group redirection (otherwise stderr is permanently
+	# pointed at /dev/null and all later prompts and xtrace go silent -- a pitfall hit in this section's walkthrough)
 	[ "$SILENT" = "1" ] && return 1
 	local input tries=3
 	if ! { exec 3</dev/tty; } 2>/dev/null; then
@@ -317,8 +317,8 @@ prompt_server_interactive() {
 }
 
 verify_server_in_env() {
-	# $1 = env 文件，$2 = 期望 SERVER_URL（整行精确匹配）
-	# 系统级 env 为 root:600，当前用户不可读时经免密 sudo 读
+	# $1 = env file, $2 = expected SERVER_URL (exact whole-line match)
+	# The system-level env is root:600; when unreadable by the current user, read it via passwordless sudo
 	if [ -r "$1" ]; then
 		grep -qx "SERVER_URL=$2" "$1" 2>/dev/null
 	else
@@ -326,7 +326,7 @@ verify_server_in_env() {
 	fi
 }
 
-# 服务端地址解析：显式参数 > 交互提示；--with-service 拿不到地址则失败即停
+# Server address resolution: explicit argument > interactive prompt; if --with-service cannot get an address, fail and stop
 if [ -n "$SERVER" ]; then
 	normalize_server_url "$SERVER" ||
 		die "无效的服务端地址: $SERVER（应为 域名[:端口] 或完整 ws(s):// URL）"
@@ -342,7 +342,7 @@ else
 	fi
 fi
 
-# ---------- 服务注册（可选，--with-service） ----------
+# ---------- service registration (optional, --with-service) ----------
 SYSTEMD_UNIT_SYSTEM="/etc/systemd/system/${UNIT_NAME}"
 SYSTEMD_UNIT_USER="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${UNIT_NAME}"
 ENV_FILE_SYSTEM="/etc/default/cockpit-agent"
@@ -350,10 +350,10 @@ ENV_FILE_USER="${XDG_CONFIG_HOME:-$HOME/.config}/cockpit-agent/env"
 LAUNCHD_PLIST_SYSTEM="/Library/LaunchDaemons/${LABEL}.plist"
 LAUNCHD_PLIST_USER="$HOME/Library/LaunchAgents/${LABEL}.plist"
 
-# 连接信息解析：--server / COCKPIT_SERVER 优先（显式更新配置文件）；
-# 未传参则复用既有配置文件；两者皆无 → 明确报错（失败即停，不注册半残服务）。
+# Connection info resolution: --server / COCKPIT_SERVER takes priority (updates the config file explicitly);
+# with no argument the existing config file is reused; with neither -> clear error (fail and stop, never register a half-configured service).
 write_env_file() {
-	# $1 = 目标 env 文件（systemd EnvironmentFile，KEY=VALUE 原样）
+	# $1 = target env file (systemd EnvironmentFile, verbatim KEY=VALUE)
 	[ -n "$SERVER" ] || die "注册服务需要连接信息：传 --server，或已存在配置文件 $1"
 	local tmp
 	tmp="$(mktemp)"
@@ -374,7 +374,7 @@ write_env_file() {
 	else
 		as_root mv "$tmp" "$1" || die "无法写入配置文件: $1"
 	fi
-	# 系统级 env 归 root（sudo mv 跨文件系统会保留源文件属主）；用户级 chown 无权限静默跳过
+	# The system-level env is owned by root (sudo mv across filesystems preserves the source file's owner); a user-level chown without permission is silently skipped
 	as_root chown root:root "$1" 2>/dev/null || true
 }
 
@@ -383,7 +383,7 @@ xml_escape() {
 }
 
 write_systemd_unit() {
-	# $1 = system|user, $2 = unit 路径
+	# $1 = system|user, $2 = unit path
 	if [ "$1" = "system" ]; then
 		as_root tee "$2" >/dev/null <<UNIT
 [Unit]
@@ -448,7 +448,7 @@ UNIT
 
 register_systemd() {
 	if [ "$(id -u)" -eq 0 ] || as_root true 2>/dev/null; then
-		# ---- 系统级：cockpit 专用用户 + /etc/default env + 系统单元 ----
+		# ---- system level: dedicated cockpit user + /etc/default env + system unit ----
 		if ! id cockpit >/dev/null 2>&1; then
 			NOLOGIN="$(command -v nologin || echo /usr/sbin/nologin)"
 			as_root useradd --system --user-group --home-dir /var/lib/cockpit-agent \
@@ -473,7 +473,7 @@ register_systemd() {
 			warn "服务已注册但状态为 ${svc_state:-unknown}——连接信息可能未通，查看: journalctl -u cockpit-agent -n 20 --no-pager"
 		fi
 	else
-		# ---- 用户级：~/.config systemd user 单元 ----
+		# ---- user level: ~/.config systemd user unit ----
 		command -v systemctl >/dev/null 2>&1 ||
 			die "未找到 systemd，无法注册服务"
 		systemctl --user show >/dev/null 2>&1 ||
@@ -497,8 +497,8 @@ register_systemd() {
 }
 
 write_launchd_plist() {
-	# $1 = daemon|agent, $2 = plist 路径（launchd 无 EnvironmentFile 等价物，
-	# 连接信息固化在 ProgramArguments 内；用户值经 XML 转义）
+	# $1 = daemon|agent, $2 = plist path (launchd has no EnvironmentFile equivalent;
+	# connection info is baked into ProgramArguments; user values are XML-escaped)
 	[ -n "$SERVER" ] || die "注册 launchd 服务需要 --server"
 	local args log_dir
 	args="<string>${BIN_PATH}</string>
@@ -548,7 +548,7 @@ register_launchd() {
 	fi
 	command -v launchctl >/dev/null 2>&1 || die "未找到 launchctl，无法注册服务"
 	mkdir -p "$(dirname "$PLIST")"
-	# 已有 plist 且未传 --server → 复用既有配置（升级重跑路径）
+	# Existing plist and no --server passed -> reuse the existing config (upgrade rerun path)
 	if [ ! -f "$PLIST" ] || [ -n "$SERVER" ]; then
 		write_launchd_plist "$KIND" "$PLIST"
 	fi
@@ -577,8 +577,8 @@ if [ "$WITH_SERVICE" = "1" ]; then
 		;;
 	esac
 else
-	# 未要求注册服务：显式传了 --server 则更新既有服务的连接配置，随后重启加载新二进制
-	# （重跑=升级/改配置，幂等）
+	# No service registration requested: with an explicit --server, update the existing service's connection config, then restart to load the new binary
+	# (rerun = upgrade/change config, idempotent)
 	if [ -f "$SYSTEMD_UNIT_SYSTEM" ] && as_root systemctl is-enabled cockpit-agent >/dev/null 2>&1; then
 		if [ -n "$SERVER" ]; then
 			write_env_file "$ENV_FILE_SYSTEM"
@@ -618,7 +618,7 @@ else
 				info "已检测到既有 launchd 服务，已重启加载新版本"
 		fi
 	elif [ -n "$SERVER" ]; then
-		# 无任何既有服务：服务端地址写入用户级配置（装机时落盘）
+		# No existing service at all: write the server address into the user-level config (persisted at install time)
 		write_env_file "$ENV_FILE_USER"
 		verify_server_in_env "$ENV_FILE_USER" "$SERVER" ||
 			die "配置写入校验失败: $ENV_FILE_USER 中未找到 SERVER_URL=$SERVER"

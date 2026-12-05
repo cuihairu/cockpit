@@ -1,28 +1,28 @@
-# Cockpit Agent 一键安装（Windows PowerShell 5.1+ / pwsh）
+# Cockpit Agent one-shot installer (Windows PowerShell 5.1+ / pwsh)
 #
-# 图形化安装首选 nightly release 的 cockpit-agent-setup-nightly.exe（Inno
-# Setup 安装器：装目录/开始菜单/桌面快捷方式/服务化开机自启/卸载器一站式）。
-# 本脚本是无 GUI/脚本化批量装机路径，能力对齐（服务注册经 agent 自身
-# `service install` 子命令，SCM 协议完整应答）。
+# For GUI installs prefer cockpit-agent-setup-nightly.exe from the nightly release (Inno
+# Setup installer: install dir/start menu/desktop shortcut/service autostart on boot/uninstaller in one step).
+# This script is the no-GUI/scripted bulk install path, capability-equivalent (service registration via the agent's own
+# `service install` subcommand with full SCM protocol answers).
 #
-# 从每日构建（nightly release，匿名可直链下载）拉取与本机架构匹配的
-# cockpit-agent 并安装，可选注册 Windows 服务（开机自启）。
+# Fetches the cockpit-agent matching the local architecture from the daily build (nightly
+# release, anonymous direct download) and installs it, optionally registering a Windows service (autostart).
 #
-# 用法:
-#   # 一键（自动检测架构，装到当前用户目录，无需管理员）:
+# Usage:
+#   # One-liner (auto-detects architecture, installs to the current user dir, no admin needed):
 #   irm https://raw.githubusercontent.com/cuihairu/cockpit/main/install.ps1 | iex
 #
-#   # 带参数（注册 Windows 服务，需管理员 PowerShell）:
+#   # With parameters (registers a Windows service, needs admin PowerShell):
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/cuihairu/cockpit/main/install.ps1))) `
 #       -WithService -ServerUrl "wss://cockpit.cuihairu.site/ws"
 #
-#   # 静默安装（零交互；不带 -ServerUrl 则装完打印手动配置指引）:
-#   & ([scriptblock]::Create((irm <本脚本URL>))) -Silent -ServerUrl "cockpit.cuihairu.site"
+#   # Silent install (zero interaction; without -ServerUrl it prints manual config instructions after install):
+#   & ([scriptblock]::Create((irm <this script URL>))) -Silent -ServerUrl "cockpit.cuihairu.site"
 #
-#   # 管道形态传参不便时用环境变量:
+#   # Use environment variables when passing params through the pipe is inconvenient:
 #   $env:COCKPIT_WITH_SERVICE='1'; $env:COCKPIT_SERVER='wss://...'; irm <url> | iex
 #
-# 幂等：重跑即升级（覆盖二进制；已注册服务则自动重启加载新版本）。
+# Idempotent: re-running upgrades in place (overwrites the binary; a registered service is restarted to load the new version).
 #requires -Version 5.1
 
 param(
@@ -48,9 +48,9 @@ function Test-IsAdmin {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# 纯逻辑函数（架构/资产名/URL/启动参数），便于脱离 Windows 环境校验
+# Pure logic helpers (arch/asset name/URL/start args), testable outside a Windows environment
 function Get-AgentArch {
-    # 32 位 PowerShell 跑在 64 位系统上时 PROCESSOR_ARCHITECTURE 是 x86，真实架构在 W6432
+    # 32-bit PowerShell on a 64-bit OS reports PROCESSOR_ARCHITECTURE as x86; the real arch is in W6432
     $pa = $env:PROCESSOR_ARCHITECTURE
     if ($env:PROCESSOR_ARCHITEW6432) { $pa = $env:PROCESSOR_ARCHITEW6432 }
     switch ($pa) {
@@ -67,9 +67,9 @@ function Get-AssetUrl {
 }
 
 function ConvertTo-ServerUrl {
-    # 服务端地址规范化：域名/IP[:端口] → wss://<addr>/ws（纯地址默认 wss——
-    # 服务端前置 nginx 80 端口 301 到 https，ws:// 握手不跟随重定向会失败）；
-    # 完整 ws(s):// 地址原样保留并补 /ws 路径。无效输入返回 $null
+    # Normalize server address: domain/IP[:port] -> wss://<addr>/ws (a bare address defaults to wss --
+    # the server fronts nginx, which 301s port 80 to https, and the ws:// handshake does not follow redirects and fails);
+    # a full ws(s):// address is kept as-is with the /ws path appended. Returns $null on invalid input
     param([string]$Value)
     $s = "$Value".Trim()
     if (-not $s) { return $null }
@@ -80,7 +80,7 @@ function ConvertTo-ServerUrl {
         }
         return $s
     }
-    # 域名 / IPv4[:端口]
+    # domain / IPv4[:port]
     if ($s -notmatch '^[A-Za-z0-9._-]+(:\d{1,5})?$' -and $s -notmatch '^\[[0-9A-Fa-f:]+\](:\d{1,5})?$') {
         return $null
     }
@@ -92,17 +92,17 @@ function ConvertTo-ServerUrl {
 }
 
 function Test-ServerInConfig {
-    # 校验 config.env 中 SERVER_URL 整行精确等于期望值
+    # Verify the SERVER_URL line in config.env exactly equals the expected value
     param([string]$ConfigPath, [string]$Expected)
     if (-not (Test-Path $ConfigPath)) { return $false }
     return [bool](Select-String -Path $ConfigPath -Pattern ("^SERVER_URL=" + [regex]::Escape($Expected) + "$") -Quiet)
 }
 
 function Build-StartArgs {
-    # 服务启动参数（与 cockpit-agent start 的 flag 面一一对应）。
-    # 返回原始值不预加引号：调用点是 PowerShell 原生调用 `& $exe @args`，
-    # 由 PowerShell 按 argv 语义自行转义；预加引号会把字面 " 传进 Go 的
-    # flag 值（旧版拼 BinaryPathName 字符串才需要引号，该路径已收口）
+    # Service start args (one-to-one with the cockpit-agent start flag set).
+    # Returns raw values without pre-quoting: the call site is a native PowerShell invoke `& $exe @args`,
+    # PowerShell escapes per argv semantics itself; pre-quoting would pass a literal " into the Go
+    # flag value (quoting was only needed when the old version assembled the BinaryPathName string; that path is retired)
     if ([string]::IsNullOrEmpty($ServerUrl)) { throw "注册服务需要 -ServerUrl（或既有 $ServiceName 服务）" }
     $startArgs = @('start', '-server', $ServerUrl)
     if (-not [string]::IsNullOrEmpty($AgentId)) { $startArgs += @('-id', $AgentId) }
@@ -119,7 +119,7 @@ try {
     Write-Host "Cockpit Agent 一键安装" -ForegroundColor Cyan
     Write-Host "======================" -ForegroundColor Cyan
 
-    # WinPS 5.1 默认可能不启用 TLS1.2（GitHub 下载需要）
+    # WinPS 5.1 may not enable TLS1.2 by default (required for GitHub downloads)
     if ([Net.ServicePointManager]::SecurityProtocol -band [Net.SecurityProtocolType]::Tls12 -eq 0) {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     }
@@ -128,7 +128,7 @@ try {
     $arch = Get-AgentArch
     $assetUrl = Get-AssetUrl -Arch $arch
 
-    # 安装目录：注册服务且具备管理员权限 → 系统目录；否则当前用户目录（免管理员）
+    # Install dir: registering a service with admin rights -> system dir; otherwise the current user dir (no admin needed)
     if ([string]::IsNullOrEmpty($InstallDir)) {
         if ($WithService -and $isAdmin) {
             $InstallDir = 'C:\Program Files\CockpitAgent'
@@ -143,7 +143,7 @@ try {
     Write-Host "  来源: $assetUrl"
     Write-Host ""
 
-    # 下载前先停既有服务（Windows 下无法覆盖正在运行的 exe）
+    # Stop the existing service before downloading (Windows cannot overwrite a running exe)
     $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
     if ($svc -and $svc.Status -ne 'Stopped') {
         if (-not $isAdmin) {
@@ -171,7 +171,7 @@ try {
     Copy-Item -Path $srcExe -Destination $binPath -Force
     Remove-Item $tmpZip, $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 
-    # 用户 PATH（幂等：已存在则跳过）
+    # User PATH (idempotent: skipped if already present)
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if ([string]::IsNullOrEmpty($userPath)) {
         [Environment]::SetEnvironmentVariable('Path', $InstallDir, 'User')
@@ -182,14 +182,14 @@ try {
     }
     if ($env:Path -notlike "*$InstallDir*") { $env:Path += ";$InstallDir" }
 
-    # 安装后验证
+    # Post-install verification
     $ver = & $binPath --version 2>$null
     if ($LASTEXITCODE -ne 0 -or -not ($ver -match '^Cockpit Agent v')) {
         throw "安装后验证失败：$binPath --version 输出异常"
     }
     Write-Host "已安装: $ver -> $binPath" -ForegroundColor Green
 
-    # 服务端地址解析：显式参数 > 交互提示；注册服务拿不到地址则失败即停
+    # Server address resolution: explicit param > interactive prompt; registering a service without an address fails and stops
     if (-not [string]::IsNullOrEmpty($ServerUrl)) {
         $normalized = ConvertTo-ServerUrl $ServerUrl
         if (-not $normalized) {
@@ -220,11 +220,11 @@ try {
         }
     }
 
-    # 显式传入服务端地址且既有服务 → 重注册刷新启动参数（Windows 服务参数固化在
-    # BinaryPathName，仅改配置文件不生效，须重注册）
+    # Explicit server address with an existing service -> re-register to refresh start args (Windows service args are baked into
+    # BinaryPathName; editing the config file alone has no effect, so re-registration is required)
     $needRegister = $WithService -or ($svc -and -not [string]::IsNullOrEmpty($ServerUrl))
 
-    # 服务注册（可选，需管理员）
+    # Service registration (optional, needs admin)
     if ($needRegister) {
         if (-not $isAdmin) {
             throw "注册/更新 Windows 服务需要管理员权限——请以管理员身份运行 PowerShell 后重试"
@@ -234,16 +234,16 @@ try {
         }
 
         $startArgs = Build-StartArgs
-        # 服务注册交给 agent 自身子命令（二进制内置 SCM 协议应答：60 秒内
-        # StartServiceCtrlDispatcher + 状态机，失败自动重启 5s/10s/20s）。
-        # 存量 New-Service 直挂 `start` 会被 SCM 判定无响应杀死——此路径收口。
-        # 已注册时 agent 内部走升级：停服务 → 刷新启动参数（BinaryPathName）→ 重启
+        # Service registration is delegated to the agent's own subcommand (the binary answers the SCM protocol inline:
+        # StartServiceCtrlDispatcher + state machine within 60s, auto-restart on failure 5s/10s/20s).
+        # The legacy New-Service approach hanging `start` directly gets killed by SCM as unresponsive -- that path is retired.
+        # When already registered the agent upgrades in place: stop service -> refresh start args (BinaryPathName) -> restart
         Write-Step "注册/升级 Windows 服务 $ServiceName（Automatic + 失败自动重启）..."
         $svcArgs = @('service', 'install') + ($startArgs | Select-Object -Skip 1)
         & $binPath @svcArgs
         if ($LASTEXITCODE -ne 0) { throw "service install 失败（exit $LASTEXITCODE）" }
 
-        # 连接信息留档（服务参数改配置后需重跑本脚本重新注册）
+        # Persist connection info (after changing service args via config, re-run this script to re-register)
         $configDir = 'C:\ProgramData\CockpitAgent'
         if (-not (Test-Path $configDir)) { New-Item -ItemType Directory -Path $configDir -Force | Out-Null }
         @"
@@ -264,7 +264,7 @@ LABELS=$Labels
             Write-Host "服务状态: $($svc.Status)——请检查事件查看器" -ForegroundColor Yellow
         }
     } elseif ($svc) {
-        # 未要求注册但服务已存在（且未显式传地址）：重启加载新版本（重跑=升级）
+        # No registration requested but the service exists (and no explicit address): restart to load the new version (re-run = upgrade)
         if (-not $isAdmin) {
             Write-Host "检测到既有 $ServiceName 服务但当前非管理员——新版本将在下次服务重启时生效" -ForegroundColor Yellow
         } else {
@@ -273,7 +273,7 @@ LABELS=$Labels
             Write-Host "服务已重启: $ServiceName" -ForegroundColor Green
         }
     } elseif (-not [string]::IsNullOrEmpty($ServerUrl)) {
-        # 未注册服务且服务端地址已知：写入用户级连接配置（装机时落盘）
+        # Service not registered and server address known: write user-level connection config (persisted at install time)
         $configDir = Join-Path $env:APPDATA 'CockpitAgent'
         if (-not (Test-Path $configDir)) { New-Item -ItemType Directory -Path $configDir -Force | Out-Null }
         $userConfig = Join-Path $configDir 'config.env'

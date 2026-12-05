@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# 过期 agent 自动判定验收探针（D-2026-10-08-3，用户「清理过期 agent」闭环）。
+# Acceptance probe for automatic expired-agent detection (D-2026-10-08-3, closes the user "clean up expired agents" loop).
 #
-# 场景（全本机，端口 19989，CDP 9226；避开既有的 19990-19998 分配）：
-#   E1  agent 注册在线（/api/agents status=online，lastSeen 新鲜）
-#   E2  幽灵在线制造：SIGKILL agent + SIGKILL server（双双无优雅退出路径，
-#       readLoop defer 没机会写 offline）→ 重启 server → /api/agents 仍是
-#       status=online（假在线幽灵，last_seen 冻结在 kill 时刻）
-#   E3  过期自动判定：等待 last_seen 龄 > 阈值(60s) + cleanupLoop tick(30s)
-#       → 状态自动翻转 offline（服务端 sweep 干的，agent 已死不可能自己改）
-#       + server 日志出现 "Expired 1 agent(s)"（清理动作有日志）
-#   E4  阈值配置可见：/api/status 下发 agentExpireMinutes=1
-#   E5  web 列表：过期行默认隐藏 + Alert「已隐藏 1 台」+ 角标「过期阈值」
-#       （CDP 断言 + 截图，webprobe.cjs）
-#   E6  web 显示切换 → 行回来标「离线」；手动「清理离线 agent」钮 → 物理
-#       删除（/api/agents 变空）
+# Scenarios (all local, port 19989, CDP 9226; avoids the existing 19990-19998 allocation):
+#   E1  agent registers online (/api/agents status=online, lastSeen fresh)
+#   E2  Ghost-online manufacturing: SIGKILL agent + SIGKILL server (neither has a graceful exit path,
+#       the readLoop defer never gets to write offline) -> restart server -> /api/agents still
+#       shows status=online (fake-online ghost, last_seen frozen at kill time)
+#   E3  Automatic expiry detection: wait for last_seen age > threshold (60s) + cleanupLoop tick (30s)
+#       -> status flips to offline automatically (done by the server sweep; the dead agent cannot change itself)
+#       + server log shows "Expired 1 agent(s)" (cleanup action is logged)
+#   E4  Threshold config visibility: /api/status exposes agentExpireMinutes=1
+#   E5  web list: expired rows hidden by default + Alert "1 hidden" + badge "expiry threshold"
+#       (CDP assertions + screenshots, webprobe.cjs)
+#   E6  web display toggle -> rows come back marked "offline"; the manual "clean offline agents" button -> physical
+#       deletion (/api/agents becomes empty)
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/agents-expiry/probe.sh
-#   AGEX_KEEP=1 ./scripts/acceptance/agents-expiry/probe.sh   # 保留现场排查
+#   AGEX_KEEP=1 ./scripts/acceptance/agents-expiry/probe.sh   # keep the scene around for debugging
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/agents-expiry/probe.log + exp-*.png
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/agents-expiry/probe.log + exp-*.png
 
 set -euo pipefail
 
@@ -35,7 +35,7 @@ ADMIN_PASS="agex-acc-strong-pass-1"
 EVIDENCE_DIR="$ROOT_DIR/.acceptance/agents-expiry"
 LOG_FILE="$EVIDENCE_DIR/probe.log"
 WEBPROBE="$ROOT_DIR/scripts/acceptance/agents-expiry/webprobe.cjs"
-THRESHOLD_MIN=1   # 加速验收：生产默认 5
+THRESHOLD_MIN=1   # faster acceptance: production default is 5
 
 mkdir -p "$EVIDENCE_DIR" "$WORK_DIR"/{data,bin,logs}
 
@@ -109,7 +109,7 @@ agents_json() {
 
 AGENT_ID="agex-acc-a1"
 
-# ---- E1: agent 注册在线 ----
+# ---- E1: agent registers online ----
 log "E1: starting server + agent..."
 : > "$WORK_DIR/logs/server.log"
 start_server
@@ -141,16 +141,16 @@ else
     log "FAIL E1: agent 状态=$ONLINE"; tail -n 20 "$WORK_DIR/logs/agent.log"; exit 1
 fi
 
-# ---- E2: 制造幽灵在线（双 SIGKILL，绕过一切优雅路径）----
-# 先杀 server（死进程写不了库），再杀 agent——顺序反了会给 server readLoop
-# 几毫秒把 offline 写进库，幽灵行就造不出来（首轮实测踩过）
+# ---- E2: manufacture ghost online (double SIGKILL, bypassing all graceful paths) ----
+# Kill the server first (a dead process cannot write the DB), then the agent -- the reverse order gives the server readLoop
+# a few milliseconds to write offline into the DB and the ghost row never materializes (hit in the first live run)
 log "E2: SIGKILL server + agent（制造假在线幽灵行）..."
 KILL_AT=$(date +%s)
 kill -9 "$(cat "$WORK_DIR/server.pid")" 2>/dev/null || true
 kill -9 "$(cat "$WORK_DIR/agent.pid")" 2>/dev/null || true
 wait "$(cat "$WORK_DIR/server.pid")" 2>/dev/null || true
 sleep 2
-: > "$WORK_DIR/logs/server.log"   # 只保留重启后的日志（E3 要 grep sweep 日志）
+: > "$WORK_DIR/logs/server.log"   # keep only the post-restart logs (E3 greps the sweep log)
 start_server
 
 STATUS=""
@@ -169,7 +169,7 @@ else
     log "FAIL E2: 期望幽灵 online，实际 $STATUS"; exit 1
 fi
 
-# ---- E3: 过期自动判定（sweep 标离线 + 日志）----
+# ---- E3: automatic expiry detection (sweep marks offline + log) ----
 log "E3: 等待过期（阈值 ${THRESHOLD_MIN}min + tick 30s，约 100s）..."
 FLIP_AT=""
 for _ in $(seq 1 40); do
@@ -194,7 +194,7 @@ else
     log "FAIL E3b: 未找到 sweep 日志"; exit 1
 fi
 
-# ---- E4: 阈值配置可见 ----
+# ---- E4: threshold config visibility ----
 EXPOSED=$(curl -sf "$SERVER_URL/api/status" -H "Authorization: Bearer $TOKEN" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin).get("agentExpireMinutes",""))')
 if [[ "$EXPOSED" == "$THRESHOLD_MIN" ]]; then
@@ -203,10 +203,10 @@ else
     log "FAIL E4: agentExpireMinutes=$EXPOSED, want $THRESHOLD_MIN"; exit 1
 fi
 
-# ---- E5/E6: web 列表（隐藏/标注/手动清理）----
+# ---- E5/E6: web list (hide/annotate/manual cleanup) ----
 log "E5/E6: starting headless Chrome (CDP :${CDP_PORT})..."
-# 挂宿主字体：headless-shell 无 CJK 字体，截图中文全变豆腐块（DOM 断言不受
-# 影响，但验收截图要给人看）
+# Mount host fonts: headless-shell has no CJK fonts so screenshots render Chinese as tofu blocks (DOM assertions are unaffected,
+# but acceptance screenshots are for humans to read)
 FONT_ARGS=""
 [[ -d /usr/share/fonts ]] && FONT_ARGS="-v /usr/share/fonts:/usr/share/fonts:ro"
 docker run -d --name agex-web-chrome --network host $FONT_ARGS \
@@ -223,7 +223,7 @@ else
     log "FAIL E5/E6: webprobe 失败"; exit 1
 fi
 
-# E6 终判：手动清理后 DB 行物理消失
+# E6 final verdict: DB rows physically disappear after manual cleanup
 LEFT=$(agents_json | python3 -c "
 import json,sys
 d=json.load(sys.stdin); a=d if isinstance(d,list) else d.get('agents',[])

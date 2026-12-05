@@ -1,35 +1,35 @@
 #!/usr/bin/env bash
-# Cockpit 反向代理 nginx 后端真机验收探针（docs/guide/proxy-design.md）。
+# Cockpit reverse proxy nginx backend real-machine acceptance probe (docs/guide/proxy-design.md).
 #
-# 本机无 nginx（宿主装系统服务不可取），容器造宿主形态——firewall
-# probe-hosts.sh 同手法，nginx 与 agent 同容器（nginx provider 的 conf.d
-# 与 reload 都发生在 nginx 真正所在的主机）：
+# This host has no nginx (installing it as a system service on the host is a no-go), so containers
+# emulate the host form — same technique as firewall probe-hosts.sh: nginx and agent share one
+# container (the nginx provider's conf.d writes and reloads happen on the host nginx really lives on):
 #
-#   N0  四台 agent 上线（nginx / systemd / dual / bare）
-#   N1  新建站点全链：apply http 站点（websocket）→ 片段落盘（meta 注释 +
-#       proxy_pass + Upgrade 头）→ sites/site.get 回读 → curl 真实可达；
-#       https 站点（自签证书）→ https 可达 + 80→443 301
-#   N2  语法/证书错误同步拦截 + 回滚（拦截者是 reload 的前置解析而非
-#       pre-write 的 -t）：bogus extra / 证书路径不存在两种，502 透传 +
-#       片段不落盘
-#   N3  无 systemd 环境（signal reload 路径前提）
-#   N4  端口冲突的真实语义：nginx -s reload 不 bind socket，bind 失败
-#       异步吞错（apply 200 + 片段留盘 + 旧配置继续服役 + master error.log
-#       emerg）——nginx 固有语义、数据面安全；另验同步失败回滚（master
-#       已死 → 502 + rolled back + 重启恢复）
-#   N5  systemd 容器（--privileged /sbin/init）：reloadMode=systemctl，
-#       apply 走 systemctl reload nginx，unit 保持 active
-#   N6  双后端分流：nginx + /etc/traefik/dynamic 并存 → capability 双报，
-#       apply 落 nginx conf.d（proxyRPCPrefix nginx 优先）
-#   N7  旧 agent 形态（无后端 capability）：回退 nginx. 前缀 → agent
-#       unknown provider 502（兼容路径真的发得出去）
+#   N0  Four agents online (nginx / systemd / dual / bare)
+#   N1  Full new-site chain: apply an http site (websocket) → fragment written to disk (meta
+#       comment + proxy_pass + Upgrade header) → sites/site.get readback → curl reaches it
+#       for real; https site (self-signed cert) → https reachable + 80→443 301
+#   N2  Synchronous interception + rollback on syntax/cert errors (the interceptor is reload's
+#       pre-parse, not pre-write's -t): two cases, bogus extra / nonexistent cert path →
+#       502 passthrough + fragment not written
+#   N3  Environment without systemd (precondition of the signal reload path)
+#   N4  Real semantics of port conflict: nginx -s reload does not bind the socket, bind failure
+#       is swallowed asynchronously (apply 200 + fragment kept on disk + old config keeps
+#       serving + master error.log emerg) — inherent nginx semantics, data plane safe; also
+#       verifies synchronous-failure rollback (master dead → 502 + rolled back + restart recovers)
+#   N5  systemd container (--privileged /sbin/init): reloadMode=systemctl, apply goes through
+#       systemctl reload nginx, unit stays active
+#   N6  Dual-backend split: nginx + /etc/traefik/dynamic coexist → capability reports both;
+#       apply lands in nginx conf.d (proxyRPCPrefix nginx wins)
+#   N7  Legacy agent form (no backend capability): fall back to the nginx. prefix → agent
+#       unknown provider 502 (the compat path really does send)
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/nginx/probe.sh
-#   NG_KEEP=1 ./scripts/acceptance/nginx/probe.sh   # 保留现场排查
+#   NG_KEEP=1 ./scripts/acceptance/nginx/probe.sh   # keep the scene for troubleshooting
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/nginx/probe.log
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/nginx/probe.log
 
 set -euo pipefail
 
@@ -44,8 +44,8 @@ ADMIN_USER="admin"
 ADMIN_PASS="ngx-acc-strong-pass-1"
 EVIDENCE_DIR="$ROOT_DIR/.acceptance/nginx"
 LOG_FILE="$EVIDENCE_DIR/probe.log"
-NGINX_HTTP_PORT="${NG_HTTP_PORT:-28080}"   # 宿主侧 → 容器 80（18080 被宿主常驻服务占用）
-NGINX_TLS_PORT="${NG_TLS_PORT:-28443}"     # 宿主侧 → 容器 443
+NGINX_HTTP_PORT="${NG_HTTP_PORT:-28080}"   # host side → container 80 (18080 is taken by a host resident service)
+NGINX_TLS_PORT="${NG_TLS_PORT:-28443}"     # host side → container 443
 
 log() { printf '\033[1;36m[ngx]\033[0m %s\n' "$*" | tee -a "$LOG_FILE"; }
 err() { printf '\033[1;31m[ngx:err]\033[0m %s\n' "$*" >&2; }
@@ -73,7 +73,7 @@ docker image inspect debian:12-slim >/dev/null 2>&1 || docker pull -q debian:12-
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$WORK_DIR/certs" "$EVIDENCE_DIR"
 : > "$LOG_FILE"
 
-# ---- N0 前置：构建 + server + 证书 ----
+# ---- N0 preconditions: build + server + certs ----
 log "N0: building server + static agent..."
 (cd "$ROOT_DIR" && GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit)
 (cd "$ROOT_DIR" && CGO_ENABLED=0 GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/cockpit-agent" ./cmd/cockpit-agent)
@@ -109,13 +109,13 @@ TOKEN=$(curl -fsS -X POST "${SERVER_URL}/api/auth/login" \
   | python3 -c 'import sys, json; print(json.load(sys.stdin).get("token", ""))')
 [[ -n "$TOKEN" ]] || { err "登录失败"; exit 1; }
 
-# 自签证书（SAN tls.accept.test；curl --cacert 验证证书引用真被加载）
+# Self-signed cert (SAN tls.accept.test; curl --cacert verifies the cert file reference is actually loaded)
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
   -keyout "$WORK_DIR/certs/acc.key" -out "$WORK_DIR/certs/acc.pem" \
   -subj "/CN=tls.accept.test" \
   -addext "subjectAltName=DNS:tls.accept.test" >/dev/null 2>&1
 
-# REST 帮手：api METHOD PATH [JSON] → API_CODE / API_BODY
+# REST helper: api METHOD PATH [JSON] → API_CODE / API_BODY
 api() {
   local m="$1" p="$2" data="${3:-}" out
   if [[ -n "$data" ]]; then
@@ -129,9 +129,9 @@ api() {
   API_BODY="${out%$'\n'*}"
 }
 
-# 断言帮手
+# Assertion helpers
 PASS=0; FAIL=0
-check() { # check 名称 表达式结果(OK/BAD) 详情
+check() { # check NAME EXPR_RESULT(OK/BAD) DETAIL
   if [[ "$2" == "OK" ]]; then
     PASS=$((PASS+1)); log "[PASS] $1 — $3"
   else
@@ -164,7 +164,7 @@ sys.exit(0 if any(a.get('id') == '$id' and a.get('status') == 'online' for a in 
   return 1
 }
 
-agent_capabilities() { # agent_capabilities ID → 空格分隔 type 列表
+agent_capabilities() { # agent_capabilities ID → space-separated type list
   curl -fsS "${SERVER_URL}/api/agents" -H "Authorization: Bearer $TOKEN" | python3 -c "
 import sys, json
 agents = json.load(sys.stdin) or []
@@ -175,7 +175,7 @@ for a in agents:
 "
 }
 
-# ---- N0: 四台容器 ----
+# ---- N0: four containers ----
 log "N0: starting nginx container (signal form)..."
 docker run -d --name ngx-acc-nginx --add-host=host.docker.internal:host-gateway \
   -p "127.0.0.1:${NGINX_HTTP_PORT}:80" -p "127.0.0.1:${NGINX_TLS_PORT}:443" \
@@ -189,7 +189,7 @@ docker exec ngx-acc-nginx sh -c \
    nginx' || { err "nginx 容器初始化失败"; docker logs ngx-acc-nginx >&2 || true; exit 1; }
 docker cp "$WORK_DIR/certs/acc.pem" ngx-acc-nginx:/etc/nginx/certs/acc.pem >/dev/null
 docker cp "$WORK_DIR/certs/acc.key" ngx-acc-nginx:/etc/nginx/certs/acc.key >/dev/null
-# 上游后端 ×2 + 端口冲突占位监听（N4 用）
+# Upstream backends x2 + port-conflict placeholder listeners (used by N4)
 docker exec -d ngx-acc-nginx sh -c 'cd /srv/a && python3 -m http.server 19091 >/dev/null 2>&1'
 docker exec -d ngx-acc-nginx sh -c 'cd /srv/b && python3 -m http.server 19092 >/dev/null 2>&1'
 docker exec -d ngx-acc-nginx sh -c 'python3 -m http.server 18081 >/dev/null 2>&1'
@@ -198,8 +198,8 @@ start_container_agent ngx-acc-nginx
 wait_agent ngx-acc-nginx
 
 log "N0: starting systemd container..."
-# debian:12 基础镜像不带 systemd（/sbin/init 不存在）——启动命令内先装
-# systemd + nginx，装完 exec /lib/systemd/systemd 接管 PID 1
+# The debian:12 base image ships no systemd (/sbin/init does not exist) — install
+# systemd + nginx inside the start command, then exec /lib/systemd/systemd to take over PID 1
 docker run -d --privileged --name ngx-acc-systemd \
   --add-host=host.docker.internal:host-gateway \
   debian:12 sh -c \
@@ -246,7 +246,7 @@ start_container_agent ngx-acc-bare
 wait_agent ngx-acc-bare
 log "N0: four agents online"
 
-# ---- N1: 新建站点全链 ----
+# ---- N1: full new-site chain ----
 api GET "/agents/ngx-acc-nginx/proxy/status"
 MODE=$(python3 -c "import json,sys;print(json.load(sys.stdin).get('reloadMode',''))" <<<"$API_BODY")
 BACKEND=$(python3 -c "import json,sys;print(json.load(sys.stdin).get('backend',''))" <<<"$API_BODY")

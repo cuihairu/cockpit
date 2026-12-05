@@ -1,71 +1,71 @@
 #!/usr/bin/env bash
-# 远控三协议（Guacamole SSH/RDP/VNC）真机验收：环境搭建
+# Remote-control three-protocol (Guacamole SSH/RDP/VNC) real-machine acceptance: environment setup
 #
-# 前置（见 docs/guide/acceptance-checklist.md 远控三协议节）：
-#   - docker daemon 在线（无 compose CLI 亦可，全部 docker run）
-#   - 本机 guacamole/guacd:1.5.5 镜像（docker pull 自动带回）
+# Prerequisites (see docs/guide/acceptance-checklist.md, remote-control three-protocol section):
+#   - docker daemon online (compose CLI not needed; everything runs via docker run)
+#   - local guacamole/guacd:1.5.5 image (docker pull fetches it automatically)
 #
-# 产物（.acceptance/guac/，已 gitignore）：
-#   rec/    录制共享目录（GUACD_RECORDING_PATH，guacd 容器与 server 同路径挂载）
-#   keys/   验收密钥对（ed25519 OpenSSH 格式 + RSA PEM 格式，测 guacd 私钥格式兼容面）
-#   logs/   容器日志
+# Artifacts (.acceptance/guac/, already gitignored):
+#   rec/    recording shared directory (GUACD_RECORDING_PATH, mounted at the same path in the guacd container and the server)
+#   keys/   acceptance key pairs (ed25519 in OpenSSH format + RSA in PEM format, covering guacd private key format compatibility)
+#   logs/   container logs
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 GUAC_DIR="${REPO_ROOT}/.acceptance/guac"
 SRC_DIR="${REPO_ROOT}/scripts/acceptance/guac"
 
-SSH_PORT=2222   # 本机 22 被真 sshd 占用（publickey-only），验收目标起在 2222
+SSH_PORT=2222   # Local port 22 is taken by the real sshd (publickey-only); the acceptance target runs on 2222
 REC_DIR="${GUAC_DIR}/rec"
 
 mkdir -p "${GUAC_DIR}"/{rec,keys,logs}
-chmod 0777 "${REC_DIR}"   # guacd 容器内以 guacd 用户落录制文件
+chmod 0777 "${REC_DIR}"   # the guacd container writes recording files as the guacd user
 
-# ---- 验收密钥对 ----
+# ---- Acceptance key pairs ----
 if [[ ! -f "${GUAC_DIR}/keys/ed25519" ]]; then
     ssh-keygen -q -t ed25519 -N "" -C guac-accept-ed25519 -f "${GUAC_DIR}/keys/ed25519"
 fi
 if [[ ! -f "${GUAC_DIR}/keys/rsa_pem" ]]; then
-    # -m PEM：经典 PEM 头格式，对照 OpenSSH 新格式验证 guacd/libssh2 私钥兼容面
+    # -m PEM: classic PEM header format, used against the newer OpenSSH format to verify guacd/libssh2 private key compatibility
     ssh-keygen -q -t rsa -b 3072 -m PEM -N "" -C guac-accept-rsa -f "${GUAC_DIR}/keys/rsa_pem"
 fi
 
 cd "${SRC_DIR}"
 
-# ---- 构建目标镜像 ----
+# ---- Build target images ----
 docker build -q -t cockpit-acc-sshd -f Dockerfile.sshd . >/dev/null
 docker build -q -t cockpit-acc-vnc -f Dockerfile.vnc . >/dev/null
 docker build -q -t cockpit-acc-rdp -f Dockerfile.rdp . >/dev/null
 
-# ---- 清理旧容器 ----
+# ---- Clean up old containers ----
 for name in cockpit-acc-sshd cockpit-acc-vnc cockpit-acc-rdp cockpit-acc-guacd cockpit-acc-chrome; do
     docker rm -f "${name}" >/dev/null 2>&1 || true
 done
 
-# ---- SSH 目标：真 OpenSSH，口令 + 公钥认证 ----
+# ---- SSH target: real OpenSSH with password + public key auth ----
 docker run -d --name cockpit-acc-sshd \
     -p 127.0.0.1:${SSH_PORT}:22 \
     -v "${GUAC_DIR}/keys:/pubkeys:ro" \
     cockpit-acc-sshd >/dev/null
 
-# ---- VNC 目标：Xvnc 真服务器（agent 探测 5900 端口 → Workbench VNC 入口可见） ----
+# ---- VNC target: real Xvnc server (the agent probes port 5900 -> the Workbench VNC entry becomes visible) ----
 docker run -d --name cockpit-acc-vnc \
     -p 127.0.0.1:5900:5900 \
     cockpit-acc-vnc >/dev/null
 
-# ---- RDP 目标：xrdp（尽力而为，3389 同理被 agent 探测） ----
+# ---- RDP target: xrdp (best effort; port 3389 is likewise probed by the agent) ----
 docker run -d --name cockpit-acc-rdp \
     -p 127.0.0.1:3389:3389 \
     cockpit-acc-rdp >/dev/null
 
-# ---- guacd：host 网络（4822 即本机回环可达），录制目录同路径双挂 ----
+# ---- guacd: host network (4822 is reachable via the local loopback), recording directory mounted at the same path twice ----
 docker run -d --name cockpit-acc-guacd \
     --network host \
     -e GUACD_LOG_LEVEL=info \
     -v "${REC_DIR}:${REC_DIR}" \
     guacamole/guacd:1.5.5 >/dev/null
 
-# ---- 就绪探测 ----
+# ---- Readiness probes ----
 wait_port() {
     local port="$1" name="$2" i
     for i in $(seq 1 30); do

@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# Cockpit 备份异地保留真机验收——agent 侧机制半（acceptance-checklist「备份
-# 与恢复（agent 侧）」节 47：真 rclone 推送成功；推送失败不改任务终态且
-# backup.remote-failed 独立通知；「补传」成功）。
-# 容器形态：debian:12 装 rclone，建 local 后端远端（bklocal:/backups）——
-# 真 rclone exec 链路全真（argv/正则/RemoteStatus 跟踪），零云凭据。
-# 真实 S3/B2 云端点维持挂起（需云凭据，见清单注记）。
+# Cockpit backup off-site retention real-machine acceptance — the agent-side mechanics half
+# (acceptance-checklist "Backup and restore (agent side)" section 47: a real rclone push succeeds; a push
+# failure does not change the task terminal state and raises a standalone backup.remote-failed notification;
+# "re-send" succeeds).
+# Container form: debian:12 with rclone installed, a local backend remote created (bklocal:/backups) — the
+# whole real rclone exec chain (argv/regex/RemoteStatus tracking), zero cloud credentials; real S3/B2 cloud endpoints stay pending (need cloud credentials, see checklist notes).
 #
-#   R0  基线：agent 在线 + 容器内 rclone 可用 + remote_dest 配置期受理
-#       （requireAgentRclone 探测 capability metadata 通过）
-#   R1  推送成功：remote_dest=bklocal:/backups → run success +
-#       remoteStatus=ok + 远端目录实收归档
-#   R2  推送失败不改终态：ghost remote（config 无 section）→ run 仍
-#       success（D21）+ remoteStatus=failed + remoteError 摘要 +
-#       backup.remote-failed webhook 实收 + 本地档完整可下载
-#   R3  补传：删远端产物后 sync-remote → 远端文件恢复
+#   R0  Baseline: agent online + rclone available in the container + remote_dest accepted at config time
+#       (requireAgentRclone probes the capability metadata successfully)
+#   R1  Push succeeds: remote_dest=bklocal:/backups → run success +
+#       remoteStatus=ok + archive really received in the remote directory
+#   R2  Push failure leaves the terminal state: ghost remote (no config section) → run still
+#       success (D21) + remoteStatus=failed + remoteError summary +
+#       backup.remote-failed webhook really received + local archive intact and downloadable
+#   R3  Re-send: after deleting the remote artifact, sync-remote → remote files restored
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/agent-backup/probe-remote.sh
-#   BKR_KEEP=1 ./scripts/acceptance/agent-backup/probe-remote.sh   # 保留现场
+#   BKR_KEEP=1 ./scripts/acceptance/agent-backup/probe-remote.sh   # keep the scene
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/agent-backup/probe-remote.log
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/agent-backup/probe-remote.log
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-SERVER_HOST="0.0.0.0"  # 容器 agent 经 host.docker.internal 拨入（nginx 探针同先例）
+SERVER_HOST="0.0.0.0"  # container agent dials in via host.docker.internal (same precedent as the nginx probe)
 SERVER_PORT="${BKR_PORT:-20001}"
 SERVER_URL="http://127.0.0.1:${SERVER_PORT}"
 CT="bk-acc-remote"
@@ -57,7 +57,7 @@ command -v docker >/dev/null || { err "需要 docker"; exit 1; }
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$WORK_DIR/logs" "$EVIDENCE_DIR"
 : > "$LOG_FILE"
 
-# ---- R0: build + server + webhook 接收器 ----
+# ---- R0: build + server + webhook receiver ----
 log "R0: building server + agent (agent static——容器 glibc 与宿主不同)..."
 (cd "$ROOT_DIR" && GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit)
 (cd "$ROOT_DIR" && CGO_ENABLED=0 GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/cockpit-agent" ./cmd/cockpit-agent)
@@ -137,9 +137,9 @@ print(any(a.get('id') == '$1' and a.get('status') == 'online' for a in agents))
   done
   err "agent $1 未在 60s 内注册在线"; return 1
 }
-parse_run() { # parse_run（读 API_BODY 最新一条）-> RUN_STATUS/RUN_FILE/RUN_RSTATUS/RUN_RERR
-  # rclone 错误文案含单引号（didn't find section…），repr+eval 会撞碎——
-  # 改 shlex.quote 落文件再 source（探针批 15 实证坑）
+parse_run() { # parse_run (reads the latest entry of API_BODY) -> RUN_STATUS/RUN_FILE/RUN_RSTATUS/RUN_RERR
+  # rclone error text contains single quotes (didn't find section…), repr+eval breaks on it —
+  # switch to shlex.quote into a file then source it (pitfall proven in probe batch 15)
   RUNS_JSON="$API_BODY" OUT="$WORK_DIR/runvars.env" python3 -c "
 import json, os, shlex
 runs = json.loads(os.environ['RUNS_JSON']).get('runs') or []
@@ -152,7 +152,7 @@ open(os.environ['OUT'], 'w').write('\n'.join(lines) + '\n')
 "
   . "$WORK_DIR/runvars.env"
 }
-wait_run() { # wait_run CFG_ID DEADLINE_SEC（终态后 RUN_* 就绪；返回 0=有终态）
+wait_run() { # wait_run CFG_ID DEADLINE_SEC (RUN_* ready once terminal; returns 0=has terminal state)
   local deadline=$(( $(date +%s) + $2 ))
   while [[ $(date +%s) -lt $deadline ]]; do
     api GET "/api/backups/configs/$1/runs"
@@ -165,7 +165,7 @@ wait_run() { # wait_run CFG_ID DEADLINE_SEC（终态后 RUN_* 就绪；返回 0=
   RUN_STATUS=""; RUN_FILE=""; RUN_RSTATUS=""; RUN_RERR="poll-timeout"
   return 1
 }
-new_cfg() { # new_cfg NAME REMOTE_DEST -> CFG_ID（201 否则空）
+new_cfg() { # new_cfg NAME REMOTE_DEST -> CFG_ID (201, else empty)
   local body
   body=$(curl -sSL -X POST "${SERVER_URL}/api/backups/configs" \
     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -173,7 +173,7 @@ new_cfg() { # new_cfg NAME REMOTE_DEST -> CFG_ID（201 否则空）
   echo "$body" | python3 -c 'import sys, json; print(json.load(sys.stdin).get("id", ""))' 2>/dev/null || echo ""
 }
 
-# ---- R0: 容器编排——rclone + local 后端远端 ----
+# ---- R0: container orchestration — rclone + local backend remote ----
 log "R0: starting container ${CT} (debian:12 + rclone)..."
 docker rm -f "$CT" >/dev/null 2>&1 || true
 docker run -d --name "$CT" --add-host host.docker.internal:host-gateway \
@@ -201,7 +201,7 @@ check "R0 基线：agent 在线 + rclone 可用 + remote_dest 配置期受理（
   "$R0" "rclone=${RCLONE_VER} cfg_id=${CFG_R1}"
 [[ -n "$CFG_R1" ]] || { err "R1 配置创建失败（remote_dest 被拒？）"; exit 1; }
 
-# ---- R1 推送成功：remoteStatus=ok + 远端实收 ----
+# ---- R1 push succeeds: remoteStatus=ok + received on the remote ----
 log "R1: running config remoterun (bklocal:/backups)..."
 api POST "/api/backups/configs/${CFG_R1}/run"
 R1_RUN=""
@@ -220,7 +220,7 @@ sys.exit(0 if ok else 1)" && echo OK || echo BAD)
 check "R1 推送成功：run success + remoteStatus=ok + 远端目录实收归档" \
   "$R1" "run=${RUN_STATUS} remoteStatus=${RUN_RSTATUS} remote=${R1_FILE_REMOTE:0:60}"
 
-# ---- R2 推送失败不改终态：ghost remote → failed 通知 + 本地档在 ----
+# ---- R2 push failure keeps the terminal state: ghost remote → failed notification + local archive present ----
 log "R2: running config remotefail (ghost:/backups)..."
 CFG_R2=$(new_cfg "remotefail" "ghost:/backups")
 [[ -n "$CFG_R2" ]] || { err "R2 配置创建失败"; exit 1; }
@@ -272,7 +272,7 @@ sys.exit(0 if ok else 1)" && echo OK || echo BAD)
 check "R2 推送失败不改终态：run success + remoteStatus=failed + remoteError 摘要 + webhook 实收 + 本地档在（D21）" \
   "$R2" "run=${RUN_STATUS} remoteStatus=${RUN_RSTATUS} remoteError=${RUN_RERR:0:80} dl=${DL_OK} hook=${HOOK_DETAIL:0:80}"
 
-# ---- R3 补传：删远端产物后 sync-remote 恢复 ----
+# ---- R3 re-send: after deleting the remote artifact, sync-remote restores it ----
 log "R3: removing remote artifact then sync-remote..."
 docker exec "$CT" sh -c "rm -f /backups/*" >/dev/null 2>&1 || true
 R1_LATEST=$(api GET "/api/backups/configs/${CFG_R1}/runs" && parse_run && echo "$RUN_FILE")

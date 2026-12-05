@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Cockpit DDNS 巡检间隔语义真机验收（acceptance-checklist「DDNS」节 124：
-# 巡检间隔修改即时生效；`0=关闭` 形态）。
-# 零外部依赖形态：配置指 ghost agent + 不配 Cloudflare token——检查在
-# provider/agent 前置校验处快速失败，但 CheckedAt/LastStatus/LastError
-# 回写在任何错误路径都走（runDDNSCheck），用 CheckedAt 推进做扫描观测。
-# 真 CF 记录比对维持挂起（需真 token，见清单 120-123）。
+# Cockpit DDNS scan-interval semantics real-machine acceptance (acceptance-checklist "DDNS" section 124:
+# scan-interval changes take effect immediately; the `0=disabled` form).
+# Zero external dependency form: the config points at a ghost agent + no Cloudflare token — the check
+# fails fast at the provider/agent precondition, but the CheckedAt/LastStatus/LastError
+# writeback runs on every error path (runDDNSCheck); CheckedAt advancement is used as the scan
+# observation. Real CF record comparison stays pending (needs a real token, see checklist 120-123).
 #
-#   D1  校验面与默认值：GET 默认 300；59/86401 拒 400；非法 JSON 同拒
-#   D2  interval=60 到点扫描：CheckedAt 落地 + failed 回写（LastError 非空）
-#   D3  连续推进：第二个扫描窗 CheckedAt 前移（≈60s 节奏，即时生效①）
-#   D4  0=关闭：PUT 0 后跨 ≥1 个原扫描窗 CheckedAt 冻结
-#   D5  改回再生效：PUT 60 后 CheckedAt 恢复推进（即时生效②）
+#   D1  Validation surface and defaults: GET default 300; 59/86401 rejected with 400; invalid JSON rejected too
+#   D2  interval=60 on-schedule scan: CheckedAt lands + failed writeback (LastError non-empty)
+#   D3  Continuous advancement: second scan window moves CheckedAt forward (≈60s cadence, immediate effect #1)
+#   D4  0=disabled: after PUT 0, CheckedAt frozen across ≥1 original scan window
+#   D5  Re-enabling: after PUT 60, CheckedAt resumes advancing (immediate effect #2)
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/ddns/probe-scan.sh
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/ddns/probe-scan.log
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/ddns/probe-scan.log
 
 set -euo pipefail
 
@@ -95,7 +95,7 @@ check() {
     FAIL=$((FAIL+1)); log "[FAIL] $1 — $3"
   fi
 }
-cfg_field() { # cfg_field ID FIELD -> 值（ddns 配置 JSON 单字段）
+cfg_field() { # cfg_field ID FIELD -> value (single field of the ddns config JSON)
   api GET "/api/ddns"
   echo "$API_BODY" | FIELD="$2" ID="$1" python3 -c "
 import json, os, sys
@@ -109,7 +109,7 @@ for c in cfgs:
         break
 "
 }
-wait_checked_at_gt() { # wait_checked_at_gt ID BASE DEADLINE_SEC -> 0=推进
+wait_checked_at_gt() { # wait_checked_at_gt ID BASE DEADLINE_SEC -> 0=advanced
   local deadline=$(( $(date +%s) + $3 ))
   while [[ $(date +%s) -lt $deadline ]]; do
     local cur
@@ -122,7 +122,7 @@ wait_checked_at_gt() { # wait_checked_at_gt ID BASE DEADLINE_SEC -> 0=推进
   return 1
 }
 
-# ---- D1 校验面与默认值 ----
+# ---- D1 validation surface and defaults ----
 api GET "/api/ddns/config"
 D1=$(C="$API_CODE" B="$API_BODY" python3 -c "
 import json, os, sys
@@ -147,7 +147,7 @@ sys.exit(0 if ok else 1)" && echo OK || echo BAD)
 check "D1 校验面：59/86401/非数字 拒 400，合法值不被污染" \
   "$D1V" "59→${R59} 86401→${RMAX} abc→${RBAD} after=${API_BODY:0:60}"
 
-# ---- D2 interval=60 到点扫描 ----
+# ---- D2 interval=60 on-schedule scan ----
 api PUT "/api/ddns/config" '{"scan_interval_seconds": 60}'
 [[ "$API_CODE" == "200" ]] || { err "PUT interval=60 失败: $API_BODY"; exit 1; }
 api POST "/api/ddns" '{"agentId":"ddns-ghost","zoneId":"zone-d2","zoneName":"example.com","recordName":"d2.example.com","type":"A","enabled":true}'
@@ -168,7 +168,7 @@ check "D2 interval=60 到点扫描：CheckedAt 落地 + failed/LastError 回写"
   "$D2" "checkedAt=${C1:-none} status=${STATUS1} err=${ERR1:0:60}"
 [[ -n "$C1" ]] || { err "D2 首扫未发生，后续无意义"; exit 1; }
 
-# ---- D3 连续推进（≈60s 节奏） ----
+# ---- D3 continuous advancement (≈60s cadence) ----
 if C2=$(wait_checked_at_gt "$CFG_ID" "$C1" 150); then :; else C2=""; fi
 GAP=$(( ${C2:-0} - C1 ))
 D3=$(A="$C2" G="$GAP" python3 -c "
@@ -180,10 +180,10 @@ check "D3 连续推进：第二扫描窗 CheckedAt 前移（间隔修改生效�
   "$D3" "c1=${C1} c2=${C2:-none} gap=${GAP}s"
 [[ -n "$C2" ]] || { err "D3 第二扫未发生"; exit 1; }
 
-# ---- D4 0=关闭 ----
+# ---- D4 0=disabled ----
 api PUT "/api/ddns/config" '{"scan_interval_seconds": 0}'
 [[ "$API_CODE" == "200" ]] || { err "PUT interval=0 失败: $API_BODY"; exit 1; }
-sleep 100   # 跨 ≥1 个原扫描窗（tick=60s）
+sleep 100   # spanning ≥1 original scan window (tick=60s)
 C2_AFTER=$(cfg_field "$CFG_ID" checkedAt)
 D4=$(A="$C2_AFTER" B2="$C2" python3 -c "
 import os, sys
@@ -191,7 +191,7 @@ sys.exit(0 if os.environ['A'] == os.environ['B2'] else 1)" && echo OK || echo BA
 check "D4 0=关闭：跨 ≥1 个原扫描窗 CheckedAt 冻结（100s）" \
   "$D4" "c2=${C2} after100s=${C2_AFTER}"
 
-# ---- D5 改回再生效 ----
+# ---- D5 re-enabling ----
 api PUT "/api/ddns/config" '{"scan_interval_seconds": 60}'
 [[ "$API_CODE" == "200" ]] || { err "PUT interval=60 失败: $API_BODY"; exit 1; }
 if C3=$(wait_checked_at_gt "$CFG_ID" "$C2" 150); then :; else C3=""; fi

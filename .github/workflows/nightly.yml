@@ -28,10 +28,10 @@ jobs:
       - name: Check last commit time
         id: check
         run: |
-          # 获取最后一次提交的时间戳（Unix 时间）
+          # Get the timestamp (Unix time) of the last commit
           last_commit=$(git log -1 --format=%ct)
           current_time=$(date +%s)
-          # 计算 24 小时前的时间戳
+          # Compute the timestamp 24 hours ago
           one_day_ago=$((current_time - 86400))
 
           echo "Last commit timestamp: $last_commit"
@@ -46,7 +46,7 @@ jobs:
             echo "⏭️ No commits in the last 24 hours, skipping nightly build"
           fi
 
-          # 格式化最后提交时间供显示
+          # Format the last commit time for display
           last_commit_time=$(git log -1 --format=%ci)
           echo "last-commit-time=$last_commit_time" >> $GITHUB_OUTPUT
 
@@ -122,11 +122,11 @@ jobs:
             dist/cockpit-${{ matrix.target }}-nightly.tar.gz
           retention-days: 7
 
-  # agent 拆包后依赖闭包零 sqlite，全部目标在 ubuntu 交叉编译 CGO=0
-  # 全静态（OpenWrt job 同理），不再占用 windows/macos 原生 runner；
-  # 顺带补齐 linux-arm64 与 darwin-amd64。Windows 出 zip（平台惯例）。
-  # install.sh / install.ps1 一键安装脚本按 `cockpit-agent-<goos>-<goarch>-nightly.*`
-  # 命名拉取，新增目标须同步该命名与脚本支持矩阵。
+  # The agent's dependency closure needs no sqlite after split-out, so all targets cross-compile on ubuntu with CGO=0
+  # fully static (same for the OpenWrt job), freeing the windows/macos native runners;
+  # linux-arm64 and darwin-amd64 are filled in along the way. Windows ships a zip (platform convention).
+  # install.sh / install.ps1 one-shot install scripts fetch by the `cockpit-agent-<goos>-<goarch>-nightly.*`
+  # naming; new targets must update both that naming and the scripts' support matrix.
   build-agent:
     name: Build Agent (${{ matrix.target }})
     needs: check-activity
@@ -260,10 +260,10 @@ jobs:
             dist/cockpit-agent-openwrt-${{ matrix.arch }}.tar.gz
           retention-days: 7
 
-  # Windows 安装器（Inno Setup 6，windows-latest 镜像预装）：setup.exe +
-  # SHA256 侧车进 nightly release；随后真 Windows 走查 安装→服务
-  # Automatic+Running（开机自启）→exe 图标→开始菜单/桌面快捷方式→静默卸载
-  # 全清，截图与图标抽样留档上传（BUGS.md B1 用户催办项的验收面）
+  # Windows installer (Inno Setup 6, preinstalled on the windows-latest image): setup.exe +
+  # SHA256 sidecar go into the nightly release; then a real Windows walkthrough install->service
+  # Automatic+Running (autostart on boot) -> exe icon -> start menu/desktop shortcut -> silent uninstall
+  # fully cleaned, with screenshots and icon samples archived and uploaded (acceptance side of the BUGS.md B1 user-facing item)
   build-agent-installer:
     name: Build Agent Installer (windows)
     needs: check-activity
@@ -290,7 +290,7 @@ jobs:
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
-          # windows-latest 镜像预装 Inno Setup 6；缺失时明确报错不静默跳过
+          # windows-latest image preinstalls Inno Setup 6; fail loudly when missing instead of silently skipping
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             Write-Error "ISCC.exe not found: $iscc（runner 镜像缺 Inno Setup 6）"
@@ -301,9 +301,9 @@ jobs:
             Write-Error "staging dir missing cockpit-agent.exe: $stageDir"
             exit 1
           }
-          # 产物名 cockpit-agent-setup-nightly.exe 与 zip 资产的
-          # cockpit-agent-<goos>-<goarch>-nightly.* 刻意错开（install.ps1
-          # 按架构拉 zip 不会误取安装器）
+          # The artifact name cockpit-agent-setup-nightly.exe is deliberately kept distinct from the zip asset's
+          # cockpit-agent-<goos>-<goarch>-nightly.* (so install.ps1
+          # fetching the zip by architecture never grabs the installer by mistake)
           & $iscc `
             "/DAppVersion=nightly" `
             "/DStageDir=$stageDir" `
@@ -325,8 +325,8 @@ jobs:
 
       - name: Walkthrough (install / icon / autostart / uninstall + screenshots)
         timeout-minutes: 12
-        # Windows PowerShell 5.1（非 pwsh 7）：System.Drawing / System.Windows.Forms
-        # （图标抽取 + 桌面截图）在 5.1 的 GAC 里确定可用
+        # Windows PowerShell 5.1 (not pwsh 7): System.Drawing / System.Windows.Forms
+        # (icon extraction + desktop screenshot) are guaranteed available in the 5.1 GAC
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -335,13 +335,13 @@ jobs:
           $exe = Join-Path $appDir 'cockpit-agent.exe'
           $server = 'wss://walkthrough.invalid/ws'
 
-          # ① 静默安装（服务任务默认勾选 + /SERVER 给地址）；管理员 runner 无 UAC
+          # (1) Silent install (service task pre-checked + /SERVER provides the address); admin runner means no UAC
           $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/SERVER=$server" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Error "installer exit $($p.ExitCode)"; exit 1 }
           if (-not (Test-Path $exe)) { Write-Error "not installed: $exe"; exit 1 }
           Write-Host "installed: $exe"
 
-          # ② 开机自启：服务已注册 + Automatic + 轮询至 Running
+          # (2) Autostart on boot: service registered + Automatic + polled to Running
           $svc = Get-Service -Name 'CockpitAgent' -ErrorAction SilentlyContinue
           if (-not $svc) { Write-Error 'service CockpitAgent not registered'; exit 1 }
           if ($svc.StartType -ne 'Automatic') { Write-Error "StartType=$($svc.StartType), want Automatic"; exit 1 }
@@ -354,21 +354,21 @@ jobs:
           Write-Host 'service: Automatic + Running'
           & $exe service status
 
-          # ③ 图标：从 exe 资源段抽关联图标（RT_GROUP_ICON 落 PE 的实证）
+          # (3) Icon: extract the associated icon from the exe resource section (proof that RT_GROUP_ICON landed in the PE)
           Add-Type -AssemblyName System.Drawing
           $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
           if (-not $icon) { Write-Error 'ExtractAssociatedIcon returned null'; exit 1 }
           $icon.ToBitmap().Save((Join-Path $PWD 'walkthrough-icon.png'), [System.Drawing.Imaging.ImageFormat]::Png)
           Write-Host 'icon extracted to walkthrough-icon.png'
 
-          # ④ 快捷方式（开始菜单 + 桌面）
+          # (4) Shortcuts (start menu + desktop)
           $menuLnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Cockpit Agent\Cockpit Agent.lnk'
           $deskLnk = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Cockpit Agent.lnk'
           if (-not (Test-Path $menuLnk)) { Write-Error "start menu shortcut missing: $menuLnk"; exit 1 }
           if (-not (Test-Path $deskLnk)) { Write-Error "desktop shortcut missing: $deskLnk"; exit 1 }
           Write-Host 'shortcuts: start menu + desktop OK'
 
-          # ⑤ 桌面截图留档（CopyFromScreen；失败不阻塞——前三步断言是硬证据）
+          # (5) Desktop screenshot for the record (CopyFromScreen; failure does not block -- the first three steps' assertions are the hard evidence)
           try {
             Add-Type -AssemblyName System.Windows.Forms
             $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -382,7 +382,7 @@ jobs:
             Write-Warning "screenshot skipped: $_"
           }
 
-          # ⑥ 静默卸载 → 服务/文件/快捷方式全清
+          # (6) Silent uninstall -> service/files/shortcuts fully cleaned
           $unins = Join-Path $appDir 'unins000.exe'
           if (-not (Test-Path $unins)) { Write-Error "unins000.exe missing"; exit 1 }
           $u = Start-Process -FilePath $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
@@ -393,9 +393,9 @@ jobs:
           if (Test-Path $deskLnk) { Write-Error 'desktop shortcut left behind'; exit 1 }
           Write-Host 'WALKTHROUGH_OK: install -> autostart service -> icon -> shortcuts -> uninstall clean'
 
-          # 证据并入 dist/：upload-artifact 以全部路径的公共祖先做归档根，
-          # 若混用仓库根路径（walkthrough-*.png 在根）→ 归档带 dist/ 前缀，
-          # Release 下载后落成 dist/dist/…，其 glob 不中直接挂（首跑实挂）
+          # Merge evidence into dist/: upload-artifact uses the common ancestor of all paths as the archive root;
+          # mixing in repo-root paths (walkthrough-*.png at the root) -> the archive gains a dist/ prefix,
+          # after Release download it lands as dist/dist/... whose glob misses and fails outright (this actually failed on the first run)
           Get-ChildItem walkthrough-*.png -ErrorAction SilentlyContinue |
             Move-Item -Destination dist -Force
 
@@ -472,7 +472,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # 如果 release 已存在则删除（保留 tag）
+          # Delete the release if it already exists (keep the tag)
           if gh release view nightly > /dev/null 2>&1; then
             gh release delete nightly --yes --cleanup-tag=false
           fi

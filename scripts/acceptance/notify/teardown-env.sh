@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 通知渠道验收：拆除环境（实例与接收器由 stop-server.sh 清理）。
-# 仅兜底清理探针中断后可能残留的进程（按验收实例专属路径/端口精确匹配，
-# 不碰其它验收域或用户进程）
-# 证据目录 .acceptance/notify/evidence/ 保留，确认后手动清理
+# Notification channel acceptance: tear down the environment (instance and receiver are cleaned up by stop-server.sh).
+# Only a backstop cleaning up processes possibly left behind after a probe interruption (exact matching on paths/ports unique to the acceptance instance,
+# never touching other acceptance domains or user processes)
+# The .acceptance/notify/evidence/ directory is kept; clean it up manually after review
 set -euo pipefail
 if pkill -f "cockpit server -config .*/notify/instance/cockpit.yaml" >/dev/null 2>&1; then
     echo "killed stray notify server"

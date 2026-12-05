@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 停止 run-server.sh 起的本地实例（不动 .acceptance 证据）
+# Stop the local instance started by run-server.sh (leaving .acceptance evidence untouched)
 set -euo pipefail
 AB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/.acceptance/agent-backup"
 WORK_DIR="${AB_DIR}/instance"

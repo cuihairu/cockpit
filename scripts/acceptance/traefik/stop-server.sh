@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 停止 run-server.sh 起的本地实例（不动 .acceptance 证据）
+# Stop the local instance started by run-server.sh (leaves .acceptance evidence untouched)
 set -euo pipefail
 WORK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/.acceptance/traefik/instance"
 for pidfile in "${WORK_DIR}/agent.pid" "${WORK_DIR}/server.pid"; do

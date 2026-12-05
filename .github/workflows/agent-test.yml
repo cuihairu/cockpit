@@ -51,10 +51,10 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          # testlog.txt "file too large" 已 8 次复发（末次 run 37997368667，
-          # 第 8 次实证 os.Truncate 截 0 不复位框架写偏移、shrinkTestLog 无效）。
-          # 现由测试侧 fsizeWindowLimit 动态取窗口软限（testlog 大小 +1MB），
-          # 本步 ulimit/prlimit 保留作 runner 侧兜底与诊断证据
+          # testlog.txt "file too large" recurred 8 times (last run 37997368667;
+          # the 8th proved os.Truncate to 0 does not reset the framework write offset and shrinkTestLog is ineffective).
+          # The test side now takes the window soft limit dynamically via fsizeWindowLimit (testlog size +1MB);
+          # this step keeps ulimit/prlimit as the runner-side backstop and diagnostic evidence
           sudo -n prlimit --fsize=unlimited --pid $$ 2>/dev/null || true
           ulimit -f unlimited || true
           echo "fsize soft=$(ulimit -Sf) hard=$(ulimit -Hf)"
@@ -90,7 +90,7 @@ jobs:
           path: coverage.html
           retention-days: 30
 
-  # 集成测试 - 测试 RPC 通信
+  # Integration tests - RPC communication
   integration-test:
     name: Integration Test
     runs-on: ubuntu-latest
@@ -128,19 +128,19 @@ jobs:
 
       - name: Test RPC handlers
         run: |
-          # testlog.txt "file too large" 已 8 次复发（4bed8f8/fe47204/b57298a/
-          # 3a3873a/37934963613/37950067121/37952757780/37997368667，均红在本
-          # 步的 internal/agent/rpc）。真因：rpc 两个 fsize 测试的进程内
-          # Setrlimit 窗口压过框架 testlog 写偏移，窗口内 bufio 刷盘即 EFBIG
-          # （截 0 不复位偏移，第 8 次实证 shrinkTestLog 无效）。现由测试侧
-          # fsizeWindowLimit 动态取窗口软限（testlog 大小 +1MB）；本步
-          # ulimit/prlimit 保留作 runner 侧兜底与诊断证据
+          # testlog.txt "file too large" recurred 8 times (4bed8f8/fe47204/b57298a/
+          # 3a3873a/37934963613/37950067121/37952757780/37997368667, all red at this
+          # step's internal/agent/rpc). Root cause: the in-process Setrlimit window of the two rpc fsize tests
+          # overrode the framework's testlog write offset; a bufio flush inside the window hit EFBIG
+          # (truncating to 0 does not reset the offset; the 8th run proved shrinkTestLog ineffective). The test side
+          # now takes the window soft limit dynamically via fsizeWindowLimit (testlog size +1MB); this step keeps
+          # ulimit/prlimit as the runner-side backstop and diagnostic evidence
           sudo -n prlimit --fsize=unlimited --pid $$ 2>/dev/null || true
           ulimit -f unlimited || true
           echo "fsize soft=$(ulimit -Sf) hard=$(ulimit -Hf)"
           go test ./internal/agent/rpc/... -v
 
-  # 单元测试覆盖检查
+  # Unit test coverage check
   coverage-check:
     name: Coverage Check
     runs-on: ubuntu-latest
@@ -167,9 +167,9 @@ jobs:
 
       - name: Test each package with coverage
         run: |
-          # 失败包的输出必须落日志：bash -e 下 output=$(go test) 失败即退出，
-          # echo 没跑到——CI 只剩 exit 1 零证据（2026-10-07 Coverage Check 红
-          # 无法定位的根因）。rc 收集 + 循环跑完统一退出，后续包不被中断
+          # Failing package output must land in the log: under bash -e, output=$(go test) failing exits immediately,
+          # the echo never runs -- CI ends with a bare exit 1 and zero evidence (root cause of the 2026-10-07
+          # unlocatable Coverage Check red). Collect rc + run the loop to completion and exit once, so later packages are not interrupted
           mkdir -p coverage
           rc=0
           for pkg in $(go list ./internal/agent/... ./cmd/cockpit-agent/...); do

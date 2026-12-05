@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 停止 run-server.sh 起的本地实例（不动 .acceptance 证据）
+# Stop the local instance started by run-server.sh (leaves .acceptance evidence untouched)
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 WORK_DIR="${GUAC_WORK_DIR:-${REPO_ROOT}/.acceptance/guac/instance}"

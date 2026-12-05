@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 面板数据库备份验收：本地双 cockpit 实例（server-only，无 agent——备份是
-# server 本体链路）：
-#   a  :19995  retention_days=1（tick 按天清理实证样本）
-#   b  :19996  retention_days=0（0=永久 样本）
-# interval_hours/retention_days 由探针启动后即刻 PUT（缺省 24h/7d 太慢）。
-# 生产 tick 固定 1h（serverBackupLoop 每小时醒一次），定时产物最早出现在
-# T+60min——探针负责轮询取证。token 有效期给 4h（探针全程 ≈65min）。
-# 产物（.acceptance/server-backup/instance-{a,b}/）：配置/db/logs/token/pid
+# Panel database backup acceptance: two local cockpit instances (server-only, no agent -- backups are
+# a server-side-only pipeline):
+#   a  :19995  retention_days=1 (sample proving tick-based daily cleanup)
+#   b  :19996  retention_days=0 (0=forever sample)
+# interval_hours/retention_days are PUT right after the probe starts (the 24h/7d defaults are too slow).
+# The production tick is fixed at 1h (serverBackupLoop wakes once an hour), so scheduled artifacts appear at
+# T+60min at the earliest -- the probe is responsible for polling and collecting evidence. Token TTL is 4h (probe takes ~65min total).
+# Artifacts (.acceptance/server-backup/instance-{a,b}/): config/db/logs/token/pid
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -27,8 +27,8 @@ for inst in a b; do
     INST_DIR="${SB_DIR}/instance-${inst}"
     mkdir -p "${INST_DIR}/data" "${INST_DIR}/logs"
 
-    # 复跑归一：清上一轮 DB 与备份目录——config Setting、备份列表全部回到
-    # 新鲜基线（B0 断言缺省 24h/7d 依赖 DB 干净）
+    # Re-run normalization: wipe the previous round's DB and backup dir -- config Settings and the backup list all return
+    # to a fresh baseline (the B0 assertion on the 24h/7d defaults depends on a clean DB)
     rm -rf "${INST_DIR}/data/server-backups"
     rm -f "${INST_DIR}/data/cockpit.db" "${INST_DIR}/data/cockpit.db-"*
 

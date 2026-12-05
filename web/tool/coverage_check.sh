@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 覆盖率收口检查：vitest --coverage 后解析 lcov，
-# 未覆盖行与未覆盖分支必须全部登记在 known_uncoverable.txt（附理由），否则失败。
-# 用法：web/tool/coverage_check.sh [--skip-test]（已有 lcov 时跳过跑测试）
+# Coverage closeout check: parse lcov after vitest --coverage;
+# every uncovered line and branch must be registered in known_uncoverable.txt (with a reason), or the check fails.
+# Usage: web/tool/coverage_check.sh [--skip-test] (skip running tests when an lcov already exists)
 set -euo pipefail
-export LC_ALL=C  # comm 依赖字节序，sort 默认 locale 排序与其不一致
+export LC_ALL=C  # comm depends on byte order; sort's default locale ordering differs from it
 cd "$(dirname "$0")/.."
 
 if [[ "${1:-}" != "--skip-test" ]]; then
@@ -15,10 +15,10 @@ KNOWN=tool/known_uncoverable.txt
 [[ -f "$LCOV" ]] || { echo "缺少 $LCOV（先跑 vitest --coverage）" >&2; exit 1; }
 [[ -f "$KNOWN" ]] || { echo "缺少 $KNOWN" >&2; exit 1; }
 
-# lcov 新鲜度：覆盖结论必须基于本轮源码。沿用上轮残留 lcov（未重跑
-# vitest --coverage）等于把上一版覆盖算成现在——同 Go 端 2026-10-11
-# 假绿（本地残留 coverage.out 校验新仓库，COV_RC=0 假绿推送后 CI 红）。
-# 只比本 lcov 覆盖到的文件（SF 里没有的文件不算过期）。
+# lcov freshness: coverage conclusions must be based on this round's source. Reusing a leftover lcov from the
+# previous round (without re-running vitest --coverage) counts the old coverage as current -- same as the Go side's
+# 2026-10-11 false green (a stale local coverage.out validating a new repo, COV_RC=0 pushed green then CI went red).
+# Only files covered by this lcov are compared (files absent from SF do not count as stale).
 stale_src=$(comm -12 \
   <(find src -type f \( -name '*.ts' -o -name '*.tsx' \) -newer "$LCOV" -printf '%p\n' 2>/dev/null | sort -u) \
   <(awk -F: '/^SF:/ { print $2 }' "$LCOV" | sort -u))
@@ -29,7 +29,7 @@ if [[ -n "$stale_src" ]]; then
   exit 1
 fi
 
-# 未覆盖行（DA:0）与未覆盖分支（BRDA taken 为 0 或 '-'）→ "path:line" 列表
+# Uncovered lines (DA:0) and uncovered branches (BRDA taken is 0 or '-') -> "path:line" list
 missed=$(awk -F'[,:]' '
   /^SF:/ { file=$2 }
   /^DA:/ { if ($3 == 0) print file ":" $2 }
@@ -42,11 +42,11 @@ registered=$(grep -v '^\s*#' "$KNOWN" | grep -v '^\s*$' \
 total_missed=$(printf '%s\n' "$missed" | sed '/^$/d' | wc -l)
 total_known=$(printf '%s\n' "$registered" | sed '/^$/d' | wc -l)
 
-# 未登记的缺行 = missed - registered
+# Missed but unregistered = missed - registered
 unregistered=$(comm -23 <(printf '%s\n' "$missed" | sed '/^$/d') \
   <(printf '%s\n' "$registered" | sed '/^$/d'))
 
-# 登记了但实际已覆盖 = registered - missed（登记表过期，提醒清理）
+# Registered but actually covered = registered - missed (registry is stale, nudge to clean up)
 stale=$(comm -13 <(printf '%s\n' "$missed" | sed '/^$/d') \
   <(printf '%s\n' "$registered" | sed '/^$/d'))
 

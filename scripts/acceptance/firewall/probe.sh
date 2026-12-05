@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Cockpit 防火墙 M1 只读观测真机验收探针（docs/guide/firewall-design.md）
+# Cockpit firewall M1 read-only observance real-machine acceptance probe (docs/guide/firewall-design.md)
 #
-# 目标：本机（需 nft/iptables 工具与免密 sudo）跑通
-#   server 启动 → 三形态 agent 注册 → capability 上报 → firewall.status 读数
+# Goal: on this host (needs nft/iptables tools and passwordless sudo), run through
+#   server start -> three agent shapes registered -> capability report -> firewall.status readings
 #
-# 场景：
-#   F0  server 启动 + admin 登录
-#   F1  root agent（完整 PATH）：firewall capability 上报（nft+iptables 元数据）
-#   F2  root agent 读数（正常态）：backend=nftables、真实表/链/规则计数
-#   F3  root agent、PATH 摘除 nft（shim 只放行 iptables 三件）：backend=iptables
-#       + variant 解析（本机 iptables v1.8.11 (nf_tables)）
-#   F4  非 root agent（说明态）：capability 照报、available=false + 真实
-#       「you must be root」原因（D8）
-#   F5  权限位（D10）：viewer 内置角色可读 200；无 firewall:read 的自定义
-#       角色用户 403
+# Scenarios:
+#   F0  server start + admin login
+#   F1  root agent (full PATH): firewall capability reported (nft+iptables metadata)
+#   F2  root agent readings (normal state): backend=nftables, real table/chain/rule counts
+#   F3  root agent with nft removed from PATH (shim only allows the three iptables tools): backend=iptables
+#       + variant parsing (local iptables v1.8.11 (nf_tables))
+#   F4  non-root agent (explanatory state): capability still reported, available=false + the real
+#       "you must be root" reason (D8)
+#   F5  permission bits (D10): viewer built-in role reads 200; a custom role
+#       without firewall:read gets 403
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/firewall/probe.sh
-#   FW_KEEP=1 ./scripts/acceptance/firewall/probe.sh   # 保留现场排查
+#   FW_KEEP=1 ./scripts/acceptance/firewall/probe.sh   # keep the scene for debugging
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/firewall/probe.log
+# Exit code: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/firewall/probe.log
 
 set -euo pipefail
 
@@ -41,8 +41,8 @@ SERVER_PID=""
 AGENT_PIDS=()
 
 cleanup() {
-  # root agent 经 sudo 启动，kill sudo PID 杀不到 root 子进程——
-  # 按探针专属 ID 前缀清理（-fw-acc- 唯一命名，不误伤其他进程）
+  # The root agent is started via sudo, killing the sudo PID does not reach the root child process --
+  # clean up by the probe-specific ID prefix (-fw-acc- unique naming, no collateral damage to other processes)
   sudo -n pkill -f "cockpit-agent start -server .* -id fw-acc-" 2>/dev/null || true
   for pid in "${AGENT_PIDS[@]:-}"; do
     [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
@@ -63,7 +63,7 @@ sudo -n true 2>/dev/null || { err "需要免密 sudo（root agent 场景）"; ex
 
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$EVIDENCE_DIR"
 
-# ---- F0: 启动 server + admin 登录 ----
+# ---- F0: start server + admin login ----
 cat > "$WORK_DIR/cockpit.yaml" <<EOF
 server:
   host: ${SERVER_HOST}
@@ -99,8 +99,8 @@ TOKEN=$(echo "$LOGIN_RESP" | python3 -c 'import sys, json; print(json.load(sys.s
 [[ -n "$TOKEN" ]] || { err "登录失败: $LOGIN_RESP"; exit 1; }
 log "F0: server healthy + admin token acquired"
 
-# ---- 启动三形态 agent ----
-# PATH shim：只放行 iptables 三件（无 nft），验证 D2 后端选择真实回落
+# ---- start the three agent shapes ----
+# PATH shim: only allows the three iptables tools (no nft), exercising D2 backend selection's real fallback
 mkdir -p "$WORK_DIR/fwshim"
 for b in iptables iptables-save ip6tables-save; do
   ln -sf "$(command -v "$b")" "$WORK_DIR/fwshim/$b"
@@ -120,7 +120,7 @@ AGENT_PIDS+=($!)
   >"$WORK_DIR/agent-user.log" 2>&1 &
 AGENT_PIDS+=($!)
 
-# 等待三台注册在线（root agent 的进程属主是 root，kill 需经 sudo）
+# Wait for all three to register online (the root agent's process owner is root, kill needs sudo)
 wait_agent() {
   local id="$1"
   for i in $(seq 1 30); do
@@ -147,7 +147,7 @@ status_of() {
   curl -fsS "${SERVER_URL}/api/agents/$1/firewall/status" -H "Authorization: Bearer $TOKEN"
 }
 
-# ---- F1: capability 上报（nft+iptables 元数据） ----
+# ---- F1: capability report (nft+iptables metadata) ----
 log "F1: checking firewall capability on fw-acc-root..."
 curl -fsS "${SERVER_URL}/api/agents" -H "Authorization: Bearer $TOKEN" | python3 -c "
 import sys, json
@@ -161,7 +161,7 @@ assert meta.get('nft') is True and meta.get('iptables') is True, 'metadata = ' +
 print('F1 PASS: capability firewall, metadata nft+iptables')
 "
 
-# ---- F2: 正常态读数（nftables 后端，真实规则集） ----
+# ---- F2: normal-state readings (nftables backend, real ruleset) ----
 log "F2: reading firewall status from fw-acc-root (root, nft backend)..."
 status_of fw-acc-root | python3 -c "
 import sys, json
@@ -179,7 +179,7 @@ print('F2 PASS: nftables backend, %d tables, %d chains, %d rules' % (
     len(tables), len(chains), s.get('totalRules')))
 "
 
-# ---- F3: iptables 后端真读（PATH 摘除 nft） ----
+# ---- F3: real iptables-backend read (nft removed from PATH) ----
 log "F3: reading firewall status from fw-acc-ipt (root, iptables backend)..."
 status_of fw-acc-ipt | python3 -c "
 import sys, json
@@ -195,7 +195,7 @@ print('F3 PASS: iptables backend (nf_tables variant), %d tables, families %s, %d
     len(tables), fams, s.get('totalRules')))
 "
 
-# ---- F4: 说明态（非 root：真实 Permission denied） ----
+# ---- F4: explanatory state (non-root: real Permission denied) ----
 log "F4: reading firewall status from fw-acc-user (non-root)..."
 status_of fw-acc-user | python3 -c "
 import sys, json
@@ -205,7 +205,7 @@ assert 'must be root' in (s.get('error') or ''), 'error = ' + json.dumps(s.get('
 print('F4 PASS: available=false with real permission error (D8)')
 "
 
-# ---- F5: 权限位（viewer 200 / 无 firewall:read 角色 403） ----
+# ---- F5: permission bits (viewer 200 / role without firewall:read 403) ----
 log "F5: permission bit checks (D10)..."
 curl -fsS -X POST "${SERVER_URL}/api/roles" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \

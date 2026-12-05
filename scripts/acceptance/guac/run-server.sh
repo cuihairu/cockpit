@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# 远控三协议验收：本地 cockpit 实例（scripts/e2e-smoke.sh 同路数）
-#   - server + agent 本地起（端口 19990）
-#   - GUACD_ADDR/GUACD_RECORDING_PATH 指向 setup-env.sh 起的 guacd
-#   - 出口策略用 allow-list（127.0.0.1）而非 allow_arbitrary——顺带验拒绝分支
-# 产物（.acceptance/guac/instance/）：二进制/配置/db/logs/token
+# Remote-control three-protocol acceptance: local cockpit instance (same approach as scripts/e2e-smoke.sh)
+#   - server + agent started locally (port 19990)
+#   - GUACD_ADDR/GUACD_RECORDING_PATH point at the guacd started by setup-env.sh
+#   - egress policy uses an allow-list (127.0.0.1) rather than allow_arbitrary -- the reject branch is exercised too
+# Artifacts (.acceptance/guac/instance/): binaries/config/db/logs/token
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 GUAC_DIR="${REPO_ROOT}/.acceptance/guac"
-# 实例可隔离：并行验收（另一个会话/另一轮对照实验）用独立端口与工作目录，
-# 否则双方互相截断 logs/、抢占 :19990，跑出「时过时不过」的假回归
-# （2026-10-02 relay 验收踩坑：并跑探针 + 重启实例伪装成 S9/S14 间歇失败）
+# Instances can be isolated: parallel acceptance (another session / another round of comparison) uses its own port and workdir,
+# otherwise both sides truncate logs/ and fight over :19990, producing flaky "sometimes pass sometimes fail" false regressions
+# (2026-10-02 relay acceptance pitfall: concurrent probes + restarting instances masqueraded as S9/S14 intermittent failures)
 WORK_DIR="${GUAC_WORK_DIR:-${GUAC_DIR}/instance}"
 REC_DIR="${GUAC_REC_DIR:-${GUAC_DIR}/rec}"
 PORT="${GUAC_PORT:-19990}"
@@ -64,18 +64,18 @@ echo "== 启动 agent =="
 AGENT_PID=$!
 echo "${AGENT_PID}" > "${WORK_DIR}/agent.pid"
 
-# 等 agent 真正注册上线：必须等 /api/agents 里 status=online 的活连接，
-# 不能数 DB 记录——离线记录也占行，探测期（pve-api 探测器可达 6s+）
-# 提前放行会让探针全打在注册前（2026-10-02 走查踩坑）
+# Wait for the agent to really register online: must wait for a live connection with status=online in /api/agents,
+# not count DB rows -- offline records also occupy rows, and probing takes time (the pve-api probe can take 6s+)
+# letting it through early makes the probe all fire before registration (2026-10-02 walkthrough pitfall)
 for i in $(seq 1 30); do
     TOKEN=$(curl -sf -X POST "http://127.0.0.1:${PORT}/api/auth/login" \
         -H 'Content-Type: application/json' \
         -d "{\"username\":\"${ADMIN_USER}\",\"password\":\"${ADMIN_PASS}\"}" \
         | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' 2>/dev/null) || TOKEN=""
     if [[ -n "${TOKEN}" ]]; then
-        # online 判定必须叠加 lastSeen 新鲜度：server 非优雅重启时 DB 行还带着
-        # 上次的 online 状态（没人改 offline），陈旧行会让探针打在 agent 注册前
-        # （2026-10-02 vault 验收复现：0/16 全 404，agent 注册晚探针 4s）
+        # The online check must also require fresh lastSeen: on a non-graceful server restart the DB row still holds
+        # the previous online status (nobody set it offline), and the stale row makes the probe fire before the agent registers
+        # (2026-10-02 vault acceptance reproduced: 0/16 all 404, agent registered 4s after the probe)
         ONLINE=$(curl -sf "http://127.0.0.1:${PORT}/api/agents" -H "Authorization: Bearer ${TOKEN}" \
             | python3 -c 'import json,sys,datetime; d=json.load(sys.stdin); a=d.get("agents", d) if isinstance(d, dict) else d; now=datetime.datetime.now(datetime.timezone.utc);
 import re

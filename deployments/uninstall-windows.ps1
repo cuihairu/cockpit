@@ -1,5 +1,5 @@
-# Cockpit Windows 卸载脚本
-# 管理员权限运行: .\uninstall-windows.ps1
+# Cockpit Windows uninstall script
+# Run with administrator privileges: .\uninstall-windows.ps1
 
 #requires -RunAsAdministrator
 
@@ -51,14 +51,14 @@ function Remove-CockpitFiles {
     }
 }
 
-# 确认卸载
+# Confirm uninstallation
 $confirmation = Read-Host "确定要卸载 Cockpit $Component 组件吗? (y/N)"
 if ($confirmation -ne 'y' -and $confirmation -ne 'Y') {
     Write-Host "取消卸载" -ForegroundColor Yellow
     exit 0
 }
 
-# 根据 Component 参数选择要卸载的组件
+# Select the components to uninstall based on the Component parameter
 switch ($Component) {
     "Server" {
         Remove-CockpitService -ServiceName "CockpitServer" -DisplayName "Cockpit Server"
@@ -80,7 +80,7 @@ switch ($Component) {
     }
 }
 
-# 删除防火墙规则
+# Remove firewall rules
 Write-Host "删除防火墙规则..." -ForegroundColor Yellow
 Remove-NetFirewallRule -DisplayName "Cockpit Server" -ErrorAction SilentlyContinue
 

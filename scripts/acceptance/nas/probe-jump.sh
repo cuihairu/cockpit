@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
-# Cockpit NAS 跳板探测真机验收（acceptance-checklist「NAS 系统对接」节 202 的
-# 机制半：无本地存储工具的主机可经 COCKPIT_NAS_TARGETS 作跳板观测）。
-# debian:12-slim 裸容器 + targets 环境变量——targets 观测路径全真
-# （真 DSM/TrueNAS/OMV 远端需真实 NAS，维持挂起，见清单注记）。
+# Cockpit NAS jump-probe real-machine acceptance (the mechanism half of acceptance-checklist
+# "NAS system integration" section item 202: hosts lacking local storage tools can observe via COCKPIT_NAS_TARGETS as a jump).
+# debian:12-slim bare container + targets env var -- the targets observation path is fully real
+# (a real DSM/TrueNAS/OMV remote end needs a real NAS; stays suspended, see the checklist note).
 #
-# 形态注记（真机实证）：①docker 会把宿主 /etc/hosts 等以 bind mount 进容器，
-# df 视角下是宿主真实块设备（≥1GB 计入 mounts）——「裸容器」对 df 不裸，
-# available 随 mounts 走是正确产品行为；②/proc 为宿主共享，mdstat 恒存在
-# → DetectNas 的 mdstat 分支在 Linux 上恒真，nas capability 恒上报——
-# env 注册分支只在无 mdstat 的平台（Windows/macOS 跳板）可见，本探针断言
-# 观测路径而非 capability 位。
+# Form factor notes (verified on real machines): (1) docker bind-mounts the host's /etc/hosts etc. into the container,
+# from df's view these are real host block devices (>=1GB counted into mounts) -- the "bare container" is not bare for df,
+# available following mounts is correct product behavior; (2) /proc is shared with the host so mdstat always exists
+# -> DetectNas's mdstat branch is always true on Linux and the nas capability is always reported --
+# the env registration branch is only visible on platforms without mdstat (Windows/macOS jump hosts); this probe asserts
+# the observation path, not the capability bit.
 #
-#   J1  跳板观测路径：合法 targets（一条 dsm 条目指死端口）→ nas/status 200、
-#       target 失联只 log 跳过：source=linux（不掺 dsm）、pools/shares 空、
-#       available 与 mounts 自洽、整体不崩不超时
-#   J2  非法 env 不崩：COCKPIT_NAS_TARGETS=非 JSON → 整体忽略，
-#       nas/status 200 且 source=linux
+#   J1  Jump observation path: valid targets (one dsm entry pointing at a dead port) -> nas/status 200,
+#       unreachable targets only log-and-skip: source=linux (no dsm mixed in), empty pools/shares,
+#       available consistent with mounts, no crash and no timeout overall
+#   J2  Invalid env does not crash: COCKPIT_NAS_TARGETS=non-JSON -> ignored entirely,
+#       nas/status 200 with source=linux
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/nas/probe-jump.sh
-#   NAS_KEEP=1 ./scripts/acceptance/nas/probe-jump.sh   # 保留容器现场
+#   NAS_KEEP=1 ./scripts/acceptance/nas/probe-jump.sh   # keep the container scene around
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/nas/probe-jump.log
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/nas/probe-jump.log
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-SERVER_HOST="0.0.0.0"  # 容器 agent 经 host.docker.internal 拨入（nginx 探针同先例）
+SERVER_HOST="0.0.0.0"  # container agents dial in via host.docker.internal (same precedent as the nginx probe)
 SERVER_PORT="${NAS_PORT:-19999}"
 SERVER_URL="http://127.0.0.1:${SERVER_PORT}"
 CT="nas-acc-jump"
@@ -90,7 +90,7 @@ TOKEN=$(curl -fsSL -X POST "${SERVER_URL}/api/auth/login" \
   | python3 -c 'import sys, json; print(json.load(sys.stdin).get("token", ""))')
 [[ -n "$TOKEN" ]] || { err "登录失败"; exit 1; }
 
-# ---- J0: 裸容器（debian:12-slim——零存储工具零多余依赖）----
+# ---- J0: bare container (debian:12-slim -- zero storage tools, zero extra deps) ----
 log "J0: starting bare container ${CT} (debian:12-slim)..."
 docker rm -f "$CT" >/dev/null 2>&1 || true
 docker run -d --name "$CT" --add-host host.docker.internal:host-gateway \
@@ -98,7 +98,7 @@ docker run -d --name "$CT" --add-host host.docker.internal:host-gateway \
 docker cp "$WORK_DIR/bin/cockpit-agent" "$CT:/usr/local/bin/cockpit-agent"
 docker exec "$CT" chmod +x /usr/local/bin/cockpit-agent
 
-start_agent() { # start_agent ID "ENV"（ENV 为空格分隔的 K=V）
+start_agent() { # start_agent ID "ENV" (ENV is space-separated K=V)
   docker exec -d "$CT" env $2 COCKPIT_DRIFT_BASELINE=/tmp/drift-baseline.json \
     /usr/local/bin/cockpit-agent start \
     -server "ws://host.docker.internal:${SERVER_PORT}/ws" -id "$1" \
@@ -121,7 +121,7 @@ print(any(a.get('id') == '$1' and a.get('status') == 'online' for a in agents))
   done
   err "agent $1 未在 60s 内注册在线"; return 1
 }
-agent_capabilities() { # agent_capabilities ID → 空格分隔 type 列表
+agent_capabilities() { # agent_capabilities ID -> space-separated type list
   curl -fsSL "${SERVER_URL}/api/agents" -H "Authorization: Bearer $TOKEN" | python3 -c "
 import sys, json
 agents = json.load(sys.stdin) or []
@@ -146,7 +146,7 @@ check() {
   fi
 }
 
-# ---- J1 跳板观测路径：合法 targets（死端口 dsm 条目）→ 失联降级 ----
+# ---- J1 jump observation path: valid targets (dead-port dsm entry) -> unreachable-target degradation ----
 VALID_TARGETS='[{"name":"jump-dsm","type":"dsm","addr":"http://127.0.0.1:59999","username":"acc","password":"acc-pass","insecureTls":true}]'
 log "J1: agent nas-acc-jump with valid targets (dead-port dsm)..."
 start_agent "nas-acc-jump" "COCKPIT_NAS_TARGETS=$VALID_TARGETS"
@@ -167,7 +167,7 @@ sys.exit(0 if ok else 1)" && echo OK || echo BAD)
 check "J1 跳板观测：失联 target 只跳过——source=linux 不掺 dsm + pools/shares 空 + available 与 mounts 自洽" \
   "$J1" "code=${API_CODE} body=$(echo "$API_BODY" | head -c 260)"
 
-# ---- J2 非法 env 不崩：非 JSON → 整体忽略，观测照常 ----
+# ---- J2 invalid env does not crash: non-JSON -> ignored entirely, observation as usual ----
 log "J2: agent nas-acc-badenv with invalid targets JSON..."
 kill_agent
 start_agent "nas-acc-badenv" "COCKPIT_NAS_TARGETS=not-json-at-all"

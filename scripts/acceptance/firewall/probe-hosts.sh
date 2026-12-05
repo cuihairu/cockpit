@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Cockpit 防火墙 M1 宿主形态探针（docs/guide/firewall-design.md）
+# Cockpit firewall M1 host-form probe (docs/guide/firewall-design.md)
 #
-# 与 probe.sh（本机三形态 agent）互补：本脚本用 docker 容器造出本机没有的
-# 宿主形态，覆盖验收清单「防火墙观测（M1）」节剩余三场景——
+# Complements probe.sh (three local-form agents): this script uses docker containers to create host forms
+# the host lacks, covering the remaining three scenarios in the acceptance checklist "firewall observation (M1)" section --
 #
-#   H0  server 启动 + admin 登录（端口默认 19998，静态 agent 构建）
-#   H1  裸容器（debian:12-slim，无 nft/iptables）：无 firewall capability，
-#       firewall/status → 502 unknown provider（页面空态的数据面事实）
-#   H2  iptables-legacy 容器（NET_ADMIN + update-alternatives 切 legacy）：
-#       backend=iptables + variant=legacy + 真实种子规则读数
-#   H3  超大 nft 规则集（>4MB，2 万条长注释规则）：truncated=true +
-#       meta-only（tables 空 + error 带 exceeds，D4 nft 语义）
-#   H4  超大 iptables-restore 规则集（>4MB，2 万条长注释规则）：
-#       truncated=true + 行界截断（tables 非空部分解析，D4 iptables 语义）
+#   H0  server start + admin login (port default 19998, static agent build)
+#   H1  bare container (debian:12-slim, no nft/iptables): no firewall capability,
+#       firewall/status -> 502 unknown provider (the data-plane fact behind the page's empty state)
+#   H2  iptables-legacy container (NET_ADMIN + update-alternatives switched to legacy):
+#       backend=iptables + variant=legacy + real seed-rule readings
+#   H3  oversized nft ruleset (>4MB, 20k long-comment rules): truncated=true +
+#       meta-only (empty tables + error containing exceeds, D4 nft semantics)
+#   H4  oversized iptables-restore ruleset (>4MB, 20k long-comment rules):
+#       truncated=true + line-bound truncation (tables non-empty partial parse, D4 iptables semantics)
 #
-# 容器内 agent 需静态构建（宿主 glibc 2.43 ≠ debian:12 的 2.36）。
-# 容器名 fw-acc-{bare,legacy,big} 探针专属，cleanup 精确删除不碰他人容器。
+# The in-container agent must be built statically (host glibc 2.43 != debian:12's 2.36).
+# Container names fw-acc-{bare,legacy,big} are probe-exclusive; cleanup removes exactly those and never touches other containers.
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/firewall/probe-hosts.sh
-#   FW_KEEP=1 ./scripts/acceptance/firewall/probe-hosts.sh   # 保留现场排查
+#   FW_KEEP=1 ./scripts/acceptance/firewall/probe-hosts.sh   # keep the scene around for debugging
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/firewall/probe-hosts.log
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/firewall/probe-hosts.log
 
 set -euo pipefail
 
@@ -60,7 +60,7 @@ trap cleanup EXIT INT TERM
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$EVIDENCE_DIR"
 : > "$LOG_FILE"
 
-# ---- H0: 构建静态 agent + 启动 server + admin 登录 ----
+# ---- H0: build static agent + start server + admin login ----
 log "H0: building server + static agent (CGO_ENABLED=0)..."
 (cd "$ROOT_DIR" && GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit)
 (cd "$ROOT_DIR" && CGO_ENABLED=0 GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/cockpit-agent" ./cmd/cockpit-agent)
@@ -116,7 +116,7 @@ sys.exit(0 if any(a.get('id') == '$id' and a.get('status') == 'online' for a in 
   return 1
 }
 
-# 容器 agent 启动模板：拷静态二进制 + 后台启动（日志落容器内 /tmp 便于失败排查）
+# In-container agent startup template: copy the static binary + start in background (logs land in /tmp inside the container for failure debugging)
 start_container_agent() {
   local name="$1"
   docker cp "$WORK_DIR/bin/cockpit-agent" "$name:/usr/local/bin/cockpit-agent" >/dev/null
@@ -129,7 +129,7 @@ status_code_of() {
     -H "Authorization: Bearer $TOKEN"
 }
 
-# ---- H1: 裸容器（无防火墙工具） ----
+# ---- H1: bare container (no firewall tools) ----
 log "H1: bare container (no firewall tools)..."
 docker run -d --name fw-acc-bare --add-host=host.docker.internal:host-gateway \
   debian:12-slim sleep infinity >/dev/null
@@ -150,7 +150,7 @@ code=$(status_code_of fw-acc-bare)
 [[ "$code" == "502" ]] || { err "H1: 期望 502（unknown provider），实际 $code"; exit 1; }
 log "H1 PASS: firewall/status -> 502 (unknown provider: firewall)"
 
-# ---- H2: iptables-legacy 容器（NET_ADMIN + 切 legacy + 种子规则） ----
+# ---- H2: iptables-legacy container (NET_ADMIN + legacy switch + seed rules) ----
 log "H2: iptables-legacy container (apt install + update-alternatives)..."
 docker run -d --name fw-acc-legacy --cap-add NET_ADMIN \
   --add-host=host.docker.internal:host-gateway \
@@ -165,8 +165,8 @@ docker exec fw-acc-legacy sh -c \
 docker exec fw-acc-legacy iptables --version 2>/dev/null | grep -q "(legacy)" || {
   err "H2: iptables 未切到 legacy"; exit 1; }
 
-# 种子规则（ipv4 三条；ipv6 尽力而为——内核模块缺失不算失败，D2 v6 静默省略语义）；
-# iptables-save 必须看得见种子规则（否则 save 仍走 nft 后端，读数对不上 legacy variant）
+# Seed rules (three ipv4 entries; ipv6 best-effort -- missing kernel modules do not count as failure, D2 v6 silent-omit semantics);
+# iptables-save must see the seed rules (otherwise save still goes through the nft backend and readings will not match the legacy variant)
 docker exec fw-acc-legacy sh -c '
   iptables -A INPUT -i lo -j ACCEPT &&
   iptables -A INPUT -p tcp --dport 22 -j ACCEPT &&
@@ -206,7 +206,7 @@ print('H2 PASS: iptables backend, legacy variant, %d rules, families %s' % (
     s.get('totalRules'), fams))
 "
 
-# ---- H3: 超大 nft 规则集（>4MB，meta-only 截断） ----
+# ---- H3: oversized nft ruleset (>4MB, meta-only truncation) ----
 log "H3: big nft ruleset container (2w long-comment rules)..."
 docker run -d --name fw-acc-big --cap-add NET_ADMIN \
   --add-host=host.docker.internal:host-gateway \
@@ -214,7 +214,7 @@ docker run -d --name fw-acc-big --cap-add NET_ADMIN \
 docker exec fw-acc-big sh -c \
   'apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq nftables >/dev/null 2>&1 && nft --version'
 
-# 2 万条规则，每条带 160 字符注释——JSON 序列化后体积 ~8-10MB，稳过 4MiB
+# 20k rules, each with a 160-char comment -- serialized JSON is ~8-10MB, safely over 4MiB
 docker exec fw-acc-big sh -c '
   PAD=$(printf "fw-acc-big-padding-%090d" 0)   # nft comment 上限 128 字符
   {
@@ -247,7 +247,7 @@ print('H3 PASS: nftables >4MiB -> truncated=true, meta-only, error=%r' % (
     (s.get('error') or '')[:70]))
 "
 
-# ---- H4: 超大 iptables-restore 规则集（>4MB，行界截断） ----
+# ---- H4: oversized iptables-restore ruleset (>4MB, line-bound truncation) ----
 log "H4: flooding fw-acc-legacy with >4MiB iptables-restore..."
 docker exec fw-acc-legacy sh -c '
   PAD=$(printf "fw-acc-legacy-padding-%0160d" 0)

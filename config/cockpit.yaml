@@ -1,71 +1,71 @@
-# Cockpit 配置文件
+# Cockpit configuration file
 
-# 服务器配置
+# Server configuration
 server:
-  host: "0.0.0.0"  # 监听所有接口，支持局域网和 Cloudflare Tunnel 访问
+  host: "0.0.0.0"  # Listen on all interfaces; supports LAN and Cloudflare Tunnel access
   port: 9090
-  # agent 注册准入（2026-10-18 审核整改：默认 fail-closed）
-  # - 未知 agent 默认拒绝注册；放行须携带 enrollment_secret，或开发环境显式 allow_unknown
-  # - 无 secret 的存量 agent 重连默认拒绝；兼容旧部署可显式 allow_secretless
-  # - agent 侧用 cockpit-agent start --secret <enrollment_secret> 完成首次注册，
-  #   注册成功后该 secret 即固化为该 agent 的认证密钥（enrollment 口令轮换不影响已注册 agent）
+  # Agent registration admission (2026-10-18 review remediation: fail-closed by default)
+  # - Unknown agents are denied registration by default; admission requires enrollment_secret, or explicit allow_unknown in dev
+  # - Existing agents without a secret are denied on reconnect by default; legacy deployments may set allow_secretless explicitly
+  # - On the agent side, run cockpit-agent start --secret <enrollment_secret> to complete first-time registration;
+  #   after success that secret becomes the agent's auth key (rotating the enrollment secret does not affect registered agents)
   agent_registration:
     allow_unknown: false
     allow_secretless: false
-    enrollment_secret: "${AGENT_ENROLLMENT_SECRET}"  # 生成：openssl rand -hex 24；未设置=拒绝新 agent
+    enrollment_secret: "${AGENT_ENROLLMENT_SECRET}"  # generate with: openssl rand -hex 24; unset = reject new agents
 
-# 数据库配置
+# Database configuration
 database:
   path: "./data/cockpit.db"
 
-# Inventory 配置
+# Inventory configuration
 inventory:
   path: "./examples/inventory.yaml"
   watch: false
-  # true 时 inventory 路径缺失、解析失败或初始同步失败会阻止 Server 启动
+  # When true, a missing inventory path, parse failure, or failed initial sync blocks server startup
   strict: false
 
-# JWT 认证配置
+# JWT authentication configuration
 jwt:
   secret: "your-secret-key-change-this"
   expiration: 24h
 
-# 邮件配置（用于密码重置）
+# Email configuration (for password reset)
 email:
-  enabled: false  # 默认关闭，需要时启用
+  enabled: false  # disabled by default; enable when needed
   smtp:
     host: "smtp.gmail.com"
     port: 587
-    username: "${SMTP_USER}"      # 从环境变量读取
-    password: "${SMTP_PASS}"      # 从环境变量读取
+    username: "${SMTP_USER}"      # read from environment variable
+    password: "${SMTP_PASS}"      # read from environment variable
     from: "noreply@example.com"
     from_name: "Cockpit"
   base_url: "http://localhost:9000"
 
-# 通知配置（Herald / ntfy / webhook / Telegram，均可多个、可并存）
+# Notification configuration (Herald / ntfy / webhook / Telegram; all support multiple instances, can coexist)
 notification:
-  enabled: false  # 默认关闭，配置任一渠道后启用
+  enabled: false  # disabled by default; enabled once any channel is configured
   herald:
     base_url: "http://localhost:8080"
     timeout: 5s
-  # ntfy 渠道（可配多个）
+  # ntfy channels (multiple allowed)
   # ntfy:
   #   - server: "https://ntfy.sh"
   #     topic: "cockpit-alerts"
-  #     token: ""        # 可选，私有主题鉴权
-  #     priority: ""     # 可选 min/low/default/high/urgent，空则按告警级别推导
+  #     token: ""        # optional, auth for private topics
+  #     priority: ""     # optional min/low/default/high/urgent; empty derives from alert severity
   #     timeout: 5s
-  # webhook 渠道（可配多个；secret 作为 X-Cockpit-Secret 头供接收方鉴权）
+  # webhook channels (multiple allowed; secret is sent as the X-Cockpit-Secret header for receiver-side auth)
   # webhook:
   #   - url: "https://example.com/cockpit-hook"
   #     secret: ""
   #     timeout: 5s
-  # Telegram 渠道（可配多个）
+  # Telegram channels (multiple allowed)
   # telegram:
   #   - bot_token: ""
   #     chat_id: ""
   #     timeout: 5s
-  # 事件类型映射
+  # Event type mapping
   events:
     certificate_expired:
       type: "certificate.expired"
@@ -86,16 +86,16 @@ notification:
       type: "domain.expired"
       enabled: true
 
-# Agent 配置
+# Agent configuration
 agent:
   api_key_header: "X-API-Key"
 
-# 远程控制目标白名单
+# Remote control target allowlist
 remote_control:
   allow_arbitrary_target: false
-  # 默认只允许显式列出的主机、IP 或 CIDR；开发环境如需任意目标可改为 true
+  # By default only explicitly listed hosts, IPs, or CIDRs are allowed; set to true to allow arbitrary targets in dev
   allowed_targets: []
-  # 可选：按 Agent 进一步限制出口目标和端口
+  # Optional: further restrict egress targets and ports per agent
   # egress:
   #   - agent_id: "office-agent"
   #     allowed_targets:
@@ -105,53 +105,53 @@ remote_control:
   #       - 22
   #       - 3389
 
-# DNS 管理（/dns 页面记录管理、DDNS；凭据同时服务 ACME DNS-01 签发）
-# 各厂商凭据建议用环境变量注入（优先于配置文件）：
+# DNS management (/dns page record management and DDNS; credentials also serve ACME DNS-01 issuance)
+# Vendor credentials are best injected via env vars (take precedence over this file):
 #   CLOUDFLARE_API_TOKEN / DNSPOD_LOGIN_TOKEN / ALIYUN_ACCESS_KEY(+_SECRET)
 dns:
-  # ACME DNS-01 provider：空 = cloudflare（向后兼容）/ dnspod / alidns
+  # ACME DNS-01 provider: empty = cloudflare (backward compatible) / dnspod / alidns
   # provider: ""
   cloudflare:
     api_token: ""
-  # DNSPod 凭据（"ID,Token" 合并格式）
+  # DNSPod credentials ("ID,Token" combined format)
   # dnspod:
   #   login_token: ""
-  # 阿里云 AccessKey
+  # Alibaba Cloud AccessKey
   # alidns:
   #   access_key: ""
   #   secret_key: ""
 
-# 组网云管理面（/network 页面云端视图；运行态观测在 agent，管理凭据由 server 直连云 API）
-# token 建议用环境变量 ZEROTIER_API_TOKEN / TAILSCALE_API_TOKEN 注入（优先于配置文件）
+# Overlay network cloud control planes (cloud view of the /network page; runtime observation runs on agents, management credentials connect the server directly to cloud APIs)
+# Prefer injecting tokens via ZEROTIER_API_TOKEN / TAILSCALE_API_TOKEN env vars (take precedence over this file)
 # overlay:
 #   zerotier:
 #     api_token: ""
 #   tailscale:
 #     api_token: ""
-#     tailnet: ""  # 空 = "-"，即 token 所属默认 tailnet
+#     tailnet: ""  # empty = "-", i.e. the default tailnet the token belongs to
 
 
-# 密码箱（vault-design.md：凭据保管抽象，provider 可替换）
-# 密钥不落配置文件：用环境变量 COCKPIT_VAULT_KEY（回退 TOTP_ENCRYPTION_KEY）注入
+# Vault (vault-design.md: credential storage abstraction, provider is swappable)
+# Keys never land in config files: inject via the COCKPIT_VAULT_KEY env var (falls back to TOTP_ENCRYPTION_KEY)
 # vault:
-#   provider: local       # 默认本地加密实现（零外部依赖）；未知值启动报错
-#   session_ttl: 0        # provider 级解锁会话时长；0 = 进程生命周期
+#   provider: local       # default local encrypted implementation (zero external deps); unknown values fail at startup
+#   session_ttl: 0        # provider-level unlock session TTL; 0 = process lifetime
 #
-# persona provider（只读消费 persona Connect API；token 用
-# PERSONA_CONNECT_TOKEN env 注入，映射与卡点见 docs/guide/persona-vault-mapping.md）：
+# persona provider (read-only consumer of the persona Connect API; token injected via the
+# PERSONA_CONNECT_TOKEN env var; mapping and caveats in docs/guide/persona-vault-mapping.md):
 #   providers:
 #     persona:
 #       endpoint: http://127.0.0.1:8747
 #       timeout: 5s
 #       session_ttl: 30m
 #
-# 凭据字段可写 "vault:<path>" 引用密码箱条目（启动时解析，env 优先）：
+# Credential fields may reference vault entries with "vault:<path>" (resolved at startup; env takes precedence):
 #   dns:
 #     cloudflare:
-#       api_token: "vault:dns/cloudflare"   # 条目 value=API token
-# 支持字段见 docs/guide/vault-design.md 第 5.1 节
+#       api_token: "vault:dns/cloudflare"   # entry value = API token
+# For supported fields see docs/guide/vault-design.md section 5.1
 
-# 自动拨测（probe；每轮完整探测域名/服务/证书并回写状态）
+# Automatic probing (probe; each round fully probes domains/services/certs and writes status back)
 # probe:
-#   interval: 5m   # 探测间隔，默认 5m；越界自动夹到 [30s, 1h]
-#                  # UI「设置 → 拨测」保存的间隔（落库）优先于本字段，且即时生效
+#   interval: 5m   # probe interval, default 5m; out-of-range values clamp to [30s, 1h]
+#                  # the interval saved from the UI (Settings -> Probe, persisted to DB) takes precedence over this field and applies immediately

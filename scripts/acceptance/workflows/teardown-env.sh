@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Workflow 编排验收：拆除环境（cockpit 实例由 stop-server.sh 清理）。
-# 无 unit/容器/临时夹具；仅兜底清理探针取消场景可能的残留 sleep
-# （正常路径在途 sleep 步骤会自然结束，此处是探针异常中断时的保险）
-# 证据目录 .acceptance/workflows/evidence/ 保留，确认后手动清理
+# Workflow orchestration acceptance: tear down the environment (the cockpit instance is cleaned up by stop-server.sh).
+# No units/containers/temporary fixtures; only a fallback cleanup of possible stray sleeps from a canceled probe scenario
+# (in-flight sleep steps finish naturally on the normal path; this is a safety net for abnormal probe interruption)
+# the evidence directory .acceptance/workflows/evidence/ is kept; clean it up manually after review
 set -euo pipefail
 
 if pgrep -f "sleep 12" >/dev/null 2>&1; then

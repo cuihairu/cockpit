@@ -1,5 +1,5 @@
 #!/bin/sh
-# 无 systemd 容器内跑 xrdp：sesman 先行，xrdp 前台
+# Run xrdp in a systemd-less container: sesman first, xrdp in the foreground
 set -e
 mkdir -p /var/run/xrdp
 rm -f /var/run/xrdp/*.pid 2>/dev/null || true

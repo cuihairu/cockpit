@@ -1,8 +1,8 @@
 #!/bin/bash
 set -e
 
-# Cockpit Server 安装脚本
-# 用法: sudo ./install-server.sh
+# Cockpit Server installation script
+# Usage: sudo ./install-server.sh
 
 RELEASE_VERSION="${RELEASE_VERSION:-latest}"
 BINARY_URL="${BINARY_URL:-https://github.com/cuihairu/cockpit/releases/download/${RELEASE_VERSION}}"
@@ -11,7 +11,7 @@ DOWNLOAD_URL="${DOWNLOAD_URL:-}"
 echo "Cockpit Server 安装脚本"
 echo "======================"
 
-# 检测架构
+# Detect architecture
 ARCH=$(uname -m)
 case $ARCH in
     x86_64)  ARCH="amd64" ;;
@@ -23,7 +23,7 @@ case $ARCH in
         ;;
 esac
 
-# 检测操作系统
+# Detect operating system
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 
 BINARY_NAME="cockpit-${OS}-${ARCH}"
@@ -37,34 +37,34 @@ echo "架构: $ARCH"
 echo "下载地址: $DOWNLOAD_URL"
 echo ""
 
-# 检查 root 权限
+# Check root privileges
 if [ "$EUID" -ne 0 ]; then
     echo "请使用 sudo 运行此脚本"
     exit 1
 fi
 
-# 创建用户和组
+# Create user and group
 echo "创建 cockpit 用户..."
 if ! id cockpit &>/dev/null; then
     useradd --system --user-group --home-dir /var/lib/cockpit --shell /usr/sbin/nologin cockpit
 fi
 
-# 下载二进制文件
+# Download binary
 echo "下载 cockpit..."
 TMP_FILE=$(mktemp)
 curl -fsSL "$DOWNLOAD_URL" -o "$TMP_FILE"
 
-# 安装二进制文件
+# Install binary
 echo "安装到 /usr/local/bin..."
 install -o root -g root -m 755 "$TMP_FILE" /usr/local/bin/cockpit
 rm -f "$TMP_FILE"
 
-# 创建状态目录
+# Create state directory
 echo "创建状态目录..."
 mkdir -p /var/lib/cockpit
 chown cockpit:cockpit /var/lib/cockpit
 
-# 创建配置目录和默认配置
+# Create config directory and default configuration
 echo "创建配置文件..."
 mkdir -p /etc/cockpit
 if [ ! -f /etc/cockpit/config.yaml ]; then
@@ -116,7 +116,7 @@ EOF
     chmod 600 /etc/default/cockpit-server
 fi
 
-# 安装 systemd 服务
+# Install systemd service
 echo "安装 systemd 服务..."
 cat > /etc/systemd/system/cockpit.service << 'EOF'
 [Unit]
@@ -147,7 +147,7 @@ LimitNOFILE=65536
 WantedBy=multi-user.target
 EOF
 
-# 重载 systemd
+# Reload systemd
 echo "重载 systemd..."
 systemctl daemon-reload
 

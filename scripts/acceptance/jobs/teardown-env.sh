@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 执行 Job 验收：拆除环境（cockpit 实例由 stop-server.sh 清理）。
-# 无 unit/容器/临时夹具；仅兜底清理探针超时场景可能的残留 sleep
-# （正常路径 agent 已按进程组 SIGKILL，此处是探针异常中断时的保险）
-# 证据目录 .acceptance/jobs/evidence/ 保留，确认后手动清理
+# Job execution acceptance: tear down the environment (the cockpit instance is cleaned up by stop-server.sh).
+# No units/containers/temporary fixtures; only a backstop cleaning up leftover sleeps from probe timeout scenarios
+# (on the normal path the agent already SIGKILLs the process group; this is insurance for abnormal probe interruption)
+# The .acceptance/jobs/evidence/ directory is kept; clean it up manually after review
 set -euo pipefail
 
 if pgrep -f "sleep 297" >/dev/null 2>&1; then

@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# 覆盖率收口检查：解析 coverage.out，未覆盖语句块必须被
-# tool/known_uncoverable.txt 里的某条登记覆盖（逐块比对或落入登记区间），
-# 否则失败。
+# Coverage gate check: parse coverage.out; uncovered statement blocks must be
+# covered by an entry in tool/known_uncoverable.txt (per-block comparison or falling within a registered
+# range), otherwise fail.
 #
-# 用法：tool/coverage_check.sh [coverage.out 路径]
-#   默认 ./coverage.out（CI 与本地跑 go test -coverprofile 后的产物）
+# Usage: tool/coverage_check.sh [coverage.out path]
+#   defaults to ./coverage.out (the artifact produced by go test -coverprofile in CI and locally)
 #
-# 与 web/tool/coverage_check.sh、mobile 同名脚本同一口径：三端「有效覆盖
-# 100%」——未覆盖即须登记，登记须带理由。差别在粒度：Go 覆盖率是语句块级
-# （coverprofile 一行 = 一个块，startLine.startCol,endLine.endCol,numStmt,count），
-# 本脚本以块的行区间与登记项比对。
+# Same criterion as the identically named scripts in web/tool/ and mobile: "effective coverage 100%" on
+# all three platforms — anything uncovered must be registered with a reason. The difference is granularity:
+# Go coverage is statement-block level (one coverprofile line = one block,
+# startLine.startCol,endLine.endCol,numStmt,count); this script compares block line ranges against entries.
 #
-# 登记项格式（<路径>:<起>,<止> <理由>）：
-#   - 止 >= 起 时视为「区间」：块起始行落在区间内即视为已登记（用于成片豁免，
-#     如探针 main() 场景编排）
-#   - 起 == 止 时视为「单行」：块起始行等于该行
+# Registration entry format (<path>:<start>,<end> <reason>):
+#   - end >= start is treated as a "range": a block whose start line falls within the range counts as registered (used for
+#     blanket exemptions, e.g. probe main() scenario orchestration)
+#   - start == end is treated as a "single line": the block start line equals that line
 set -euo pipefail
-export LC_ALL=C  # comm 依赖字节序
+export LC_ALL=C  # comm depends on byte order
 cd "$(dirname "$0")/.."
 
 PROFILE="${1:-coverage.out}"
@@ -27,11 +27,11 @@ KNOWN=tool/known_uncoverable.txt
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# 未覆盖块 → "path startLine endLine numStmt"，跳过 numStmt=0 的伪块
-# （Go 对无语句块也产行，覆盖率分母为 0，算进去会误报）
-# 同一块可能在 profile 中出现多行（外部测试包各自插桩同一源文件、
-# 计数值不同）——按块聚合取最大计数：任一行 >0 即视为已覆盖，
-# 否则会出现「0 与 >0 并存」的假未覆盖。
+# Uncovered blocks → "path startLine endLine numStmt"; skip numStmt=0 pseudo-blocks
+# (Go emits lines even for statement-less blocks, inflating the coverage denominator to 0 — a false report)
+# The same block may appear on multiple lines in the profile (external test packages instrument the same
+# source file separately with different counts) — aggregate per block taking the max count: any line >0
+# counts as covered, otherwise you get a false "0 and >0 coexisting" uncovered report.
 awk -v mod='github.com/cuihairu/cockpit/' '
   /^mode:/ { next }
   {
@@ -52,8 +52,8 @@ awk -v mod='github.com/cuihairu/cockpit/' '
   }
 ' "$PROFILE" | sort -u > "$tmp/missed"
 
-# profile 中出现过的全部文件（含已覆盖）。stale 判定只针对本 profile 覆盖到的
-# 文件，避免子集 profile（如 -tags rdp 双包）把无关登记项全报成 stale
+# All files seen in the profile (including covered ones). Stale determination only covers files present in
+# this profile, so a subset profile (e.g. -tags rdp dual package) cannot flag unrelated registrations as stale
 awk -v mod='github.com/cuihairu/cockpit/' '
   /^mode:/ { next }
   index($0, mod) == 0 { next }
@@ -64,12 +64,12 @@ awk -v mod='github.com/cuihairu/cockpit/' '
   }
 ' "$PROFILE" | sort -u > "$tmp/profilepaths"
 
-# profile 新鲜度：覆盖结论必须基于本轮源码。沿用上轮残留 profile（未重跑
-# go test -coverprofile）等于把上一版覆盖算成现在——2026-10-11 本地用
-# 08:27 残留 profile 校验探针 main() 扩到 1013 行后的仓库，COV_RC=0
-# 假绿，推送后 CI 语句级门禁红。只比本 profile 覆盖到的文件（子集 profile
-# 不含的文件不算过期），.find 范围限定模块目录，天然排除 .acceptance
-# 快照与 node_modules 里的 .go。
+# Profile freshness: coverage verdicts must be based on this round's source. Reusing a leftover profile
+# from the previous round (go test -coverprofile not rerun) counts last round's coverage as today's —
+# on 2026-10-11 locally validating the repo after probe main() grew to 1013 lines with an 08:27
+# stale profile, COV_RC=0 false green and the CI statement-level gate went red after push. Compare only
+# files covered by this profile (files absent from a subset profile do not count as expired); .find is
+# scoped to module directories, which naturally excludes .acceptance snapshots and node_modules .go files.
 find cmd core internal scripts -name '*.go' -newer "$PROFILE" \
   -printf '%p\n' 2>/dev/null | sort -u > "$tmp/newer_go"
 stale_src=$(comm -12 "$tmp/newer_go" "$tmp/profilepaths")
@@ -80,7 +80,7 @@ if [[ -n "$stale_src" ]]; then
   exit 1
 fi
 
-# 登记表 → "path start end"（登记项形如 path:start,end）
+# Registration table → "path start end" (entries look like path:start,end)
 grep -v '^[[:space:]]*#' "$KNOWN" | grep -v '^[[:space:]]*$' \
   | awk '{
       key = $1
@@ -94,7 +94,7 @@ grep -v '^[[:space:]]*#' "$KNOWN" | grep -v '^[[:space:]]*$' \
 missed_n=$(wc -l < "$tmp/missed")
 known_n=$(wc -l < "$tmp/registered")
 
-# 未登记块：块起始行既不等于任一登记起点，也不落在任一登记区间内
+# Unregistered block: the block start line equals no registration start and falls in no registration range
 unregistered=$(awk '
   NR == FNR { p[++nr] = $1; s[nr] = $2; e[nr] = $3; next }
   {
@@ -108,10 +108,10 @@ unregistered=$(awk '
   }
 ' "$tmp/registered" "$tmp/missed")
 
-# 登记了但块内无未覆盖内容 = 过期（含漂移）
-# 逐条登记项判定（键 path:起始行，非 path）：同一文件多条登记时，main()
-# 区间有未覆盖块不能把同文件的闭包登记误判为「已覆盖」；且仅当文件出现在
-# 本 profile 中才判定（子集 profile 不含的文件不报 stale）
+# Registered but no uncovered content in the block = stale (including drift)
+# Judged per registration entry (key path:start line, not path): with multiple entries for one file, an
+# uncovered block in a main() range must not misjudge the same file's closure entry as "covered"; and
+# only judged when the file appears in this profile (files absent from a subset profile are not reported stale)
 stale=$(awk '
   FILENAME == ARGV[1] { p[++nr] = $1; s[nr] = $2; e[nr] = $3; next }
   FILENAME == ARGV[2] { files[$1] = 1; next }
@@ -129,8 +129,8 @@ stale=$(awk '
   }
 ' "$tmp/registered" "$tmp/profilepaths" "$tmp/missed")
 
-# 总语句数 / 已覆盖语句数：同样按块去重聚合（避免多行重复计数），
-# 任一行 >0 即该块已覆盖
+# Total statements / covered statements: likewise aggregated per block (avoiding double counting
+# across lines); any line >0 means the block is covered
 total_stmts=$(awk -v mod='github.com/cuihairu/cockpit/' '
   /^mode:/ { next }
   index($0, mod) == 0 { next }

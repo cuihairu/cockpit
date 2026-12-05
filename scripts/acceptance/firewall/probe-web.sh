@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Cockpit 防火墙 M1 浏览器侧验收探针（docs/guide/firewall-design.md）。
+# Cockpit firewall M1 browser-side acceptance probe (docs/guide/firewall-design.md).
 #
-# 与 probe.sh（数据面）/probe-hosts.sh（容器宿主形态）互补：本脚本起真实
-# Chrome（headless-shell 容器）驱动 Web 三态页，覆盖验收清单「防火墙观测
-# （M1）」节剩余四项的页面呈现——
+# Complementary to probe.sh (data plane) / probe-hosts.sh (container-as-host form): this script
+# launches real Chrome (headless-shell container) to drive the web three-state page, covering the page
+# presentation of the remaining four items in the checklist "Firewall observation (M1)" section —
 #
-#   W0  server（静态托管 web/dist）+ 无防火墙工具裸容器 + Chrome 容器
-#   W1  登录 → W2 空态（仅有无工具主机在线 → 「暂无带防火墙工具的在线主机」）
-#   W3  起三台防火墙 agent（legacy/非 root/超大规则集）→ 总览表 + 页顶 4MB 截断告警
-#   W4  legacy 面板：规则明细 + cockpit 标注（cockpit: 注释种子规则）
-#   W5  非 root 面板：防火墙规则集不可读说明态
-#   W6  超大规则集面板：meta-only 错误说明（不误报「规则集为空」）
+#   W0  server (statically serving web/dist) + bare container without firewall tools + Chrome container
+#   W1  login → W2 empty state (only a tool-less host online → "no hosts with firewall tools online")
+#   W3  three firewall agents up (legacy/non-root/huge ruleset) → overview table + page-top 4MB truncation warning
+#   W4  legacy panel: rule details + cockpit annotations (cockpit: comment-seeded rules)
+#   W5  non-root panel: firewall ruleset unreadable explanatory state
+#   W6  huge-ruleset panel: meta-only error explanation (no false "ruleset is empty" report)
 #
-# 浏览器驱动 node scripts/acceptance/firewall/webprobe.cjs（Node ≥22 内置
-# WebSocket 手写 CDP，零依赖），分 empty/full 两段调用——空态必须先于
-# 防火墙 agent 存在。
+# Browser driver: node scripts/acceptance/firewall/webprobe.cjs (handwritten CDP over Node ≥22 built-in
+# WebSocket, zero dependencies), invoked in two phases empty/full — the empty state must exist
+# before any firewall agent does.
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/firewall/probe-web.sh
-#   FW_KEEP=1 ./scripts/acceptance/firewall/probe-web.sh   # 保留现场排查
+#   FW_KEEP=1 ./scripts/acceptance/firewall/probe-web.sh   # keep the scene for troubleshooting
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/firewall/probe-web.log + fw-*.png
+# Exit codes: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/firewall/probe-web.log + fw-*.png
 
 set -euo pipefail
 
@@ -65,7 +65,7 @@ docker image inspect chromedp/headless-shell:stable >/dev/null 2>&1 || {
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$EVIDENCE_DIR"
 : > "$LOG_FILE"
 
-# ---- W0: 构建 + server（静态托管 web/dist）+ 登录 ----
+# ---- W0: build + server (statically serving web/dist) + login ----
 log "W0: building server + static agent..."
 (cd "$ROOT_DIR" && GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit)
 (cd "$ROOT_DIR" && CGO_ENABLED=0 GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/cockpit-agent" ./cmd/cockpit-agent)
@@ -136,7 +136,7 @@ sys.exit(0 if any(a.get('id') == '$id' and a.get('status') == 'online' for a in 
   return 1
 }
 
-# ---- Chrome 容器（CDP；socat 占 9222 的坑 → 显式 9225） ----
+# ---- Chrome container (CDP; socat grabbing 9222 pitfall → explicit 9225) ----
 log "W0: starting headless-shell Chrome (CDP :${CDP_PORT})..."
 docker run -d --name fw-web-chrome --network host \
   chromedp/headless-shell:stable --remote-debugging-port=${CDP_PORT} >/dev/null
@@ -149,7 +149,7 @@ for i in $(seq 1 30); do
 done
 log "W0: Chrome CDP ready"
 
-# ---- 第一段：空态（仅裸容器在线） ----
+# ---- Phase one: empty state (only the bare container online) ----
 log "W2: bare container online (no firewall tools)..."
 docker run -d --name fw-web-bare --add-host=host.docker.internal:host-gateway \
   debian:12-slim sleep infinity >/dev/null
@@ -161,11 +161,11 @@ if ! node "$WEBPROBE" --web "$SERVER_URL" --cdp "http://${REACH_HOST}:${CDP_PORT
   err "浏览器探针 empty 段失败"; exit 1
 fi
 
-# ---- 第二段：三台防火墙 agent ----
+# ---- Phase two: three firewall agents ----
 log "W3: starting legacy / non-root / big-ruleset containers..."
 
-# legacy：--no-install-recommends（iptables 的 Recommends 会拉 nftables，
-# D2 按 nft 优先如实选后端——场景失真）+ alternatives 全家切 legacy
+# legacy: --no-install-recommends (iptables' Recommends would pull in nftables, and D2 honestly picks the
+# nft-first backend — which would skew the scenario) + alternatives switched wholesale to legacy
 docker run -d --name fw-web-legacy --cap-add NET_ADMIN \
   --add-host=host.docker.internal:host-gateway \
   debian:12-slim sleep infinity >/dev/null
@@ -182,7 +182,7 @@ docker exec fw-web-legacy sh -c \
 start_container_agent fw-web-legacy
 wait_agent fw-web-legacy
 
-# 非 root：工具在但 agent 以 nobody 跑——capability 照报、读数失败（说明态）
+# non-root: tools present but the agent runs as nobody — capability still reported, reads fail (explanatory state)
 docker run -d --name fw-web-noroot --add-host=host.docker.internal:host-gateway \
   debian:12-slim sleep infinity >/dev/null
 docker exec fw-web-noroot sh -c \
@@ -190,7 +190,7 @@ docker exec fw-web-noroot sh -c \
 start_container_agent fw-web-noroot nobody
 wait_agent fw-web-noroot
 
-# 超大规则集：2 万条 109 字符注释规则（nft comment 上限 128），JSON ~7.7MB > 4MiB
+# huge ruleset: 20k rules with 109-char comments (nft comment cap 128), JSON ~7.7MB > 4MiB
 docker run -d --name fw-web-big --cap-add NET_ADMIN \
   --add-host=host.docker.internal:host-gateway \
   debian:12-slim sleep infinity >/dev/null

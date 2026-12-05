@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# 服务管理真实环境验收（acceptance-checklist「服务管理（三后端）」systemd 行、
-# todo.md systemd 服务管理条目剩余项）：环境搭建。
+# Service management real-environment acceptance (acceptance-checklist "Service Management (three backends)" systemd line,
+# remaining systemd service-management items in todo.md): environment setup.
 #
-# 形态（全部本机，端口 19993，避开 guac 19990 / traefik 19991 / logs 19992）：
-#   - 测试 unit ×2（绝不碰用户业务 unit）：
-#       cockpit-acc-svc.service    装在 /usr/lib/systemd/system——mask 只能
-#                                  盖 /etc 位置的同名 symlink，装 /etc 实体
-#                                  文件会被 systemd 拒（File already exists，
-#                                  实测）；enable symlink 仍在 /etc wants/
-#       cockpit-acc-ghost.service  装 /etc 但永不 enable/start（daemon-reload
-#                                  后无引用不 load）→ 「未加载安装项」样本
-#   - 双 agent 对照（run-server.sh 起）：
-#       a1 svc-acc-a1  root（sudo -n 起）→ restart/enable/mask 成功组
-#       a2 svc-acc-a2  非 root（cui）   → polkit 拒（Access denied ...）→
-#                                         报错透传组（实测：带会话/脱会话均拒）
-# 前置：systemd 主机 + 免密 sudo。产物（.acceptance/services/，已 gitignore）。
+# Shape (all local, port 19993, avoiding guac 19990 / traefik 19991 / logs 19992):
+#   - test units x2 (never touch user business units):
+#       cockpit-acc-svc.service    installed in /usr/lib/systemd/system -- mask only
+#                                   shadows the same-named symlink at /etc; a real file at
+#                                   /etc is rejected by systemd (File already exists,
+#                                   measured); the enable symlink stays under /etc wants/
+#       cockpit-acc-ghost.service  installed in /etc but never enabled/started (no reference
+#                                   after daemon-reload, so not loaded) -> "not loaded" sample
+#   - dual-agent comparison (started by run-server.sh):
+#       a1 svc-acc-a1  root (sudo -n)         -> restart/enable/mask success group
+#       a2 svc-acc-a2  non-root (cui)        -> polkit rejects (Access denied ...) ->
+#                                          error pass-through group (measured: rejected with and without session)
+# Prerequisites: systemd host + passwordless sudo. Artifacts (.acceptance/services/, gitignored).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SV_DIR="${REPO_ROOT}/.acceptance/services"
 UNIT=cockpit-acc-svc.service
 GHOST=cockpit-acc-ghost.service
-# R3 journal 样本：装 /usr/lib 永不 enable——探针先 PUT 换带 marker 的
-# ExecStart（dogfood 覆盖位 + 捆绑 daemon-reload），start 产 journal 历史，
-# stop + daemon-reload 后成「未加载安装项」，日志跳转按 unit 查历史
+# R3 journal sample: install to /usr/lib, never enable -- the probe first PUTs a marker-bearing
+# ExecStart (dogfood coverage slot + bundled daemon-reload), start produces journal history,
+# then stop + daemon-reload turns it into a "not loaded" unit; log jumps query history by unit
 JLOG=cockpit-acc-jlog.service
 
 command -v systemctl >/dev/null || { echo "ERROR: 需要 systemctl" >&2; exit 1; }
@@ -34,7 +34,7 @@ fi
 
 mkdir -p "${SV_DIR}"/{logs,evidence} "${SV_DIR}"/instance/{data,bin,logs}
 
-# 清残留（可复跑）：先卸可能的 mask 残链，再删双位 unit 文件、拆 wants 链
+# Clean leftovers (rerunnable): first unmask possible leftover mask links, then remove both unit files and unwind the wants chain
 sudo -n systemctl unmask "${UNIT}" >/dev/null 2>&1 || true
 sudo -n systemctl disable --now "${UNIT}" >/dev/null 2>&1 || true
 sudo -n systemctl stop "${UNIT}" >/dev/null 2>&1 || true
@@ -46,7 +46,7 @@ sudo -n rm -f "/etc/systemd/system/${UNIT}" "/etc/systemd/system/${GHOST}" \
     "/etc/systemd/system/multi-user.target.wants/${JLOG}"
 sudo -n systemctl daemon-reload
 
-# 未加载样本：装文件不 enable 不 start（reload 后无引用 → list-units 不含）
+# Not-loaded sample: install the file without enabling or starting (no reference after reload -> absent from list-units)
 sudo -n tee "/etc/systemd/system/${GHOST}" >/dev/null <<'EOF'
 [Unit]
 Description=cockpit acceptance ghost unit (installed, never enabled, never started)
@@ -57,8 +57,8 @@ ExecStart=/bin/true
 WantedBy=multi-user.target
 EOF
 
-# 操作面样本：装 /usr/lib（mask/unmask 链路需要），enable --now 立基准
-# （active + enabled），后续全部动词由探针经 REST 驱动
+# Operational surface sample: installed in /usr/lib (needed by the mask/unmask chain), enable --now sets baseline
+# (active + enabled); all later verbs are driven by the probe over REST
 cat > /tmp/cockpit-acc-svc.service <<'EOF'
 [Unit]
 Description=cockpit acceptance test unit (throwaway)
@@ -70,8 +70,8 @@ WantedBy=multi-user.target
 EOF
 sudo -n cp /tmp/cockpit-acc-svc.service "/usr/lib/systemd/system/${UNIT}"
 
-# journal 样本：装 /usr/lib（PUT 覆盖位链路需要）永不 enable/start——基线
-# ExecStart=/bin/true 无 marker，探针 PUT 换带 marker 版后 start 才有输出
+# Journal sample: installed in /usr/lib (needed by the PUT override chain) never enabled/started -- the baseline
+# ExecStart=/bin/true has no marker, so it only produces output after the probe PUTs the marker-bearing version
 cat > /tmp/cockpit-acc-jlog.service <<'EOF'
 [Unit]
 Description=cockpit acceptance journal sample (throwaway)
@@ -85,7 +85,7 @@ sudo -n cp /tmp/cockpit-acc-jlog.service "/usr/lib/systemd/system/${JLOG}"
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable --now "${UNIT}"
 
-# 基准与 ghost 语义落证据（真机对照口径：运行表 0 / 安装表 disabled）
+# Baseline and ghost semantics recorded as evidence (real-machine comparison baseline: runtime table 0 / install table disabled)
 {
     echo "date: $(date -Is)"
     echo "sudo passwordless: OK"

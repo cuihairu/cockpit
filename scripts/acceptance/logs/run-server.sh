@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# 日志验收：本地 cockpit 实例（scripts/e2e-smoke.sh 同路数，端口 19992）。
-#   - server + 3 个 agent：
-#       a1 全量 PATH（logs capability、systemd/docker 查询都成功）
-#       a2 空 PATH（无 logs capability → 联邦检索 no-logs 归因样本）
-#       a4 journalctl 失败 shim 遮蔽（有 capability、查询失败 → 降级样本）
-#     a2/a4 的 capability 差异正是联邦检索筛选的输入面（D12 目标=在线且带
-#     logs capability）；restricted PATH 可行的前提是 agent 启动期无无条件
-#     exec（detector 全部 LookPath/文件守卫先行），已在实现侧核实
-#   - COCKPIT_DRIFT_BASELINE 挪出 /var/lib/cockpit（本验收以普通用户跑）
-# 产物（.acceptance/logs/instance/）：二进制/配置/db/logs/token/各 pid
+# Logs acceptance: local cockpit instance (same approach as scripts/e2e-smoke.sh, port 19992).
+#   - server + 3 agents:
+#       a1 with the full PATH (logs capability present, systemd/docker queries all succeed)
+#       a2 with an empty PATH (no logs capability -> federated search no-logs attribution sample)
+#       a4 with journalctl shadowed by a failing shim (capability present, query fails -> degraded sample)
+#     The capability difference between a2/a4 is exactly the input facet federated search filters on (D12 target = online and
+#     carrying the logs capability); a restricted PATH only works because the agent does no unconditional exec at startup
+#     (every detector does LookPath/file guards first), already verified on the implementation side
+#   - COCKPIT_DRIFT_BASELINE moved out of /var/lib/cockpit (this acceptance runs as a regular user)
+# Artifacts (.acceptance/logs/instance/): binaries/config/db/logs/token/per-process pids
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -56,29 +56,29 @@ curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null || { echo "health 超时";
 echo "server ready (pid=${SERVER_PID}, :${PORT})"
 
 echo "== 启动 agent ×3 =="
-# a1：全量 PATH（systemd + docker 真实查询）
+# a1: full PATH (real systemd + docker queries)
 COCKPIT_DRIFT_BASELINE="${LG_DIR}/drift-baseline-a1.json" \
 "${WORK_DIR}/bin/cockpit-agent" start -server "ws://127.0.0.1:${PORT}/ws" -id "${A1_ID}" \
     > "${WORK_DIR}/logs/agent-a1.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a1.pid"
 
-# a2：PATH 只含空目录 → LookPath 全失败 → 无 logs capability
-# （agent 以绝对路径启动，PATH 只影响探测，不影响自身运行）
+# a2: PATH contains only an empty dir -> all LookPath calls fail -> no logs capability
+# (the agent starts via absolute path; PATH only affects probing, not its own operation)
 PATH="${LG_DIR}/fakebin-empty" \
 COCKPIT_DRIFT_BASELINE="${LG_DIR}/drift-baseline-a2.json" \
 "${WORK_DIR}/bin/cockpit-agent" start -server "ws://127.0.0.1:${PORT}/ws" -id "${A2_ID}" \
     > "${WORK_DIR}/logs/agent-a2.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a2.pid"
 
-# a4：journalctl 被 shim 遮蔽（其余命令正常）→ 有 logs capability、
-# systemd 查询失败 → 联邦检索单机降级样本
+# a4: journalctl shadowed by a shim (other commands fine) -> has the logs capability,
+# but systemd queries fail -> single-host degraded sample for federated search
 PATH="${LG_DIR}/fakebin-journalctl-fail:${PATH}" \
 COCKPIT_DRIFT_BASELINE="${LG_DIR}/drift-baseline-a4.json" \
 "${WORK_DIR}/bin/cockpit-agent" start -server "ws://127.0.0.1:${PORT}/ws" -id "${A4_ID}" \
     > "${WORK_DIR}/logs/agent-a4.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a4.pid"
 
-# 等 3 个 agent 全部注册 + 登录拿 token
+# Wait for all 3 agents to register + log in to get a token
 TOKEN=""
 for i in $(seq 1 60); do
     TOKEN=$(curl -sf -X POST "http://127.0.0.1:${PORT}/api/auth/login" \

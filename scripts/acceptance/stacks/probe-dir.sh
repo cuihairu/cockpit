@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Cockpit Stacks 目录自检真机验收（acceptance-checklist「应用部署」节剩余项：
-# 无权限场景）。本机 agent 即非 root（cui），无需容器造形态：
+# Cockpit Stacks directory self-check real-machine acceptance (acceptance-checklist "App Deployment" remaining items:
+# no-permission scenarios). The local agent is already non-root (cui), no container shape needed:
 #
-#   K1  无权限（单 agent）：stacks 目录 root:root 0700 → stack.list 失败，
-#       GET /api/stacks/agents/{id} 502，错误体附 info.dirError（permission denied）
-#       且 dirWritable=false——目录类故障 dirError 随错误体下发到列表页的链路实证
-#   K2  无权限（聚合）：GET /api/stacks 的 agentInfo[denied].dirError 同样带出
-#       （web 目录告警联动的实际消费面）
-#   K3  对照（单 agent）：目录不存在 → agent MkdirAll 0700 自动创建，
-#       dirWritable=true、composeVersion 出现
-#   K4  对照（聚合）：agentInfo[ok].dirWritable=true
+#   K1  no permission (single agent): stacks dir root:root 0700 -> stack.list fails,
+#       GET /api/stacks/agents/{id} 502, error body carries info.dirError (permission denied)
+#       and dirWritable=false -- proves the pipeline that delivers dirError for directory-type failures to the list page in the error body
+#   K2  no permission (aggregate): GET /api/stacks agentInfo[denied].dirError surfaces the same way
+#       (the actual consumer of the web directory-alert linkage)
+#   K3  control (single agent): dir missing -> agent MkdirAll auto-creates with 0700,
+#       dirWritable=true, composeVersion present
+#   K4  control (aggregate): agentInfo[ok].dirWritable=true
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/stacks/probe-dir.sh
-#   STACKS_KEEP=1 ./scripts/acceptance/stacks/probe-dir.sh   # 保留现场排查
+#   STACKS_KEEP=1 ./scripts/acceptance/stacks/probe-dir.sh   # keep the scene for debugging
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/stacks/probe-dir.log
+# Exit code: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/stacks/probe-dir.log
 
 set -euo pipefail
 
@@ -55,7 +55,7 @@ docker compose version >/dev/null 2>&1 || { err "需要 docker compose CLI"; exi
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin" "$EVIDENCE_DIR"
 : > "$LOG_FILE"
 
-# ---- S0: build + server + 双 agent（ok / denied）----
+# ---- S0: build + server + dual agents (ok / denied) ----
 log "S0: building server + agent..."
 (cd "$ROOT_DIR" && GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit ./cmd/cockpit-agent)
 
@@ -89,7 +89,7 @@ TOKEN=$(curl -fsS -X POST "${SERVER_URL}/api/auth/login" \
   | python3 -c 'import sys, json; print(json.load(sys.stdin).get("token", ""))')
 [[ -n "$TOKEN" ]] || { err "登录失败"; exit 1; }
 
-# 无权限目录：root 属主 0700，agent（cui）可 stat 不可写——CreateTemp 探针 EACCES
+# No-permission dir: root-owned 0700, the agent (cui) can stat it but not write -- CreateTemp probe gets EACCES
 sudo -n mkdir -p "$DENIED_DIR"
 sudo -n chown root:root "$DENIED_DIR"
 sudo -n chmod 0700 "$DENIED_DIR"
@@ -124,7 +124,7 @@ print(any(a.get('id') == '${id}' and a.get('status') == 'online' for a in agents
 done
 log "S0: both agents online"
 
-# ---- K1-K4 断言 ----
+# ---- K1-K4 assertions ----
 PASS=0; FAIL=0
 check() {
   if [[ "$2" == "OK" ]]; then
@@ -134,14 +134,14 @@ check() {
   fi
 }
 
-api() { # api METHOD PATH -> API_CODE / API_BODY（-L：Go mux 对 /api/stacks → /api/stacks/ 有临时重定向）
+api() { # api METHOD PATH -> API_CODE / API_BODY (-L: the Go mux serves a temporary redirect for /api/stacks -> /api/stacks/)
   local resp
   resp=$(curl -sSL -X "$1" "${SERVER_URL}$2" -H "Authorization: Bearer $TOKEN" -w '\n%{http_code}')
   API_CODE=$(echo "$resp" | tail -n 1)
   API_BODY=$(echo "$resp" | sed '$d')
 }
 
-# K1 无权限单 agent：list 失败 → 502 + info.dirError 随错误体下发
+# K1 no-permission single agent: list fails -> 502 + info.dirError delivered in the error body
 api GET "/api/stacks/agents/stacks-acc-denied"
 K1=$(API_CODE="$API_CODE" API_BODY="$API_BODY" python3 -c "
 import json, os, sys
@@ -159,7 +159,7 @@ check "K1 无权限目录（单 agent）：502 + info.dirError=permission denied
   "$( [[ "$K1" == "OK" ]] && echo OK || echo BAD )" \
   "code=${API_CODE} body=$(echo "$API_BODY" | head -c 300)"
 
-# K2 无权限聚合：agentInfo[denied].dirError 带出（web 目录告警消费面）
+# K2 no-permission aggregate: agentInfo[denied].dirError surfaces (the web directory-alert consumer)
 api GET "/api/stacks"
 K2=$(API_BODY="$API_BODY" python3 -c "
 import json, os, sys
@@ -174,7 +174,7 @@ check "K2 无权限目录（聚合）：agentInfo[stacks-acc-denied].dirError �
   "$( [[ "$K2" == "OK" ]] && echo OK || echo BAD )" \
   "body=$(echo "$API_BODY" | python3 -c "import json,sys;d=json.load(sys.stdin);print(json.dumps(d.get('agentInfo',{}),ensure_ascii=False)[:300])" 2>/dev/null || echo "$API_BODY" | head -c 300)"
 
-# K3 对照单 agent：目录自动创建 0700 → dirWritable=true + composeVersion
+# K3 control single agent: dir auto-created 0700 -> dirWritable=true + composeVersion
 api GET "/api/stacks/agents/stacks-acc-ok"
 K3=$(API_CODE="$API_CODE" API_BODY="$API_BODY" python3 -c "
 import json, os, sys
@@ -191,7 +191,7 @@ check "K3 对照（单 agent）：目录自动创建 → dirWritable=true + comp
   "$( [[ "$K3" == "OK" ]] && echo OK || echo BAD )" \
   "code=${API_CODE} info=$(echo "$API_BODY" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin).get('info',{}),ensure_ascii=False))" 2>/dev/null || echo parse-fail)"
 
-# K4 对照聚合：agentInfo[ok].dirWritable=true
+# K4 control aggregate: agentInfo[ok].dirWritable=true
 api GET "/api/stacks"
 K4=$(API_BODY="$API_BODY" python3 -c "
 import json, os, sys

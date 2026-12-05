@@ -1,12 +1,12 @@
-# guacd：Apache Guacamole 协议守护进程（RDP/VNC → Guacamole 指令流翻译）
+# guacd: Apache Guacamole protocol daemon (translates RDP/VNC into a Guacamole instruction stream)
 #
-# 见 docs/remote-desktop-guacamole-design.md（D1/D5）：
-# - guacd 无用户概念、无状态——会话/权限/审计在 Cockpit server（Go 网关）
-# - Go 网关反代此端口（浏览器不直连 guacd），端口只绑回环/内网
-# - GUACD_LOG_LEVEL 别开 debug：debug 会打印 connect 指令参数（含口令）
+# See docs/remote-desktop-guacamole-design.md (D1/D5):
+# - guacd has no user concept and is stateless -- sessions/permissions/auditing live in the Cockpit server (Go gateway)
+# - The Go gateway reverse-proxies this port (browsers never reach guacd directly); bind it to loopback/private nets only
+# - Do not set GUACD_LOG_LEVEL to debug: debug prints connect instruction parameters (including passwords)
 #
-# 部署：docker compose up -d
-# 交叉验证：docker compose config
+# Deploy: docker compose up -d
+# Cross-check: docker compose config
 
 services:
   guacd:
@@ -14,23 +14,23 @@ services:
     container_name: cockpit-guacd
     restart: unless-stopped
     ports:
-      # Go 网关同机反代：绑回环，不对外暴露（guacd 不是 HTTP 服务，
-      # 也不是浏览器可达的端点——浏览器走 /api/remote/guacamole WS）
-      # 这里只发布 Server→guacd 的 4822 连接入口。guacd 还要回连 Server 的
-      # relay；跨机时另设 Server 的 GUAC_RELAY_BIND_ADDR/HOST 并限制防火墙。
+      # Reverse-proxied by the Go gateway on the same host: bound to loopback, not exposed publicly (guacd is not an HTTP service,
+      # nor a browser-reachable endpoint -- browsers go through the /api/remote/guacamole WS)
+      # This only publishes the Server->guacd connection entry on 4822. guacd also connects back to the Server's
+      # relay; across machines set the Server's GUAC_RELAY_BIND_ADDR/HOST separately and restrict the firewall.
       - "${GUACD_BIND:-127.0.0.1}:${GUACD_PORT:-4822}:4822"
     volumes:
-      # guacd session recording 落盘目录（connect 指令的 recording-path 指向这里，
-      # 白捡桌面会话审计回放，见设计「guacd session recording」节）
+      # Where guacd session recordings land on disk (the connect instruction's recording-path points here,
+      # giving desktop session audit replay for free; see the "guacd session recording" section of the design)
       - guacd-recordings:/var/lib/guacamole:rw
-      # 阶段二文件传输（RDP 驱动器重定向）预留
+      # Reserved for phase-two file transfer (RDP drive redirection)
       - guacd-drive:/var/lib/guacamole/drive:rw
     environment:
-      # info 即可；debug 会打出 connect 指令参数（含口令），是泄漏面
+      # info is enough; debug prints connect instruction parameters (including passwords), a leak surface
       GUACD_LOG_LEVEL: ${GUACD_LOG_LEVEL:-info}
       TZ: ${TZ:-Asia/Shanghai}
     healthcheck:
-      # guacd 无 HTTP 健康端点；用 TCP 探活 4822
+      # guacd has no HTTP health endpoint; probe 4822 over TCP
       test: ["CMD-SHELL", "nc -z 127.0.0.1 4822 || exit 1"]
       interval: 30s
       timeout: 3s

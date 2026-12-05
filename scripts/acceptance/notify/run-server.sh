@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 通知渠道验收：本地 cockpit 实例（:19997）+ webhook 接收器（:9700）。
-#   webhook 渠道 1  → http://127.0.0.1:9700/hook（secret 鉴权，活样本）
-#   webhook 渠道 2  → http://127.0.0.1:9799/hook（死端口，投递失败样本）
-# 「测试通知」= POST /api/notification/test（TestAll 绕过事件白名单，
-# 逐渠道返回结果）→ 探针核对 API 结果面与接收器实际收包面。
-# 产物（.acceptance/notify/instance/）：配置/db/logs/token/pid/收包 JSONL
+# Notification channel acceptance: local cockpit instance (:19997) + webhook receiver (:9700).
+#   webhook channel 1 -> http://127.0.0.1:9700/hook (secret auth, live sample)
+#   webhook channel 2 -> http://127.0.0.1:9799/hook (dead port, delivery-failure sample)
+# "Test notification" = POST /api/notification/test (TestAll bypasses the event allowlist and
+# returns results per channel) -> the probe cross-checks the API result surface against the packets the receiver actually got.
+# Artifacts (.acceptance/notify/instance/): config/db/logs/token/pid/received-packaging JSONL
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -19,7 +19,7 @@ ADMIN_PASS="${ADMIN_PASSWORD:-e2e-strong-pass-1}"
 
 mkdir -p "${WORK_DIR}"/{data,bin,logs}
 
-# 复跑归一：清上一轮 DB 与收包记录——审计/收包断言都是本轮基线
+# Re-run normalization: clear the previous run's DB and received packets -- audit/reception assertions are all based on this run
 rm -f "${WORK_DIR}/data/cockpit.db" "${WORK_DIR}/data/cockpit.db-"*
 rm -f "${NT_DIR}/evidence/webhooks.jsonl"
 
@@ -53,7 +53,7 @@ fi
 curl -sf -o /dev/null -X POST "http://127.0.0.1:${RECEIVER_PORT}/hook" \
     -H "X-Cockpit-Secret: ${SECRET}" -d 'ping' \
     || { echo "接收器健康检查失败"; exit 1; }
-# 健康探针包不计入送达证据
+# the health probe packet does not count as delivery evidence
 rm -f "${NT_DIR}/evidence/webhooks.jsonl"
 echo "接收器 ready (pid=$(cat "${WORK_DIR}/receiver.pid"))"
 

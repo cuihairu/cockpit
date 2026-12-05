@@ -72,15 +72,15 @@ jobs:
         run: |
           mkdir -p dist
           if [ "${{ matrix.os }}" = "windows" ]; then
-            # 整模块编译门禁：cmd 两包的依赖树不含 windows-only 探针
-            # （scripts/acceptance/... 带 //go:build windows），只编 cmd 会漏检
+            # Whole-module compile gate: the cmd packages' dependency tree excludes the windows-only probes
+            # (scripts/acceptance/... carry //go:build windows); building only cmd would miss them
             go build ./...
             go build -ldflags="-s -w" -o dist/cockpit.exe ./cmd/cockpit
             go build -ldflags="-s -w" -o dist/cockpit-agent.exe ./cmd/cockpit-agent
           else
             if [ "${{ matrix.os }}" = "darwin" ]; then
-              # darwin-only 探针（scripts/acceptance/services/launchd-probe 等
-              # 带 //go:build darwin）同样不被 cmd 两包依赖树覆盖
+              # darwin-only probes (scripts/acceptance/services/launchd-probe etc., carrying
+              # //go:build darwin) are likewise not covered by the cmd packages' dependency tree
               CGO_ENABLED=0 go build ./...
             fi
             go build -ldflags="-s -w" -o dist/cockpit ./cmd/cockpit
@@ -88,8 +88,8 @@ jobs:
           fi
 
       - name: Test agent package (windows service dispatch)
-        # windows-only 测试（service 分发/SCM 绑定）只在本腿编译运行；
-        # 真机安装走查（安装→服务→图标→卸载）在 nightly 的
+        # windows-only tests (service dispatch/SCM binding) compile and run only on this leg;
+        # the real-machine install walkthrough (install→service→icon→uninstall) lives in nightly's
         # Build Agent Installer job
         if: runner.os == 'Windows'
         shell: bash

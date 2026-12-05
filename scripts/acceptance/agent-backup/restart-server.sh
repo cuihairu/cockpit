@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 停机补跑场景专用：只重启 server（保留 DB/agent/webhook 接收器与全部产物）。
-# 用法：restart-server.sh [down-secs]
-#   down-secs  kill 后到重新拉起前的停机时长（默认 0）。补跑场景传 ~110，
-#              让配置的 daily@ 到点时刻落在停机窗口内。
-# server 回来后 agent 经既有重连循环自动再注册；JWT secret 不变，探针 token 仍有效。
+# Dedicated to the downtime catch-up scenario: restarts only the server (keeps the DB/agents/webhook receiver and all artifacts).
+# Usage: restart-server.sh [down-secs]
+#   down-secs  downtime between the kill and the restart (default 0). Pass ~110 for the catch-up scenario,
+#              so the configured daily@ due time lands inside the downtime window.
+# After the server is back, agents re-register automatically via the existing reconnect loop; the JWT secret is unchanged so the probe token stays valid.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

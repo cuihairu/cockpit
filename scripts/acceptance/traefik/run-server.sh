@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Traefik 后端热加载验收：本地 cockpit 实例（scripts/e2e-smoke.sh 同路数）。
-#   - server + agent 本地起（端口 19991，避开 guac 验收惯用的 19990）
-#   - agent 经 COCKPIT_TRAEFIK_DIR 指向宿主动态目录（setup-env.sh 已挂给
-#     Traefik 容器）——这正是 D12「容器化宿主，目录是事实源」的生产形态
-#   - COCKPIT_DRIFT_BASELINE 挪出 /var/lib/cockpit（本验收以普通用户跑，
-#     不碰系统目录；漂移四态验证用）
-# 产物（.acceptance/traefik/instance/）：二进制/配置/db/logs/token
+# Traefik backend hot-reload acceptance: local cockpit instance (same approach as scripts/e2e-smoke.sh).
+#   - server + agent start locally (port 19991, avoiding the 19990 the guac acceptance usually uses)
+#   - the agent points COCKPIT_TRAEFIK_DIR at the host dynamic directory (setup-env.sh already mounts it
+#     into the Traefik container) -- this is exactly the D12 production shape of "containerized host, directory as source of truth"
+#   - COCKPIT_DRIFT_BASELINE moved out of /var/lib/cockpit (this acceptance runs as a regular user,
+#     touching no system dirs; used for the drift four-state verification)
+# Artifacts (.acceptance/traefik/instance/): binaries/config/db/logs/token
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -58,7 +58,7 @@ COCKPIT_DRIFT_BASELINE="${TF_DIR}/drift-baseline.json" \
 AGENT_PID=$!
 echo "${AGENT_PID}" > "${WORK_DIR}/agent.pid"
 
-# 等 agent 注册上线并拿到 token
+# Wait for the agent to register and come online + get a token
 TOKEN=""
 for i in $(seq 1 30); do
     TOKEN=$(curl -sf -X POST "http://127.0.0.1:${PORT}/api/auth/login" \

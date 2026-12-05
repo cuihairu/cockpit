@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Cockpit 端到端最小冒烟脚本
+# Cockpit minimal end-to-end smoke script
 #
-# 目标：用临时目录 + 临时 SQLite 跑通
-#   server 启动 → agent 注册 → inventory 同步 → /api/resources/* 可读
+# Goal: exercise the full path with a temp directory + temp SQLite
+#   server start -> agent registration -> inventory sync -> /api/resources/* readable
 #
-# 使用：
+# Usage:
 #   ./scripts/e2e-smoke.sh
 #
-# 退出码：
-#   0  全部步骤通过
-#   1  任一关键步骤失败
+# Exit codes:
+#   0  all steps pass
+#   1  any critical step fails
 #
-# 依赖：go、curl、jq（可选）、Python 3（仅用于解析 JSON 兜底）
+# Dependencies: go, curl, jq (optional), Python 3 (only as a JSON-parsing fallback)
 
 set -euo pipefail
 
-# ---- 配置 ----
+# ---- Configuration ----
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_DIR="${TMPDIR:-/tmp}/cockpit-e2e-$$"
 SERVER_HOST="127.0.0.1"
@@ -63,7 +63,7 @@ trap cleanup EXIT INT TERM
 
 mkdir -p "$WORK_DIR/data" "$WORK_DIR/bin"
 
-# ---- 准备配置 ----
+# ---- Prepare configuration ----
 cat > "$WORK_DIR/cockpit.yaml" <<EOF
 server:
   host: ${SERVER_HOST}
@@ -144,20 +144,20 @@ EOF
 
 cd "$ROOT_DIR"
 
-# ---- 构建二进制 ----
+# ---- Build binaries ----
 log "Building binaries..."
 GOBIN="$WORK_DIR/bin" go build -o "$WORK_DIR/bin/" ./cmd/cockpit ./cmd/cockpit-agent
 
-# ---- 启动 server ----
+# ---- Start server ----
 log "Starting server on ${SERVER_URL}..."
-# 注意：e2e 场景不设置 ALLOWED_ORIGINS，让 WebSocket 接受任意 Origin（开发模式默认）
-# 设置白名单会导致 Agent 拨号时 Origin 不匹配而握手失败
+# Note: the e2e scenario does not set ALLOWED_ORIGINS, letting WebSocket accept any Origin (dev-mode default)
+# Setting a whitelist would make the Agent's Origin mismatch at dial time and fail the handshake
 ADMIN_USERNAME="$ADMIN_USER" \
 ADMIN_PASSWORD="$ADMIN_PASS" \
 "$WORK_DIR/bin/cockpit" server -config "$WORK_DIR/cockpit.yaml" >"$WORK_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 
-# 等待 /health
+# Wait for /health
 log "Waiting for server health..."
 for i in $(seq 1 30); do
   if curl -fsS "${SERVER_URL}/health" >"$WORK_DIR/health.json" 2>/dev/null; then
@@ -173,13 +173,13 @@ for i in $(seq 1 30); do
   fi
 done
 
-# ---- 启动 agent ----
+# ---- Start agent ----
 log "Starting agent..."
-# agent 携带 enrollment secret 注册（2026-10-18 审核整改：未知 agent 默认拒绝）
+# agent registers carrying the enrollment secret (2026-10-18 review remediation: unknown agents denied by default)
 "$WORK_DIR/bin/cockpit-agent" start -server "$WS_URL" --secret e2e-enroll-token >"$WORK_DIR/agent.log" 2>&1 &
 AGENT_PID=$!
 
-# 等待 agent 注册（最多 15s），通过未授权访问 /api/agents 验证 401 而非 404
+# Wait for agent registration (up to 15s); verify 401 rather than 404 via unauthorized access to /api/agents
 log "Waiting for agent registration..."
 for i in $(seq 1 15); do
   code=$(curl -s -o /dev/null -w "%{http_code}" "${SERVER_URL}/api/agents" || true)
@@ -195,7 +195,7 @@ for i in $(seq 1 15); do
   fi
 done
 
-# ---- 登录获取 JWT ----
+# ---- Log in and get JWT ----
 log "Logging in as ${ADMIN_USER}..."
 LOGIN_RESP=$(curl -fsS -X POST "${SERVER_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
@@ -208,7 +208,7 @@ if [[ -z "$TOKEN" ]]; then
 fi
 log "Got JWT token"
 
-# ---- 验证 agent 在线 ----
+# ---- Verify agent online ----
 log "Verifying agent registration via /api/agents..."
 for i in $(seq 1 30); do
   AGENTS=$(curl -fsS "${SERVER_URL}/api/agents" -H "Authorization: Bearer $TOKEN")
@@ -226,7 +226,7 @@ for i in $(seq 1 30); do
   fi
 done
 
-# ---- 触发 inventory sync ----
+# ---- Trigger inventory sync ----
 log "Syncing inventory..."
 "$WORK_DIR/bin/cockpit" sync \
   -config "$WORK_DIR/cockpit.yaml" \
@@ -236,7 +236,7 @@ log "Syncing inventory..."
   }
 log "Inventory sync done"
 
-# ---- 验证 resources API ----
+# ---- Verify resources API ----
 verify_resource() {
   local kind="$1"
   local body

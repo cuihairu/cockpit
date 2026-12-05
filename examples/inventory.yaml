@@ -8,7 +8,7 @@ metadata:
     environment: home
     owner: "me"
 
-# 地域定义
+# Region definitions
 regions:
   home:
     name: "Home"
@@ -79,7 +79,7 @@ regions:
               - docker
               - web
 
-# 域名定义
+# Domain definitions
 domains:
   example-com:
     id: "example-com"
@@ -105,7 +105,7 @@ domains:
     labels:
       tier: "internal"
 
-# 计算实例
+# Compute instances
 computeInstances:
   home-app-vm:
     name: "Home App VM"
@@ -120,7 +120,7 @@ computeInstances:
     labels:
       role: "app"
 
-# 服务
+# Services
 services:
   cockpit-web:
     name: "Cockpit Web"
@@ -133,7 +133,7 @@ services:
     labels:
       tier: "production"
 
-# 网关
+# Gateways
 gateways:
   home-router:
     name: "Home Router"
@@ -144,7 +144,7 @@ gateways:
     ipv4: "192.168.1.1"
     upstream: "isp"
 
-# 存储
+# Storage
 storages:
   pve-local:
     name: "PVE Local Storage"
@@ -156,7 +156,7 @@ storages:
     labels:
       role: "vm-storage"
 
-# 资源引用
+# Resource references
 resources:
   pve-vm-agent: &pve-vm-agent
     type: "vm"
@@ -166,7 +166,7 @@ resources:
     memory: 2048
     disk: 40
 
-# 可以在其他文件中引用此模板
+# This template can be referenced from other files
 templates:
   ubuntu-22.04:
     id: "ubuntu-22.04"

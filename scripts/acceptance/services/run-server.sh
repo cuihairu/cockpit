@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 服务管理验收：本地 cockpit 实例（端口 19993，双 agent 对照）：
-#   a1 svc-acc-a1  root（sudo -n 起）→ restart/enable/disable/mask/unmask
-#                  成功组（系统级 unit 管理特权）
-#   a2 svc-acc-a2  非 root（cui，继承会话 env）→ polkit 拒非交互授权
-#                  （实测「Access denied as the requested operation requires
-#                  interactive authentication」）→ 报错透传组
-# 产物（.acceptance/services/instance/）：二进制/配置/db/logs/token/各 pid
+# Service management acceptance: local cockpit instance (port 19993, two-agent contrast):
+#   a1 svc-acc-a1  root (launched via sudo -n) → restart/enable/disable/mask/unmask
+#                  success group (system-level unit management privilege)
+#   a2 svc-acc-a2  non-root (cui, inherits session env) → polkit rejects non-interactive authorization
+#                  (observed "Access denied as the requested operation requires
+#                  interactive authentication") → error passthrough group
+# Artifacts (.acceptance/services/instance/): binaries/config/db/logs/token/per-agent pids
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -20,8 +20,8 @@ ADMIN_PASS="${ADMIN_PASSWORD:-e2e-strong-pass-1}"
 
 mkdir -p "${WORK_DIR}"/{data,bin,logs}
 
-# 复跑归一：清上一轮实例 DB——/api/agents 是 DB 视图，旧 agent 行（status
-# 恒 online，server 未感知其被杀）会污染注册计数；admin 由启动 env 重建
+# Rerun normalization: clear the previous instance's DB — /api/agents is a DB view, and stale agent rows
+# (status forever online; the server never learned they were killed) pollute registration counts; admin is rebuilt from the launch env
 rm -f "${WORK_DIR}/data/cockpit.db" "${WORK_DIR}/data/cockpit.db-"*
 
 cat > "${WORK_DIR}/cockpit.yaml" <<EOF
@@ -56,20 +56,20 @@ curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null || { echo "health 超时";
 echo "server ready (pid=${SERVER_PID}, :${PORT})"
 
 echo "== 启动 agent ×2（root 对照 + 非 root 报错组）=="
-# a1：root——sudo 起，env 显式传递；日志重定向在外层 shell（cui 建文件），
-# pid 为 sudo 进程，stop 时转发信号给 agent
+# a1: root — launched via sudo with env passed explicitly; log redirection happens in the outer shell (cui creates
+# the file); the pid is the sudo process, which forwards signals to the agent on stop
 sudo -n env COCKPIT_DRIFT_BASELINE="${SV_DIR}/drift-baseline-a1.json" \
     "${WORK_DIR}/bin/cockpit-agent" start -server "ws://127.0.0.1:${PORT}/ws" -id "${A1_ID}" \
     > "${WORK_DIR}/logs/agent-a1.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a1.pid"
 
-# a2：非 root（cui 后台进程，继承会话 env——polkit subject 与直跑实验同源）
+# a2: non-root (cui background process, inherits session env — polkit subject is the same as in the direct-run experiment)
 COCKPIT_DRIFT_BASELINE="${SV_DIR}/drift-baseline-a2.json" \
     "${WORK_DIR}/bin/cockpit-agent" start -server "ws://127.0.0.1:${PORT}/ws" -id "${A2_ID}" \
     > "${WORK_DIR}/logs/agent-a2.log" 2>&1 &
 echo $! > "${WORK_DIR}/agent-a2.pid"
 
-# 等 2 个 agent 全部注册 + 登录拿 token
+# Wait for both agents to register + log in to get a token
 TOKEN=""
 for i in $(seq 1 60); do
     TOKEN=$(curl -sf -X POST "http://127.0.0.1:${PORT}/api/auth/login" \

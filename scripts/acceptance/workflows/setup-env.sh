@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Workflow 编排真机验收（workflow-design.md M1，acceptance-checklist「Workflow
-# 编排」节）：环境搭建。
+# Workflow orchestration real-machine acceptance (workflow-design.md M1, acceptance-checklist "Workflow
+# Orchestration" section): environment setup.
 #
-# 形态（全部本机，端口 20010，避开既有各套 1999x/2000x 口径）：Workflow 链路
-# 只依赖 server + 在线 agent + agent 侧 sh——无 systemd unit、无容器、无 sudo。
-# 环境核验仅构建工具与端口占用。
-# 产物（.acceptance/workflows/，已 gitignore）。
+# Shape (all local, port 20010, clear of the existing 1999x/2000x port ranges): the Workflow chain
+# only needs server + an online agent + agent-side sh -- no systemd unit, no containers, no sudo.
+# Environment checks cover only build tools and port occupancy.
+# Artifacts (.acceptance/workflows/, gitignored).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

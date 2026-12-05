@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Agent 文件备份验收：本地 cockpit 实例（端口 19998，单在线 agent）+ webhook
-# 接收器（:9701，收 backup.failed 失败通知）：
-#   abk-acc-a1   备份执行目标（打包/恢复/下载全链在本机 agent）
-# 产物（.acceptance/agent-backup/instance/）：二进制/配置/db/logs/token/各 pid
-# 复跑归一：清上一轮 DB 与收包记录（调度/运行历史断言都是本轮基线）。
-# 停机补跑场景由 restart-server.sh 只重启 server（保 DB/agent/接收器）。
+# Agent file backup acceptance: local cockpit instance (port 19998, one online agent) + webhook
+# receiver (:9701, receives backup.failed failure notifications):
+#   abk-acc-a1   backup execution target (the full archive/restore/download chain on the local agent)
+# Artifacts (.acceptance/agent-backup/instance/): binaries/config/db/logs/token/per-agent pids
+# Rerun normalization: clear the previous round's DB and received-packet records (schedule/run history assertions all take this round as the baseline).
+# The stopped-server follow-up scenario is covered by restart-server.sh, which restarts only the server (keeping DB/agent/receiver).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -20,7 +20,7 @@ ADMIN_PASS="${ADMIN_PASSWORD:-e2e-strong-pass-1}"
 
 mkdir -p "${WORK_DIR}"/{data,bin,logs}
 
-# 复跑归一：清上一轮实例 DB——历史/调度断言以本轮为基线；接收器收包记录同理
+# Rerun normalization: clear the previous instance's DB — history/schedule assertions take this round as the baseline; the receiver's received-packet records likewise
 rm -f "${WORK_DIR}/data/cockpit.db" "${WORK_DIR}/data/cockpit.db-"*
 rm -f "${AB_DIR}/evidence/webhooks.jsonl"
 
@@ -56,7 +56,7 @@ fi
 curl -sf -o /dev/null -X POST "http://127.0.0.1:${RECEIVER_PORT}/hook" \
     -H "X-Cockpit-Secret: ${SECRET}" -d 'ping' \
     || { echo "接收器健康检查失败"; exit 1; }
-# 健康探针包不计入送达证据
+# The health-probe packet does not count as delivery evidence
 rm -f "${AB_DIR}/evidence/webhooks.jsonl"
 echo "接收器 ready (pid=$(cat "${WORK_DIR}/receiver.pid"))"
 

@@ -1,35 +1,35 @@
 #!/usr/bin/env bash
-# Cockpit Compose Stack（P1/M1）本地端到端验收。
+# Cockpit Compose Stack (P1/M1) local end-to-end acceptance.
 #
-# 本机无需真实 Docker：以「真实 server 二进制 + 真实 agent 二进制 +
-# fake Docker Engine（fake-docker-daemon）+ fake compose CLI（fake-docker）」
-# 跑通 Web API → JWT → 审计 → WebSocket RPC → stack provider → compose 全链路。
-# 真实 Docker 主机上的验收项见 docs/guide/stack-deploy-design.md 的 M1 清单。
+# No real Docker needed on this machine: uses a real server binary + real agent binary +
+# fake Docker Engine (fake-docker-daemon) + fake compose CLI (fake-docker)
+# to drive the full Web API -> JWT -> audit -> WebSocket RPC -> stack provider -> compose chain.
+# Acceptance items on a real Docker host are in the M1 checklist of docs/guide/stack-deploy-design.md.
 #
-# 覆盖断言：
-#   A1  agent 注册且带 docker-api capability
-#   A2  创建 stack（compose 校验通过，created=true，审计 stack.create）
-#   A3  compose/.env 回读一致
-#   A4  非法 compose 校验失败 → 非 2xx 且不落盘
-#   A5  列表包含新 stack
-#   A6  up 返回 taskId（异步任务）
-#   A7  同名并发 up → 409
-#   A8  任务轮询到 success
-#   A9  status 联动 fake engine：running/total 正确
-#   A10 compose logs 返回日志文本
-#   A11 down → 任务 success → running 归零
-#   A12 remove → 目录删除、列表移除
-#   A13 agent 断连 → 列表显示缓存灰态 online=false
-#   A14 审计含 stack up/down/remove/restart/pull 事件；.env 内容不泄漏进审计
-#   A15 restart / pull 动作（M1.5）→ 任务 success
-#   A16 部署历史：server 记录 + 后台回填终态（含 up/restart/pull）
-#   A17 目录自检信息（stack.info → agentInfo.dirWritable）
-#   A18 Git-to-deploy ①（P2）：bare 远端接入 → 拉取落地 → 快进 →
-#       drift 409 → drift 列表 → ext:: 拒绝 → 审计 stack_git_pull
-#   A19 Git-to-deploy ②（P2）：webhook token 鉴权 → 触发拉取+部署 →
-#       部署历史 → 任务日志 follow 流 eof → 审计 stack_webhook_deploy
-#   A20 inventory 联动（P2 ③）：stack 已发布端口自动收编为 CMDB 服务台账行
-#       （labels.source=stack），udp/未发布端口不入账，服务视图带端口列表
+# Coverage assertions:
+#   A1  agent registers with the docker-api capability
+#   A2  create stack (compose validation passes, created=true, audit stack.create)
+#   A3  compose/.env read-back matches
+#   A4  invalid compose fails validation -> non-2xx and nothing persisted
+#   A5  list includes the new stack
+#   A6  up returns a taskId (async task)
+#   A7  concurrent up with the same name -> 409
+#   A8  task polls to success
+#   A9  status reflects the fake engine: correct running/total
+#   A10 compose logs returns log text
+#   A11 down -> task success -> running drops to zero
+#   A12 remove -> directory deleted, removed from list
+#   A13 agent disconnects -> list shows cached gray state online=false
+#   A14 audit contains stack up/down/remove/restart/pull events; .env content must not leak into audit
+#   A15 restart / pull actions (M1.5) -> task success
+#   A16 deploy history: server record + background backfill of terminal state (covers up/restart/pull)
+#   A17 directory self-check info (stack.info -> agentInfo.dirWritable)
+#   A18 Git-to-deploy (1) (P2): attach a bare remote -> pull lands -> fast-forward ->
+#       drift 409 -> drift list -> ext:: rejected -> audit stack_git_pull
+#   A19 Git-to-deploy (2) (P2): webhook token auth -> triggers pull+deploy ->
+#       deploy history -> task log follow stream eof -> audit stack_webhook_deploy
+#   A20 inventory linkage (P2 (3)): published ports of a stack are folded into a CMDB service ledger row
+#       (labels.source=stack); udp/unpublished ports are not recorded; service view carries the port list
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -61,15 +61,15 @@ step()  { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 pass()  { printf 'PASS: %s\n' "$*"; PASS=$((PASS+1)); }
 fail()  { printf 'FAIL: %s\n' "$*"; FAIL=$((FAIL+1)); }
 
-# check_eq <名称> <实际> <期望>
+# check_eq <name> <actual> <expected>
 check_eq() {
   if [ "$2" = "$3" ]; then pass "$1 ($2)"; else fail "$1 — got [$2] want [$3]"; fi
 }
-# check_ne <名称> <实际> <不期望>
+# check_ne <name> <actual> <unexpected>
 check_ne() {
   if [ "$2" != "$3" ]; then pass "$1 ($2)"; else fail "$1 — unexpectedly [$2]"; fi
 }
-retry() { # retry <次数> <命令...>：命令成功（exit 0）即返回
+retry() { # retry <count> <command...>: returns as soon as the command succeeds (exit 0)
   local n="$1"; shift
   for _ in $(seq "$n"); do
     if "$@" >/dev/null 2>&1; then return 0; fi
@@ -87,8 +87,8 @@ step "1. 启动 fake Docker Engine + fake compose CLI"
 mkdir -p "$WORK/bin" "$WORK/state" "$WORK/stacks"
 cp "$HERE/fake-docker" "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
-# 直接编译成二进制再启动：go run 的 DAEMON_PID 是包装进程，kill 收不掉
-# 真正的子进程（本机曾积压 9 个泄漏 daemon）
+# Build to a binary first and start that: go run's DAEMON_PID is a wrapper process and kill does not reap
+# the real child (9 leaked daemons piled up on this machine once)
 ( go build -o "$WORK/fake-docker-daemon" "$HERE/fake-docker-daemon.go" ) || { fail "build fake daemon"; exit 1; }
 FAKE_DOCKER_SOCK="$WORK/docker.sock" FAKE_COMPOSE_STATE_DIR="$WORK/state" \
   "$WORK/fake-docker-daemon" >"$WORK/daemon.log" 2>&1 &

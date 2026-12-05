@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# Cockpit 备份前置命令钩子真机验收（acceptance-checklist「备份与恢复（agent
-# 侧）」节 50：mysqldump / pg_dump 真库导出产物在备份内 + 失败短路不打包）。
-# 双容器形态：debian:12 装 mariadb-server（真库 + 真客户端工具）、
-# postgres:16-alpine 官方镜像（自带 pg_dump）——hook 命令全真执行，
-# 归档内容逐字节断言。超时分支由单测盖（backupHookTimeout 注入 +
-# killHookGroup 整组杀），5min 真等不在探针复刻。
+# Cockpit backup pre-command hook real-machine acceptance (acceptance-checklist "Backup and
+# Restore (agent side)" section 50: mysqldump / pg_dump real-DB export artifacts land inside the backup + failure short-circuits without packaging).
+# Dual-container shape: debian:12 with mariadb-server (real DB + real client tools),
+# postgres:16-alpine official image (ships pg_dump) -- hook commands run fully real,
+# archive contents asserted byte by byte. The timeout branch is covered by unit tests (backupHookTimeout injection +
+# killHookGroup group kill); the 5min real wait is not reproduced in the probe.
 #
-#   B0  基线：双 agent 在线 + 容器内 mysqldump / pg_dump 真实可用
-#   B1  mysqldump 热备：pre_hook 真库导出 → run success → 归档含
-#       site/db-acc.sql（INSERT + 哨兵行）与夹具
-#   B2  失败短路：pre_hook 非零退出 → run failed，Error 含退出码与
-#       stderr 摘要（D28），File 空 + 产物列表 0 件（不打包）
-#   B3  pg_dump 热备：同 B1 形态（COPY + 哨兵行）
+#   B0  baseline: both agents online + mysqldump / pg_dump really usable inside the containers
+#   B1  mysqldump hot backup: pre_hook exports the real DB -> run success -> archive contains
+#       site/db-acc.sql (INSERT + sentinel row) and the fixture
+#   B2  failure short-circuit: pre_hook exits nonzero -> run failed, Error contains the exit code and
+#       stderr summary (D28), File empty + artifact list 0 items (no packaging)
+#   B3  pg_dump hot backup: same shape as B1 (COPY + sentinel row)
 #
-# 使用：
+# Usage:
 #   ./scripts/acceptance/agent-backup/probe-hook.sh
-#   BKH_KEEP=1 ./scripts/acceptance/agent-backup/probe-hook.sh   # 保留容器现场
+#   BKH_KEEP=1 ./scripts/acceptance/agent-backup/probe-hook.sh   # keep the container scene
 #
-# 退出码：0 全部场景通过；1 任一失败
-# 证据：.acceptance/agent-backup/probe-hook.log
+# Exit code: 0 all scenarios pass; 1 any failure
+# Evidence: .acceptance/agent-backup/probe-hook.log
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-SERVER_HOST="0.0.0.0"  # 容器 agent 经 host.docker.internal 拨入（nginx 探针同先例）
+SERVER_HOST="0.0.0.0"  # container agents dial in via host.docker.internal (same precedent as the nginx probe)
 SERVER_PORT="${BKH_PORT:-20000}"
 SERVER_URL="http://127.0.0.1:${SERVER_PORT}"
 CT_MY="bk-acc-my"
@@ -118,7 +118,7 @@ print(any(a.get('id') == '$1' and a.get('status') == 'online' for a in agents))
 run_cfg() { # run_cfg CFG_ID
   api POST "/api/backups/configs/$1/run"
 }
-parse_run() { # parse_run（读 API_BODY 最新一条）-> RUN_STATUS/RUN_ERR/RUN_FILE
+parse_run() { # parse_run (reads the latest entry in API_BODY) -> RUN_STATUS/RUN_ERR/RUN_FILE
   eval "$(echo "$API_BODY" | RUNS_JSON="$API_BODY" python3 -c "
 import json, os, sys
 runs = json.loads(os.environ['RUNS_JSON']).get('runs') or []
@@ -128,7 +128,7 @@ print('RUN_ERR=%s' % repr(r.get('error', '')))
 print('RUN_FILE=%s' % repr(r.get('file', '')))
 ")"
 }
-wait_run() { # wait_run CFG_ID DEADLINE_SEC（终态后 RUN_* 就绪；返回 0=有终态）
+wait_run() { # wait_run CFG_ID DEADLINE_SEC (RUN_* ready once terminal; returns 0=terminal reached)
   local deadline=$(( $(date +%s) + $2 ))
   while [[ $(date +%s) -lt $deadline ]]; do
     api GET "/api/backups/configs/$1/runs"
@@ -141,7 +141,7 @@ wait_run() { # wait_run CFG_ID DEADLINE_SEC（终态后 RUN_* 就绪；返回 0=
   RUN_STATUS=""; RUN_ERR="poll-timeout"; RUN_FILE=""
   return 1
 }
-download_file() { # download_file CFG_ID NAME -> DL 路径（非 200 置空）
+download_file() { # download_file CFG_ID NAME -> DL path (emptied on non-200)
   local name_enc
   name_enc=$(python3 -c 'import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$2")
   DL="$WORK_DIR/dl-$1.tar.gz"
@@ -152,7 +152,7 @@ download_file() { # download_file CFG_ID NAME -> DL 路径（非 200 置空）
   [[ "$code" == "200" ]] || DL=""
 }
 
-# ---- B0: 容器编排——真库双容器 ----
+# ---- B0: container orchestration -- real-DB dual containers ----
 log "B0: starting mariadb container ${CT_MY} (debian:12)..."
 docker rm -f "$CT_MY" >/dev/null 2>&1 || true
 docker run -d --name "$CT_MY" --add-host host.docker.internal:host-gateway \
@@ -188,7 +188,7 @@ docker exec "$CT_PG" psql -U postgres -q \
   -c "INSERT INTO pgacc_t1 VALUES (1,'hook-pg-sentinel-42');"
 docker exec "$CT_PG" sh -c 'mkdir -p /data/site /data/dest && echo "cockpit-hook fixture" > /data/site/readme.txt'
 
-# agent 入双容器
+# Put the agent into both containers
 for CT in "$CT_MY" "$CT_PG"; do
   docker cp "$WORK_DIR/bin/cockpit-agent" "$CT:/usr/local/bin/cockpit-agent"
   docker exec "$CT" chmod +x /usr/local/bin/cockpit-agent
@@ -208,7 +208,7 @@ sys.exit(0 if ok else 1)" && echo OK || echo BAD)
 check "B0 基线：双 agent 在线 + mysqldump/pg_dump 真实可用" \
   "$B0" "my=${MY_DUMP_VER} pg=${PG_DUMP_VER}"
 
-# ---- B1 mysqldump 热备：真库导出产物在备份内 ----
+# ---- B1 mysqldump hot backup: real-DB export artifacts inside the backup ----
 log "B1: config hookmy with pre_hook mysqldump..."
 NEW_BODY=$(curl -sSL -X POST "${SERVER_URL}/api/backups/configs" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -247,7 +247,7 @@ sys.exit(0 if os.environ['S'] == 'success' and os.environ['A'] == 'OK' else 1)" 
 check "B1 mysqldump 热备：真库导出产物在备份内（run success + 归档含 INSERT/哨兵行）" \
   "$B1" "run=${RUN_STATUS} err=${RUN_ERR:0:80} file=${FNAME_MY} archive=${ARCH_OK}"
 
-# ---- B2 失败短路：非零退出 → failed，不打包 ----
+# ---- B2 failure short-circuit: nonzero exit -> failed, no packaging ----
 log "B2: config hookfail with failing pre_hook..."
 NEW_BODY=$(curl -sSL -X POST "${SERVER_URL}/api/backups/configs" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -272,7 +272,7 @@ sys.exit(0 if ok else 1)" && echo OK || echo BAD)
 check "B2 失败短路：failed + 退出码/stderr 透传 + 不打包（D28）" \
   "$B2" "run=${RUN_STATUS} err=${RUN_ERR:0:120} files=${FILES_FAIL} file=${RUN_FILE}"
 
-# ---- B3 pg_dump 热备：真库导出产物在备份内 ----
+# ---- B3 pg_dump hot backup: real-DB export artifacts inside the backup ----
 log "B3: config hookpg with pre_hook pg_dump..."
 NEW_BODY=$(curl -sSL -X POST "${SERVER_URL}/api/backups/configs" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \

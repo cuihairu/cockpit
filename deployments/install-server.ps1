@@ -1,5 +1,5 @@
-# Cockpit Server Windows 安装脚本
-# 管理员权限运行: .\install-server.ps1
+# Cockpit Server Windows install script
+# Run as administrator: .\install-server.ps1
 
 #requires -RunAsAdministrator
 
@@ -15,17 +15,17 @@ Write-Host "Cockpit Server 安装脚本" -ForegroundColor Cyan
 Write-Host "======================" -ForegroundColor Cyan
 Write-Host ""
 
-# 检测架构
+# Detect architecture
 $arch = if ([Environment]::Is64BitOperatingSystem) { "amd64" } else { "386" }
 Write-Host "系统架构: $arch" -ForegroundColor Green
 
-# 创建安装目录
+# Create the install directory
 Write-Host "创建安装目录: $InstallDir" -ForegroundColor Yellow
 if (!(Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
 
-# 下载二进制文件
+# Download the binary
 $binaryName = "cockpit-windows-$arch.exe"
 if ([string]::IsNullOrEmpty($BinaryUrl)) {
     $BinaryUrl = "https://github.com/cuihairu/cockpit/releases/download/$ReleaseVersion/$binaryName"
@@ -41,13 +41,13 @@ try {
     exit 1
 }
 
-# 创建数据目录
+# Create the data directory
 $dataDir = "C:\ProgramData\Cockpit"
 if (!(Test-Path $dataDir)) {
     New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 }
 
-# 设置必需环境变量
+# Set required environment variables
 if ([string]::IsNullOrEmpty($AdminPassword)) {
     $AdminPassword = Read-Host "请输入管理员初始密码（至少 8 位）"
 }
@@ -60,7 +60,7 @@ if ($AdminPassword.Length -lt 8) {
 $env:ADMIN_USERNAME = $AdminUsername
 $env:ADMIN_PASSWORD = $AdminPassword
 
-# 创建配置文件
+# Create the config file
 $configPath = "$dataDir\config.yaml"
 if (!(Test-Path $configPath)) {
     @"
@@ -97,10 +97,10 @@ agent:
     Write-Host "配置文件: $configPath" -ForegroundColor Green
 }
 
-# 创建服务
+# Create the service
 Write-Host "注册 Windows 服务..." -ForegroundColor Yellow
 
-# 先删除旧服务（如果存在）
+# Remove the old service first (if present)
 $serviceName = "CockpitServer"
 if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
     Write-Host "删除旧服务..." -ForegroundColor Yellow
@@ -109,7 +109,7 @@ if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
     Start-Sleep -Seconds 2
 }
 
-# 创建新服务
+# Create the new service
 $executablePath = $binaryPath
 $arguments = "server -config `"$configPath`""
 
@@ -124,11 +124,11 @@ try {
     exit 1
 }
 
-# 配置服务恢复选项
+# Configure service recovery options
 Write-Host "配置服务恢复策略..." -ForegroundColor Yellow
 & sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/10000/restart/20000
 
-# 启动服务
+# Start the service
 Write-Host "启动服务..." -ForegroundColor Yellow
 try {
     Start-Service -Name $serviceName
@@ -146,7 +146,7 @@ try {
     Write-Host "手动启动: Start-Service -Name $serviceName" -ForegroundColor Yellow
 }
 
-# 添加防火墙规则
+# Add the firewall rule
 Write-Host "配置防火墙..." -ForegroundColor Yellow
 try {
     New-NetFirewallRule -DisplayName "Cockpit Server" `

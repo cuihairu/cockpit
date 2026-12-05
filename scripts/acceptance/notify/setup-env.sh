@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# 通知渠道真机验收（acceptance-checklist「通知渠道」行：至少配置一个渠道，
-# 用「测试通知」按钮核对送达）：环境搭建。
+# Notification channel real-machine acceptance (acceptance-checklist "Notification channels" row: configure at
+# least one channel and verify delivery with the "test notification" button): environment setup.
 #
-# 形态（全部本机）：server :19997（避开 guac 19990 / traefik 19991 /
-# logs 19992 / services 19993 / jobs 19994 / server-backup 19995/19996）+
-# webhook 接收器 127.0.0.1:9700/hook（scripts/acceptance/webhook_receiver.py，
-# 校验 X-Cockpit-Secret）。另配一个指向死端口 9799 的 webhook 渠道作为
-# 「投递失败逐渠道呈现」样本（无需杀进程即得失败面）。无 systemd、无
-# 容器、无 sudo、无云凭据（ntfy/telegram 云端不验，行内注明）。
-# 产物（.acceptance/notify/，已 gitignore）。
+# Form (all local): server :19997 (avoiding guac 19990 / traefik 19991 /
+# logs 19992 / services 19993 / jobs 19994 / server-backup 19995/19996) +
+# webhook receiver 127.0.0.1:9700/hook (scripts/acceptance/webhook_receiver.py,
+# validates X-Cockpit-Secret). A second webhook channel pointing at dead port 9799 is also configured as the
+# "per-channel delivery failure display" sample (the failure surface without killing any process). No systemd,
+# no containers, no sudo, no cloud credentials (ntfy/telegram cloud delivery not verified, noted inline).
+# Artifacts (.acceptance/notify/, gitignored).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

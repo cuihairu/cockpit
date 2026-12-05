@@ -39,9 +39,9 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        # --no-fatal-infos：Flutter stable 升级后新增的 deprecation 提示
-        # （如 3.50 将 package:flutter/material.dart 标记 deprecated）不算
-        # 失败门槛，error 级问题仍 fatal（默认行为保留）
+        # --no-fatal-infos: deprecation warnings newly added by Flutter stable upgrades
+        # (e.g. 3.50 marking package:flutter/material.dart deprecated) are not
+        # failure thresholds; error-level issues stay fatal (default behavior preserved)
         run: flutter analyze --no-fatal-infos
 
       - name: Test
@@ -78,9 +78,9 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug
 
-  # iOS 侧验证（2026-10-05 口径：只写代码，编译验证走 GitHub macOS runner，
-  # 不占本地、不卡主线）。--no-codesign 无签名账号即可编译过（iOS 真机安装
-  # 与上架签名不在 CI 范围）；--debug 比 release 快得多，验证目标是「编译过」。
+  # iOS-side verification (2026-10-05 policy: write code only; compilation verification runs on the GitHub macOS runner,
+  # not consuming local resources or blocking the mainline). --no-codesign compiles without a signing account (installing on real iOS devices
+  # and App Store signing are out of CI scope); --debug is much faster than release, and the goal is "it compiles".
   build-ios:
     name: iOS Build (unsigned, macOS)
     runs-on: macos-latest

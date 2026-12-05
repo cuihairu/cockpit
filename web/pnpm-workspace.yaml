@@ -1,6 +1,6 @@
-# pnpm 11 起 minimumReleaseAge 默认启用（拒收冷却期内发布的新包版本），dependabot
-# 升级刚发布的包时会撞 `pnpm install --frozen-lockfile`（Docker 腿曾因此红）。
-# 本仓版本已由 lockfile 钉死、更新走 dependabot 审核，冷却期无增量收益，显式关闭。
+# From pnpm 11, minimumReleaseAge is enabled by default (rejects package versions published inside the cooldown), so dependabot
+# upgrades of freshly published packages hit `pnpm install --frozen-lockfile` (the Docker leg once went red over this).
+# Versions in this repo are pinned by the lockfile and updates go through dependabot review; the cooldown adds nothing here, so it is disabled explicitly.
 minimumReleaseAge: 0
 overrides:
   path-to-regexp: ^8.4.0
@@ -10,7 +10,7 @@ overrides:
   '@babel/core': ^7.29.6
   follow-redirects@<1.16.1: 1.16.1
   '@vitest/mocker@<5.0.3': 5.0.3
-  # jsdom 31 的 parse5-parser-stream 8.1.0 声明 parse5 ^8.0.1 却调用 8.1 才有的
-  # tokenizer.flushCharacters（semver 兼容但 API 不兼容），jsdom 环境起不来、
-  # 102 个测试文件全红；8.1.1 修依赖为 parse5 ^8.1.1，强制走修复版
+  # jsdom 31's parse5-parser-stream 8.1.0 declares parse5 ^8.0.1 but calls tokenizer.flushCharacters, which only exists in 8.1
+  # (semver-compatible but API-incompatible); the jsdom environment fails to start and
+  # all 102 test files go red; 8.1.1 fixed the dependency to parse5 ^8.1.1, so force the fixed version
   parse5-parser-stream: ^8.1.1
