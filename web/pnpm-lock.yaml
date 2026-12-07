@@ -99,7 +99,7 @@ importers:
         version: 8.74.0(eslint@10.16.0)(typescript@6.0.3)
       '@vitejs/plugin-react':
         specifier: ^6.3.1
-        version: 6.3.1(vite@8.4.0(@types/node@25.9.1)(less@4.9.1))
+        version: 6.3.1(vite@8.4.1(@types/node@25.9.1)(less@4.9.1))
       '@vitest/coverage-v8':
         specifier: ^5.0.1
         version: 5.0.1(vitest@5.0.1)
@@ -3119,10 +3119,10 @@ snapshots:
     dependencies:
       react: 19.3.1
 
-  '@vitejs/plugin-react@6.3.1(vite@8.4.0(@types/node@25.9.1)(less@4.9.1))':
+  '@vitejs/plugin-react@6.3.1(vite@8.4.1(@types/node@25.9.1)(less@4.9.1))':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
-      vite: 8.4.0(@types/node@25.9.1)(less@4.9.1)
+      vite: 8.4.1(@types/node@25.9.1)(less@4.9.1)
 
   '@vitest/coverage-v8@5.0.1(vitest@5.0.1)':
     dependencies:
