@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * 过期 agent 验收 Web 侧探针（D-2026-10-08-3，agents-expiry/probe.sh 调用）。
+ * Expired-agent acceptance web-side probe (D-2026-10-08-3, called by agents-expiry/probe.sh).
  *
- * 手写 CDP 客户端（同 firewall/webprobe.cjs 形状：Node ≥22 内置 WebSocket，
- * 零依赖；/json/new 必须 PUT；两汉字按钮 autoInsertSpace 去空白匹配）。
+ * Hand-written CDP client (same shape as firewall/webprobe.cjs: Node >=22 built-in WebSocket,
+ * zero deps; /json/new must be PUT; two-CJK-char buttons autoInsertSpace whitespace-stripped match).
  *
- * 前置：probe.sh 已完成 E1-E4（server :19989，AGENT_EXPIRE_MINUTES=1，
- * 幽灵 agent 行已过期待隐藏，Chrome 容器 CDP :9226）。
+ * Prereq: probe.sh has completed E1-E4 (server :19989, AGENT_EXPIRE_MINUTES=1,
+ * ghost agent row expired and pending hide, Chrome container CDP :9226).
  *
- *   E5a /agents 页：角标「过期阈值」+ Alert「已隐藏 1 台过期 agent」+
- *       过期行不在表格里 → exp-01-hidden.png
- *   E5b 点「显示」→ 行回来且标「离线」→ exp-02-shown.png
- *   E6  点「清理离线 agent」→ 弹窗「确认清理」→ toast + 行物理消失
- *       → exp-03-cleaned.png
+ *   E5a /agents page: badge "expiry threshold" + Alert "1 expired agent hidden" +
+ *      expired row not in table -> exp-01-hidden.png
+ *   E5b click "show" -> row returns marked "offline" -> exp-02-shown.png
+ *   E6  click "clean offline agents" -> dialog "confirm clean" -> toast + row physically disappears
+ *      -> exp-03-cleaned.png
  *
- * 退出码：0 全过；1 任一 FAIL。
+ * Exit code: 0 all pass; 1 any FAIL.
  */
 'use strict'
 

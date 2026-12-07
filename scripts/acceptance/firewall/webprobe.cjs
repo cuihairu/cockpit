@@ -1,27 +1,27 @@
 #!/usr/bin/env node
 /**
- * Cockpit 防火墙 M1 浏览器侧验收探针（docs/guide/firewall-design.md）。
+ * Cockpit firewall M1 browser-side acceptance probe (docs/guide/firewall-design.md).
  *
- * 真实 Chrome（chromedp/headless-shell 容器，CDP 9224）经 Node 内置
- * WebSocket/fetch 手写 CDP 客户端驱动（Node ≥22 全局 WebSocket；零依赖，
- * 不引 chromedp/puppeteer，同 guac/cdp 手写纪律）。踩坑同 guac/cdp：
- *   - /json/new 必须 PUT；截图/Page 域先 enable 无需——直接 capture
- *   - dist 重建后旧 bundle 命中 disk cache → clearBrowserCache + setCacheDisabled
- *   - antd 两汉字按钮自动插空格 → 文本匹配去空白
- *   - os.Exit 跳 defer → 开场 closeAllTabs 清残留 tab（多 tab 渲染僵死）
+ * Real Chrome (chromedp/headless-shell container, CDP 9224) driven via Node built-in
+ * WebSocket/fetch hand-written CDP client (Node >=22 global WebSocket; zero deps,
+ * no chromedp/puppeteer, same hand-written discipline as guac/cdp). Pitfalls same as guac/cdp:
+ *   - /json/new must be PUT; no need to enable screenshot/Page domain first -- capture directly
+ *   - after dist rebuild the old bundle hits disk cache -> clearBrowserCache + setCacheDisabled
+ *   - antd two-CJK-char buttons auto-insert a space -> strip whitespace in text match
+ *   - os.Exit skips defer -> closeAllTabs at start to clear residual tabs (multi-tab render hangs)
  *
- * 场景（-phase empty 起步、-phase full 收尾，由 probe-web.sh 分两段调用——
- * 空态需要「仅有无工具主机在线」，先于防火墙 agent 启动）：
- *   W1 登录（admin → Dashboard）
- *   W2 空态：仅有无防火墙工具主机 → 「暂无带防火墙工具的在线主机」
- *   W3 总览表：legacy 行（后端 iptables+legacy、默认策略 input accept）、
- *      非 root 行（不可读）、超大规则集行（部分读取 + 页顶 4MB 截断告警）
- *   W4 legacy 面板：展开 → 链/规则明细 + cockpit 名下规则标注
- *   W5 非 root 面板：展开 → 「防火墙规则集不可读」说明态
- *   W6 超大规则集面板：展开 → meta-only 错误说明（而非误报「规则集为空」）
+ * Scenarios (-phase empty at start, -phase full at end, invoked in two segments by probe-web.sh --
+ * empty state needs "only hosts without tools online", before the firewall agent starts):
+ *   W1 login (admin -> Dashboard)
+ *   W2 empty state: only hosts without firewall tools -> "no online hosts with firewall tools"
+ *   W3 overview table: legacy row (backend iptables+legacy, default policy input accept),
+ *      non-root row (unreadable), oversized ruleset row (partial read + 4MB truncation alert at page top)
+ *   W4 legacy panel: expand -> chain/rule details + rules labeled under cockpit
+ *   W5 non-root panel: expand -> "firewall ruleset unreadable" explanatory state
+ *   W6 oversized ruleset panel: expand -> meta-only error note (not the false "ruleset empty")
  *
- * 证据：-ev 目录下 fw-*.png 截图；断言日志随 stdout 交 bash 落盘。
- * 退出码：0 全过；1 任一 FAIL。
+ * Evidence: fw-*.png screenshots under the -ev dir; assertion log goes via stdout to bash for saving.
+ * Exit code: 0 all pass; 1 any FAIL.
  */
 'use strict'
 
