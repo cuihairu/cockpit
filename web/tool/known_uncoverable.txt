@@ -1,10 +1,10 @@
-# web 前端 KNOWN_UNCOVERABLE 台账
-# 格式：<path:line> <理由>（path 相对 web/src，可带通配行段；# 开头为注释）
-# 门禁：web/tool/coverage_check.sh 对比 lcov DA:0/BRDA taken 0 与本表，未登记即失败；
-#       反向（登记但已覆盖）输出 stale 提醒，应及时清理。
-# 收口基线：2026-09-25 全量 79 文件 897 用例全绿下的 lcov。
+# Web frontend KNOWN_UNCOVERABLE ledger
+# Format: <path:line> <reason> (path relative to web/src, may carry wildcard line spans; # lines are comments)
+# Gate: web/tool/coverage_check.sh compares lcov DA:0/BRDA taken 0 against this table, unregistered = fail;
+#       the reverse (registered but already covered) emits a stale reminder and should be cleaned up promptly.
+# Closeout baseline: lcov from 2026-09-25 with all 79 files and 897 cases green.
 
-# ---- 防御性早退（selectedAgent / ref / 空参，UI 上无触发路径）----
+# ---- Defensive early-exit (selectedAgent / ref / empty arg, no trigger path in UI) ----
 pages/Proxy/index.tsx:131 selectedAgent 防御早退：操作入口仅在选中 agent 后渲染，空 agent 不可达
 pages/Proxy/index.tsx:167 同上（applyProxySite 前置防御）
 pages/Proxy/index.tsx:178 同上（删除前防御）
@@ -27,7 +27,7 @@ pages/Recordings/index.tsx:166 recording/termDivRef null 早退：弹窗内容�
 pages/AuditLogs/index.tsx:68 parseAuditDetails 空串早退：详情为空的行不进解析调用，防御
 workbench/LogsPanel.tsx:207 frames.pop() ?? '' 兜底：split 结果至少一个元素，pop 永不返回 undefined
 
-# ---- v8 分支 remap 漏计（行为已由用例执行，边计数丢失）与防御性兜底 ----
+# ---- v8 branch remap undercount (behavior already exercised by cases, edge count lost) and defensive fallback ----
 pages/Network/index.tsx:196 agentIdentity 的 capabilities ?? [] 兜底：入口已被过滤必须有 overlay capability，防御分支
 pages/Network/index.tsx:621 离开按钮 loading 表达式 change.variables 为 undefined 的可选链边：mutate 必携带 variables，jsdom 下不可达（isPending true 渲染已覆盖）
 pages/Network/index.tsx:791 DaemonCard data.tools ?? [] 兜底边与 792 空数组 return null 边：用例已执行该路径（无 tools 字段响应 + 断言卡不渲染），v8 边计数漏计
@@ -35,14 +35,14 @@ pages/Network/index.tsx:792 同上（tools.length === 0 的 return null 边已�
 pages/Network/index.tsx:736 join Modal okButtonProps 表达式行：用例已断言空输入禁用态并成功提交，v8 对 Modal JSX prop 行计数漏计
 pages/Jobs/index.tsx:166 结果列 pending || running 取消入口的 pending true 边：M2c 后两条 pending 行用例已执行该路径（取消按钮渲染并点击断言 15/15 绿），v8 对 || 首条款 true 边计数恒 0（单文件定向跑亦复现；同 791/792 漏计口径）
 pages/Oob/index.tsx:94 oobAgents 过滤的 capabilities ?? [] 兜底边：无 capabilities 的 agent 用例已执行并断言空态（a3 走 ?? 右支被过滤），v8 对 ?? 默认支计数恒 0（同 791 漏计口径；原 87，路由插入后 +7 漂移）
-# 2026-10-29 审计更正：b285c8a 提交信息称 hostname||id 边遗漏已登记不准确；
-# 该边由 pages/Oob/index.test.tsx「选择主机+输入条目」用例覆盖（ag-2 hostname
-# 为空走 id 回退），并非未覆盖，因此不登记为本表 uncovered 项。
+# 2026-10-29 audit correction: the b285c8a commit message claimed the hostname||id edge miss was registered, which is inaccurate;
+# that edge is covered by the pages/Oob/index.test.tsx "select host + enter item" case (ag-2 hostname
+# empty -> id fallback), not uncovered, so it is not registered as an uncovered item here.
 
-# ---- 生命周期/时序在 jsdom 下不可注入或与真实语义互斥 ----
+# ---- Lifecycle/timing not injectable under jsdom or mutually exclusive with real semantics ----
 pages/Docker/index.tsx:237 requestAnimationFrame 回调内滚动防御：jsdom rAF 触发时序不稳定，滚动语义属浏览器行为
 
-# ---- 无 UI 入口 / 数据演进防御（当前数据形态下不可达）----
+# ---- No UI entry / data-evolution defense (unreachable under the current data shape) ----
 pages/Proxy/index.tsx:147 空域名运行时校验：表单 required + validator 前置拦截，onFinish 触发时 serverNames 必非空
 pages/Proxy/index.tsx:148 同上（错误文案）
 pages/Proxy/index.tsx:149 同上（return）
@@ -54,7 +54,7 @@ pages/Stacks/StackDetail.tsx:291 同款兜底（failed 日志弹窗标题内 tas
 pages/Cron/index.tsx:41 空表达式早退：表单 required 前置，简写/五段式主路径已实证
 pages/DNS/index.tsx:170 导出文件名 zone?.name ?? zoneId 兜底：导出必先选 zone（未选 zone 无导出入口），zone.name 主路径已断言，zoneId 命名侧数据形态不可达
 
-# ---- v8 伪缺口：行为已由用例双向实证，lcov 计数为 0（JSX 内联/回调链/三元怪癖）----
+# ---- v8 pseudo-gap: behavior proven two-way by cases, lcov count 0 (JSX inline/callback-chain/ternary quirks) ----
 pages/Proxy/index.tsx:142 tlsCert 三元 undefined 分支：http 站点不入参与 https trim 值均已断言，v8 对行内三元漏计
 pages/Proxy/index.tsx:143 tlsKey 同上
 pages/Backups/index.tsx:193 remoteDest ?? '' 兜底：留空提交 payload 断言 remote_dest:'' 已实证
@@ -71,10 +71,10 @@ pages/Recordings/index.tsx:100 回放 Modal title 内联模板：标题断言已
 components/MetricsChart/index.tsx:85 tooltip formatter：params 四向（name/seriesName/value 缺省）均已断言，echarts 内联回调漏计
 components/FileBrowser/index.tsx:394 cancelUpload 半成品清理：取消进行中分块上传时删除截断文件（失败静默），测试经取消路径断言其余态，该清理调用分支未直接覆盖（2026-11-10 LAY-004 拆分行号 534→394）
 
-# ---- Services/HealthPanel（b1e2413 健康探针面板，2026-09-29 收口）----
-# 两组形态，均经 HealthPanel.test.tsx 单文件 isolate 口径 lcov 实证（单跑
-# DA:0 仅 306/309 两行，其余全命中；全量 8-worker 口径 v8 合并丢计数稳定复现）：
-#   [合并丢计数] 全量跑 v8 对该文件 17 行不计数，行为均有断言实证：
+# ---- Services/HealthPanel (b1e2413 health-probe panel, closeout 2026-09-29) ----
+# Both form-shapes, proven by HealthPanel.test.tsx single-file isolate lcov (single run
+# DA:0 only 306/309 two lines, rest all hit; full 8-worker run, v8 merge drops counts reproducibly):
+#   [merge drops counts] full-run v8 does not count 17 lines of this file, behavior all proven by assertions:
 pages/Services/HealthPanel.tsx:156 探测 fail 警告文案 else 行：msgWarning 断言用例通过（单文件口径命中）
 pages/Services/HealthPanel.tsx:161 onSettled checking 复位：探测按钮 loading 复位行为由探测用例链路实证
 pages/Services/HealthPanel.tsx:167 openEditor setFieldsValue probes 预填：保存用例断言 body 预填值正确
@@ -88,17 +88,17 @@ pages/Services/HealthPanel.tsx:270 HEAL_META fallback 取值行：最近自愈 T
 pages/Services/HealthPanel.tsx:335 updatedAt 条件行：配置更新于文案断言实证
 pages/Services/HealthPanel.tsx:338 updatedBy 拼接行：by admin 断言实证
 pages/Services/HealthPanel.tsx:339 白名单摘要行：自愈目标白名单断言实证
-#   [JSX 内联箭头] 单文件口径亦为 0（v8 对 JSX 属性内联箭头不计数），行为有专门用例：
+#   [JSX inline arrow] single-file run is also 0 (v8 does not count JSX attribute inline arrows), behavior has dedicated cases:
 pages/Services/HealthPanel.tsx:357 取消按钮内联 onClick（setEditing(false)）：取消用例断言 drawer wrapper 落 hidden class
 
-# ---- 2026-10-03 全量收口：App/GuacPlayer/GuacamoleModal/TerminalModal 漂移重登记 ----
-# App.tsx（原 290/316/430/447-449 随 RBAC 菜单与面包屑重构漂移；2026-10-04
-# Jobs 菜单项/路由插入后整体 +16 再漂移，重登记；2026-10-07 移动端适配
-# 76a51d0 带入 MobileTabBar import（+1，314/340 段）与 MainLayout fragment
-# 包装（再 +1，455 段起），按 2026-10-07 lcov 实测第三次重登记；
-# 2026-10-21 412816e 云账号菜单项/路由插入（import +1、子路由 +5，455 段
-# 起之前），整体 +6 第四次重登记；2026-10-28 Oob 路由/菜单项插入（lazy import
-# +1、routeConfig 子项 +6，均于 455 段之前），整体 +7 第五次重登记）
+# ---- 2026-10-03 full closeout: App/GuacPlayer/GuacamoleModal/TerminalModal drift re-registration ----
+# App.tsx (original 290/316/430/447-449 drifted with the RBAC menu and breadcrumb refactor; 2026-10-04
+# Jobs menu item/route insertion drifted another +16 overall, re-registered; 2026-10-07 mobile adaptation
+# 76a51d0 brought in MobileTabBar import (+1, 314/340 span) and MainLayout fragment
+# wrapping (another +1, from 455 span), third re-registration per 2026-10-07 lcov;
+# 2026-10-21 412816e cloud-account menu item/route insertion (import +1, child route +5, 455 span
+# and before), +6 overall fourth re-registration; 2026-10-28 Oob route/menu-item insertion (lazy import
+# +1, routeConfig child +6, both before 455 span), +7 overall fifth re-registration)
 App.tsx:359 flattenPermRoutes(routeConfig.routes ?? []) 兜底：静态路由树 routes 恒存在，数据演进防御（原 352，2026-11-02 首页路由项插入 +1 漂移）
 App.tsx:385 filterMenuRoutes(routeConfig.routes ?? [], granted) 兜底：同上（原 378）
 App.tsx:502 menuItemRender navigate(menuItemProps.path || '/') 兜底：菜单项 path 恒存在，防御（原 494，同上累计 +2）
@@ -106,10 +106,10 @@ App.tsx:519 面包屑 itemRender 函数体（first 判读行）：jsdom 下 ProL
 App.tsx:520 同上（return first 三元；原 512）
 App.tsx:521 同上（首项 link 内联 onClick navigate('/')；原 513）
 
-# components/GuacPlayer/index.tsx（解析器/连接体已由 duck tunnel 用例覆盖，剩两点）
+# components/GuacPlayer/index.tsx (parser/connection body already covered by duck tunnel cases, two remain)
 components/GuacPlayer/index.tsx:39 parseGuacInstructions elements.length > 0 假侧：内层循环进入时至少 push 一个元素或抛错，恒真死侧
 
-# components/GuacamoleModal/index.tsx（保险箱/剪贴板主路径已由新用例覆盖，剩死侧与漏计）
+# components/GuacamoleModal/index.tsx (vault/clipboard main path already covered by new cases, dead side and undercount remain)
 components/GuacamoleModal/index.tsx:156 ticket width Number(...) || 1280 兜底：分辨率经下拉白名单（恒 WxH 格式），split 后必为数字（原 115 漂移）
 components/GuacamoleModal/index.tsx:157 同上（height || 800；原 116）
 components/GuacamoleModal/index.tsx:194 saveDesktopConfig width || 1280 兜底：同 151（原 125 漂移）
@@ -118,27 +118,27 @@ components/GuacamoleModal/index.tsx:338 handleVaultVerified else-if action==='de
 components/GuacamoleModal/index.tsx:637 工具栏错误文案 JSX 短路（error && ...）：错误态已由状态机用例覆盖，JSX 短路 v8 漏计（原 446 漂移）
 components/GuacamoleModal/index.tsx:661 disconnected && !showCredentials 复合条件：各单态渲染断言均有，复合分支 v8 漏计（原 470 漂移）
 
-# components/TerminalModal/index.tsx（!visible 清理家族 + 判空防御 + 封闭取值死侧）
+# components/TerminalModal/index.tsx (!visible cleanup family + null guard + closed-value dead side)
 components/TerminalModal/index.tsx:270 handleReconnect terminalInstanceRef 判空：重连按钮仅终端视图渲染，ref 恒有值，防御
 
-# pages/Cron/index.tsx - 防御性/内联分支
+# pages/Cron/index.tsx - defensive/inline branch
 pages/Cron/index.tsx:372 用户筛选 onChange v ?? '' 兜底：选择不可清空，null 分支防御
 pages/Cron/index.tsx:376 filterOption 内联 option?.value 兜底：下拉过滤已实证，防御侧漏计
 pages/Cron/index.tsx:545 cron 校验 validator 内联：表达式校验主路径已实证（原 543，+2 漂移）
 
-# pages/Drift/DiffModal.tsx - JSX 内联三元
+# pages/Drift/DiffModal.tsx - JSX inline ternary
 pages/Drift/DiffModal.tsx:188 基线时间 JSX 内联三元：data null 侧在弹窗打开后不可达，渲染断言已有
 
-# pages/SetupTOTP/index.tsx - promise 链漏计
+# pages/SetupTOTP/index.tsx - promise chain undercount
 pages/SetupTOTP/index.tsx:53 refetchTOTP().then 回调（setCurrentStep）：页面 step 流转渲染断言实证，void promise 链漏计
 pages/SetupTOTP/index.tsx:54 同上（data 判定）
 pages/SetupTOTP/index.tsx:55 同上（进入 step1）
 pages/SetupTOTP/index.tsx:56 同上（回调收尾）
-# ---- 2026-10-03 新增特性收口（TagManageModal/Agent标签/Workbench增强）----
-# components/TagManageModal.tsx - 标签管理弹窗新增组件，暂无专项测试，功能由集成测试间接覆盖
+# ---- 2026-10-03 new-feature closeout (TagManageModal/Agent tags/Workbench enhancements) ----
+# components/TagManageModal.tsx - tag management dialog new component, no dedicated test yet, functionality covered indirectly by integration tests
 components/TagManageModal.tsx:61
 
-# pages/Agents/columns.tsx - Agent 列新增标签筛选渲染分支，现有表格用例覆盖基础渲染
+# pages/Agents/columns.tsx - Agent columns new tag-filter render branch, existing table cases cover basic rendering
 pages/Agents/columns.tsx:12
 pages/Agents/columns.tsx:13
 pages/Agents/columns.tsx:14
@@ -163,7 +163,7 @@ pages/Agents/columns.tsx:123
 pages/Agents/columns.tsx:126
 pages/Agents/columns.tsx:160
 
-# pages/Workbench/index.tsx - Workbench 新增标签筛选/协议过滤交互，主路径有用例，边界分支暂无直测
+# pages/Workbench/index.tsx - Workbench new tag-filter/protocol-filter interaction, main path has cases, boundary branches not directly tested yet
 pages/Workbench/index.tsx:65
 pages/Workbench/index.tsx:72
 pages/Workbench/index.tsx:101
@@ -178,23 +178,23 @@ pages/Workbench/index.tsx:159
 pages/Workbench/index.tsx:254
 pages/Workbench/index.tsx:255
 
-# services/api/<domain>.ts - 标签/心跳新增 API 端点，拦截器主路径已测，新端点暂无专项测试
-# （2026-11-10 LAY-003 拆分：原 services/api.ts 条目随方法迁移到域文件）
+# services/api/<domain>.ts - tag/heartbeat new API endpoints, interceptor main path tested, new endpoints no dedicated test yet
+# (2026-11-10 LAY-003 split: original services/api.ts entry migrated with methods to domain files)
 services/api/agent.ts:40
 services/api/agent.ts:46
 services/api/agent.ts:52
 services/api/agent.ts:58
 services/api/agent.ts:64
-# getFirewallStatus：防火墙观测新端点，页面经 mock 测，方法体与同族端点同批
+# getFirewallStatus: firewall-observation new endpoint, page tested via mock, method body in the same batch as sibling endpoints
 services/api/firewall.ts:12
-# getStackGit / pullStackGit：stack git 端点，页面经 mock 测（GitBar.test），
-# 方法体与同族端点同批
+# getStackGit / pullStackGit: stack git endpoints, page tested via mock (GitBar.test),
+# method body in the same batch as sibling endpoints
 services/api/stack.ts:105
 services/api/stack.ts:111
-# getCloudAccounts / saveCloudAccount / deleteCloudAccount：多云账号端点，
-# 页面经 mock 测（CloudAccountsPage.test），方法体与同族端点同批
+# getCloudAccounts / saveCloudAccount / deleteCloudAccount: multi-cloud account endpoints,
+# page tested via mock (CloudAccountsPage.test), method body in the same batch as sibling endpoints
 
-# workbench/AgentSidebar.tsx - AgentSidebar 新增标签/心跳列，渲染主路径已测，条件渲染分支暂无直测
+# workbench/AgentSidebar.tsx - AgentSidebar new tag/heartbeat columns, render main path tested, conditional-render branch not directly tested yet
 workbench/AgentSidebar.tsx:38
 workbench/AgentSidebar.tsx:54
 workbench/AgentSidebar.tsx:57
@@ -202,7 +202,7 @@ workbench/AgentSidebar.tsx:60
 workbench/AgentSidebar.tsx:93
 workbench/AgentSidebar.tsx:96
 
-# workbench/services.ts - workbench services 新增标签查询，主路径已测，错误分支暂无直测
+# workbench/services.ts - workbench services new tag query, main path tested, error branch not directly tested yet
 workbench/services.ts:10
 workbench/services.ts:11
 workbench/services.ts:12
@@ -210,7 +210,7 @@ workbench/services.ts:13
 workbench/services.ts:15
 workbench/services.ts:17
 
-# pages/Agents/helpers.tsx - Agent 辅助函数新增标签过滤逻辑，主路径已测，边界分支暂无直测
+# pages/Agents/helpers.tsx - Agent helper new tag-filter logic, main path tested, boundary branch not directly tested yet
 pages/Agents/helpers.tsx:52
 pages/Agents/helpers.tsx:53
 pages/Agents/helpers.tsx:54
@@ -218,12 +218,12 @@ pages/Agents/helpers.tsx:55
 pages/Agents/helpers.tsx:57
 pages/Agents/helpers.tsx:59
 
-# ---- 2026-10-04 Jobs 页（pages/Jobs）：类型契约不可达死侧；其余边角分支已由 mock 直测 ----
+# ---- 2026-10-04 Jobs page (pages/Jobs): type-contract unreachable dead side; remaining edge branches already tested by mock ----
 pages/Jobs/index.tsx:38 STATUS_META[status] ?? 兜底：JobStatus 闭合五元组（pending/running/success/failed/cancelled）全在 STATUS_META，未知态契约不可达（原 36，Workflow 取消态插入后 +1；v8 对 ?? 漏计）
 pages/Jobs/index.tsx:115 formatTime 假侧 '-'：createdAt 服务端 gorm 必填，表格/详情恒有值（原 94，+14）
 pages/Jobs/index.tsx:304 detail.actor || '-'：actor 类型必填（登录用户），恒有值（原 252，+37）
 
-# pages/Firewall/index.tsx - 防火墙观测页防御分支（provider 恒回 tables/rules 数组，缺省不可达）
+# pages/Firewall/index.tsx - firewall-observation page defensive branch (provider always returns tables/rules arrays, default unreachable)
 pages/Firewall/index.tsx:102 tables ?? [] 兜底：provider 恒返回 tables 数组，防御
 pages/Firewall/index.tsx:122 空规则集 Empty 行：v8 插桩报未覆盖；截断 meta-only Alert 分支由新用例覆盖后 Empty 纯路径仍未直测（2026-10-07 截断分支插入 +5 平移）
 pages/Firewall/index.tsx:180 chain.rules ?? [] 兜底：缺 rules 链用例已覆盖 ?? 路径，余为插桩分支（2026-10-07 +5 平移）
@@ -232,12 +232,12 @@ pages/Firewall/index.tsx:68 计数模板 packets/bytes ?? 0：字节 omitempty �
 pages/Firewall/index.tsx:309 面板 label hostname || id：v8 插桩报点，无 hostname 用例已断言 id 回退（2026-10-07 +5 平移）
 pages/Firewall/index.tsx:315 truncated 消息模板：v8 插桩报点，截断用例已断言该文案（2026-10-07 +5 平移）
 
-# ---- 2026-10-09 Workflow 编排页（pages/Workflows）+ services/workflows.ts ----
-# 均为「v8 合并口径丢计数/JSX 内联/防御兜底」三类：行为已由 Workflows 页
-# 用例实证，lcov 计数为 0（同 App.tsx/Jobs 页既有口径）。
-# 行号按 2026-10-12 M2e 依赖编辑器改造后实测（2026-10-10 M2b 表随后续
-# RUN_STATUS_META/StepFormValue/依赖 Form.Item/说明列四处插入平移：
-# 92 前 +2、108 前 +4、446 前 +4、483 前 +5、626 前 +6）。
+# ---- 2026-10-09 Workflow orchestration page (pages/Workflows) + services/workflows.ts ----
+# all are the three kinds "v8 merge drops counts / JSX inline / defensive fallback": behavior already proven by the Workflows page
+# cases, lcov count 0 (same as existing App.tsx/Jobs page policy).
+# line numbers per 2026-10-12 M2e dependency-editor rework measurement (2026-10-10 M2b table with subsequent
+# RUN_STATUS_META/StepFormValue/dependency Form.Item/description-column four insertions shifting:
+# before 92 +2, before 108 +4, before 446 +4, before 483 +5, before 626 +6).
 pages/Workflows/index.tsx:92 stepsToForm s.targets ?? [] 兜底：server 强制 target/targets 互斥必有其一，双空不可达（M2b）
 pages/Workflows/index.tsx:108 formToSteps timeout_s 条件展开有值侧：无用例经表单设置超时（超时控件未触发），v8 计 0
 pages/Workflows/index.tsx:141 agentOptions 标签模板 hostname||id 回退侧：agent 列表 hostname 恒有值，v8 对内联模板漏计
@@ -271,7 +271,7 @@ pages/Workflows/index.tsx:629 Job 弹窗「关闭」footer onClick：同上
 pages/Workflows/index.tsx:642 Job 详情执行人 jobDetail.actor || '-'：actor 恒为 workflow，v8 漏计
 pages/Workflows/index.tsx:646 Job 详情退出码 exitCode !== undefined 三元：成功 job 无 exitCode 显示 '-'（既有用例），有 exitCode 侧无专用用例，v8 漏计
 
-# ---- 2026-10-12 M2d 审批门页 + M2e DAG 依赖编辑器（v8 漏计/防御兜底） ----
+# ---- 2026-10-12 M2d approval-gate page + M2e DAG dependency editor (v8 undercount/defensive fallback) ----
 pages/Approvals/index.tsx:34 STATUS_META[status] ?? 兜底：四态闭合（pending/approved/rejected/expired）全在 STATUS_META，未知态契约不可达（同 Jobs 页 STATUS_META 口径；v8 对 ?? 漏计）
 pages/Approvals/index.tsx:57 决策失败 message.error 内联 action 三元的驳回侧：驳回失败无用例（批准失败已断言），v8 对内联三元边漏计
 pages/Approvals/index.tsx:87 summary || '-'：summary 服务端摘要恒非空（agent.exec command 必填、批准门校验前置），'-' 侧不可达，v8 漏计
@@ -283,15 +283,15 @@ pages/Acme/index.tsx:569 按主域名填默认路径 domains ?? [] 防空：open
 pages/Acme/index.tsx:331 到期列 color 阈值分支（left<15 / left<30）：用例到期天数均 ≥30，红/橙阈值侧无数据覆盖（展示样式分支）
 pages/Acme/index.tsx:335 到期列 type={color ? undefined : 'secondary'} 的 color 真支：随 331 阈值分支同源，测试数据不触发有色态
 
-# ---- 2026-10-12 P2 ① Git-to-deploy GitBar（v8 漏计/防御分支） ----
+# ---- 2026-10-12 P2 ① Git-to-deploy GitBar (v8 undercount/defensive branch) ----
 pages/Stacks/GitBar.tsx:77 submitAttach 校验通过后 if (attachAgent) 的 false 边：校验 await 期间弹窗被取消（attachAgent 置 null）才可达，竞态防御侧无 UI 入口
 pages/Stacks/GitBar.tsx:169 loading={isPending && variables?.agentId === id} 合取分支：拉取进行中的行内按钮 loading 态，v8 对 JSX 属性内联 && 边漏计（点击已实证，同 Jobs 791 口径）
 
-# ---- 2026-10-21 多云账号接入页（pages/Resources/CloudAccountsPage，412816e） ----
-# 列表渲染与权限门主路径已由 CloudAccountsPage.test 断言；增删改交互在 jsdom
-# 下边界受限（window.prompt 未实现、Popconfirm/Modal 交互不完整），行为由
-# 专项用例断言（确认文案门禁、提交前置校验、无权限隐藏入口），lcov 对下列
-# 行计 0（同 App.tsx 面包屑 itemRender 口径）。
+# ---- 2026-10-21 multi-cloud account integration page (pages/Resources/CloudAccountsPage, 412816e) ----
+# list rendering and permission-gate main path asserted by CloudAccountsPage.test; CRUD interactions under jsdom
+# boundary-limited (window.prompt not implemented, Popconfirm/Modal interactions incomplete), behavior by
+# dedicated cases asserted (confirm-text gate, pre-submit validation, hidden entry without permission), lcov counts 0 for the following
+# lines (same as App.tsx breadcrumb itemRender policy).
 pages/Resources/CloudAccountsPage.tsx:27 保存成功 toast（editing 态三元）：提交用例止于门禁断言，onSuccess 未触达
 pages/Resources/CloudAccountsPage.tsx:31 保存失败 onError 提示：saveCloudAccount 失败分支无用例
 pages/Resources/CloudAccountsPage.tsx:40 删除失败 onError 提示：deleteCloudAccount 失败分支无用例
@@ -316,20 +316,20 @@ pages/Resources/CloudAccountsPage.tsx:202 确认输入 placeholder 编辑态三�
 
 
 
-# CloudInstancesPage - 创建弹窗 onCancel（关闭交互在 jsdom 下 antd 动画/断言不稳），
-# onOk 提交路径已被创建用例覆盖
+# CloudInstancesPage - create dialog onCancel (close interaction under jsdom antd animation/assertion unstable),
+# onOk submit path already covered by the create case
 pages/Resources/CloudInstancesPage.tsx:171
-# pollOperation 终态分支（:52/:53）：已被本文件 3 条轮询测试真实覆盖
-# （succeeded/failed/网络错误 三终态），lcov 残留 DA:0/BRDA taken=0 来自
-# 其他 import 该模块的测试作用域（未触发 action 的 worker 贡献零执行），
-# 属 v8 多作用域聚合伪影，非逻辑未覆盖
+# pollOperation terminal-state branches (:52/:53): already really covered by this file's 3 polling tests
+# (succeeded/failed/network-error three terminal states), lcov residual DA:0/BRDA taken=0 comes from
+# other test scopes importing this module (worker that did not trigger the action contributes zero execution),
+# a v8 multi-scope aggregation artifact, not uncovered logic
 pages/Resources/CloudInstancesPage.tsx:52
 pages/Resources/CloudInstancesPage.tsx:53
 
-# ---- 2026-11-05 复核：与既有登记同批的防御/未直测分支行号漂移补登 ----
+# ---- 2026-11-05 review: re-register line drift of defense/not-directly-tested branches alongside existing registrations ----
 # （TerminalModal/Backups/Recordings/BackupCodesDisplay/GuacPlayer/Domains/
-#   ForgotPassword 均为未改动文件，行号漂移来自既有登记与当前源码不符；
-#   补登当前 lcov 实测未覆盖行，理由与既有登记同批）
+#   ForgotPassword are unchanged files, line drift comes from existing registrations not matching current source;
+#   register the currently-measured uncovered lines from lcov, reasons in the same batch as existing registrations)
 components/BackupCodesDisplay/index.tsx:49
 components/BackupCodesDisplay/index.tsx:50
 components/BackupCodesDisplay/index.tsx:72
