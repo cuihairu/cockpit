@@ -4,9 +4,9 @@ import { message } from 'antd'
 import { useSettings } from './useSettings'
 import type { UserInfo } from '@/types'
 
-// useSettings：用户信息拉取与 localStorage 降级（缺省字段/无用户名）、
-// 保存设置（null 剔除、缺省回退 context 现值、失败透出）、禁用 TOTP 全分支
-// （位数拦截、成功翻转、userInfo 为空跳过翻转、失败透出）
+// useSettings: user-info fetch and localStorage fallback (default fields/no username),
+// saving settings (null stripped, defaults fall back to current context values, failures surfaced), disabling TOTP across all branches
+// (digit-count guard, success flip, userInfo-null skip-flip, failure surfaced)
 
 const apiMock = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),

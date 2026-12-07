@@ -16,7 +16,7 @@ vi.mock('axios', () => {
 
 import axios from 'axios'
 
-// jsdom 的 location 不可直接赋 href，整体替换为可写对象
+// jsdom's location does not allow assigning href directly; replace it wholesale with a writable object
 const locationStub = { href: '' }
 vi.stubGlobal('location', locationStub)
 import {
@@ -29,8 +29,8 @@ import {
 
 const mockInstance = axios.create() as unknown as Record<'get' | 'post' | 'put' | 'delete', ReturnType<typeof vi.fn>>
 
-// 模块加载期的 interceptors.use 记录在 vitest mock 环境下不可靠；
-// resetModules 重放模块注册可稳定拿到 handler
+// interceptors.use recorded during module load is unreliable under the vitest mock;
+// resetModules replays module registration to reliably obtain the handler
 async function captureInterceptors() {
   vi.resetModules()
   await import('./remote')
@@ -129,7 +129,7 @@ describe('remote 凭据保险箱', () => {
     const { verifyVault, hasVaultToken, saveVaultCredential, deleteVaultCredential, listVaultCredentials } =
       await import('./remote')
 
-    // vi.resetModules（拦截器测试）后模块态已重置——先确认为空
+    // after vi.resetModules (interceptor tests) module state has been reset -- confirm it is empty first
     expect(hasVaultToken()).toBe(false)
 
     mockInstance.post.mockResolvedValue({ token: 'vt-9', expires_at: '2026-01-01T00:00:00Z' })
@@ -157,8 +157,8 @@ describe('remote 凭据保险箱', () => {
     })
   })
 
-  // 二次验证前的 vault 调用不带 X-Vault-Token（vaultHeaders 空值侧），
-  // 且 list 响应缺 data 时兜底空数组（?? [] 分支）
+  // vault calls before second-factor verification carry no X-Vault-Token (vaultHeaders empty side),
+  // and when the list response lacks data it falls back to an empty array (?? [] branch)
   it('未二次验证时 vault 头为空对象；list 缺 data 兜底空数组', async () => {
     vi.resetModules()
     const { saveVaultCredential: save, listVaultCredentials: list, hasVaultToken } =

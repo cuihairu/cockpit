@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { HeartbeatBar } from './index'
 import type { ProbeResult } from '@/types'
 
-// HeartbeatBar：心跳条可视化——loading/空态/槽位填充/颜色语义/倒序反转
+// HeartbeatBar: heartbeat bar visualization—loading/empty state/slot fill/color semantics/reverse order
 
 const mk = (id: string, status: string, overrides: Partial<ProbeResult> = {}): ProbeResult => ({
   id, resourceType: 'site', resourceId: 'r1', name: 'n',
@@ -29,18 +29,18 @@ describe('HeartbeatBar', () => {
     const { container } = render(<HeartbeatBar results={results} slots={5} />)
     const dots = cells(container)
     expect(dots).toHaveLength(5)
-    // 前 3 个空槽；数据左旧右新（倒序传入 → down 旧在左、up 新在右）
+    // first 3 empty slots; data left old right new (passed in reverse → down old on left, up new on right)
     expect(dots[0].style.background).toContain('rgba(128, 128, 128, 0.25)')
-    expect(dots[3].style.background).toBe('rgb(255, 77, 79)') // down 红（旧）
-    expect(dots[4].style.background).toBe('rgb(82, 196, 26)') // up 绿（新）
+    expect(dots[3].style.background).toBe('rgb(255, 77, 79)') // down red (old)
+    expect(dots[4].style.background).toBe('rgb(82, 196, 26)') // up green (new)
   })
 
   it('未知状态用灰色；degraded 橙（左旧右新）', () => {
     const results = [mk('1', 'degraded'), mk('2', 'weird-status')]
     const { container } = render(<HeartbeatBar results={results} />)
     const dots = cells(container)
-    expect(dots[dots.length - 2].style.background).toBe('rgb(191, 191, 191)') // weird 旧
-    expect(dots[dots.length - 1].style.background).toBe('rgb(250, 173, 20)') // degraded 新
+    expect(dots[dots.length - 2].style.background).toBe('rgb(191, 191, 191)') // weird old
+    expect(dots[dots.length - 1].style.background).toBe('rgb(250, 173, 20)') // degraded new
   })
 
   it('只取最近 slots 条（超量截断）', () => {

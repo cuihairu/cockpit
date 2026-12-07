@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Cron from './index'
 import type { Agent } from '@/types'
 
-// Cron：主机/目标用户两级选择、任务表三态下次触发、启停与删除、
-// 新建/编辑表单（名称/表达式/命令校验）、RBAC 裁剪、systemd timer 过滤
+// Cron: host/target-user two-level selection, task table next-trigger in three states, enable-toggle and delete,
+// create/edit form (name/expression/command validation), RBAC trimming, systemd timer filtering
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -44,7 +44,7 @@ const agents = [
 
 const jobs = [
   { name: 'backup', schedule: '0 3 * * *', command: '/opt/backup.sh', enabled: true, next_run: 1760000000 },
-  // @reboot + enabled：下次触发显示「开机时」（!enabled 分支优先级更高）
+  // @reboot + enabled: next trigger shows "At boot-up" (!enabled branch has higher priority)
   { name: 'cleanup', schedule: '@reboot', command: 'rm -f /tmp/x', enabled: true },
   { name: 'rotate', schedule: '0 5 * * *', command: 'logrotate', enabled: false },
 ]
@@ -82,7 +82,7 @@ const btnIn = (row: HTMLTableRowElement, label: string) =>
   Array.from(row.querySelectorAll('button')).find((b) =>
     new RegExp(label.split('').join('\\s*')).test(b.textContent || ''))
 
-// getByLabelText 可能直接命中 input/textarea 本身（antd Form label htmlFor 关联）
+// getByLabelText may hit the input/textarea itself directly (antd Form label htmlFor association)
 const fieldEl = (label: string, tag: 'input' | 'textarea' = 'input') => {
   const el = screen.getByLabelText(label)
   return (el.matches(tag) ? el : el.querySelector(tag)!) as HTMLInputElement
@@ -137,7 +137,7 @@ describe('Cron', () => {
     renderPage()
     await selectAgent('cron-01')
     expect(await screen.findByText('backup')).toBeInTheDocument()
-    // AutoComplete 的 placeholder 渲染在 span 上，从它定位内部 input
+    // AutoComplete's placeholder renders on a span; locate the inner input through it
     const userSelect = screen.getByText('当前用户', { selector: '.ant-select-selection-placeholder' })
       .closest('.ant-select')!
     fireEvent.change(userSelect.querySelector('input')!, { target: { value: 'root' } })
@@ -196,26 +196,26 @@ describe('Cron', () => {
     expect(await screen.findByText('backup')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
     await modalTitle('新建任务')
-    // 表达式非法：4 字段
+    // invalid expression: 4 fields
     fireEvent.change(fieldEl('任务名称'), { target: { value: 'job1' } })
     fireEvent.change(fieldEl('表达式'), { target: { value: '0 3 * *' } })
     fireEvent.change(fieldEl('命令', 'textarea'), { target: { value: 'echo hi' } })
     modalOk()
     expect(await screen.findByText('需要 5 个字段（分 时 日 月 周）')).toBeInTheDocument()
-    // 分钟越界
+    // minute out of range
     fireEvent.change(fieldEl('表达式'), { target: { value: '60 * * * *' } })
     modalOk()
     expect(await screen.findByText(/超出范围 \[0,59\]/)).toBeInTheDocument()
-    // 非法简写
+    // invalid shorthand
     fireEvent.change(fieldEl('表达式'), { target: { value: '@sometimes' } })
     modalOk()
     expect(await screen.findByText('不支持的简写 @sometimes')).toBeInTheDocument()
-    // 命令带换行
+    // command with newline
     fireEvent.change(fieldEl('表达式'), { target: { value: '@hourly' } })
     fireEvent.change(fieldEl('命令', 'textarea'), { target: { value: 'echo a\nb' } })
     modalOk()
     expect(await screen.findByText(/命令不能包含换行/)).toBeInTheDocument()
-    // 合法提交
+    // valid submission
     fireEvent.change(fieldEl('命令', 'textarea'), { target: { value: 'echo ok' } })
     modalOk()
     await waitFor(() =>
@@ -257,7 +257,7 @@ describe('Cron', () => {
     expect(await screen.findByText('logrotate.timer')).toBeInTheDocument()
     expect(screen.getByText('Rotate logs')).toBeInTheDocument()
     expect(screen.getByText('daily')).toBeInTheDocument()
-    // 空值兜底行
+    // fallback row for empty values
     expect(within(rowOf('mnt-data.timer')).getAllByText('-').length).toBeGreaterThanOrEqual(3)
     fireEvent.change(screen.getByPlaceholderText('按 unit 或描述过滤'), { target: { value: 'logrotate' } })
     await waitFor(() => expect(screen.queryByText('mnt-data.timer')).not.toBeInTheDocument())
@@ -270,13 +270,13 @@ describe('Cron', () => {
     expect(await screen.findByText('backup')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
     await modalTitle('新建任务')
-    // */0：步长 <1 → 第 1 字段步长非法
+    // */0: step <1 -> field 1 step is invalid
     fireEvent.change(fieldEl('任务名称'), { target: { value: 'job2' } })
     fireEvent.change(fieldEl('表达式'), { target: { value: '*/0 * * * *' } })
     fireEvent.change(fieldEl('命令', 'textarea'), { target: { value: 'echo hi' } })
     modalOk()
     expect(await screen.findByText('第 1 字段步长非法：/0')).toBeInTheDocument()
-    // 常用预设选择 → 表达式回填
+    // common preset selection -> expression filled back
     const presetItem = Array.from(document.querySelectorAll('.ant-form-item')).find(
       (el) => el.textContent?.includes('常用预设'))!
     fireEvent.mouseDown(presetItem.querySelector('.ant-select-selector')!)
@@ -299,21 +299,21 @@ describe('Cron', () => {
     await modalTitle('新建任务')
     fireEvent.change(fieldEl('任务名称'), { target: { value: 'job9' } })
     fireEvent.change(fieldEl('命令', 'textarea'), { target: { value: 'echo hi' } })
-    // 字段格式非法（正则不匹配）
+    // invalid field format (regex mismatch)
     fireEvent.change(fieldEl('表达式'), { target: { value: '0 3 * * a!' } })
     modalOk()
     expect(await screen.findByText('第 5 字段格式非法：a!')).toBeInTheDocument()
-    // 步长超过字段上限（分钟 hi=59）
+    // step exceeds field max (minutes hi=59)
     fireEvent.change(fieldEl('表达式'), { target: { value: '*/61 * * * *' } })
     modalOk()
     expect(await screen.findByText('第 1 字段步长非法：/61')).toBeInTheDocument()
-    // range 语法合法：直接提交成功
+    // range syntax valid: submits directly
     fireEvent.change(fieldEl('表达式'), { target: { value: '10-20 * * * *' } })
     modalOk()
     await waitFor(() =>
       expect(apiMock.applyCronJob).toHaveBeenCalledWith('ag-cron',
         expect.objectContaining({ schedule: '10-20 * * * *' }), undefined))
-    // 合法步长：提交成功
+    // valid step: submission succeeds
     fireEvent.change(fieldEl('表达式'), { target: { value: '*/15 * * * *' } })
     modalOk()
     await waitFor(() =>
@@ -322,7 +322,7 @@ describe('Cron', () => {
   })
 
   it('列表边界：空 hostname、未检测 crontab 标注、无 next_run、status 空用户、外部计数缺省、timer 无描述', async () => {
-    // capabilities 缺失（undefined）的 agent：?? [] 兜底
+    // agent with missing (undefined) capabilities: ?? [] fallback
     const noCap = mkAgent('ag-nocap', 'nocap', ['files']) as unknown as Record<string, unknown>
     delete noCap.capabilities
     apiMock.getAgents.mockResolvedValue([...agents, mkAgent('ag-nohost', '', ['cron']), noCap as unknown as Agent])
@@ -335,7 +335,7 @@ describe('Cron', () => {
     renderPage()
     await selectAgent('cron-01')
     expect(await screen.findByText('backup')).toBeInTheDocument()
-    // 空 hostname 的 agent 在主机下拉显示 id；plain 显示「未检测到 crontab」且被禁用
+    // agent with empty hostname shows its id in the host dropdown; plain shows "no crontab detected" and is disabled
     const hostSelect = Array.from(document.querySelectorAll('.ant-select')).find(
       (s) => s.textContent === 'cron-01')
     fireEvent.mouseDown(hostSelect!.querySelector('.ant-select-selector')!)
@@ -345,19 +345,19 @@ describe('Cron', () => {
       (el.textContent ?? '').includes('未检测到 crontab'))
     expect(plainOpts[0]!.classList).toContain('ant-select-item-option-disabled')
     fireEvent.click(document.body)
-    // enabled 且非 @reboot 且无 next_run → '-'
+    // enabled and not @reboot and no next_run -> '-'
     expect(rowOf('nextra').textContent).toContain('-')
-    // status.user 为空 → 运行用户显示 '—'；无 externalCount → 共 0 行
+    // empty status.user -> running user shows '—'; no externalCount -> 0 lines total
     expect(await screen.findByText('—')).toBeInTheDocument()
     await waitFor(() =>
       expect(document.body.textContent).toContain('共 0 行非空条目'))
-    // timer 无 description 字段：搜 unit 不含的 'logs' 强制评估 ?? '' 右侧；
-    // 或按 unit 关键字过滤仍命中
+    // timer without description field: search 'logs' not in unit to force evaluating the right side of ?? '';
+    // or filter by unit keyword still matches
     fireEvent.click(screen.getByText(/systemd 定时器（只读，共 3 个）/))
     expect(await screen.findByText('orph.timer')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('按 unit 或描述过滤'), { target: { value: 'logs' } })
     await waitFor(() => expect(screen.queryByText('orph.timer')).not.toBeInTheDocument())
-    expect(screen.getByText('logrotate.timer')).toBeInTheDocument() // description 命中
+    expect(screen.getByText('logrotate.timer')).toBeInTheDocument() // description match
     fireEvent.change(screen.getByPlaceholderText('按 unit 或描述过滤'), { target: { value: 'orph' } })
     await waitFor(() => expect(screen.queryByText('logrotate.timer')).not.toBeInTheDocument())
     expect(screen.getByText('orph.timer')).toBeInTheDocument()
@@ -368,10 +368,10 @@ describe('Cron', () => {
     renderPage()
     await selectAgent('cron-01')
     expect(await screen.findByText('backup')).toBeInTheDocument()
-    // 已禁用的 rotate → 启用：'已启用' 分支
+    // disabled rotate -> enable: 'enabled' branch
     fireEvent.click(rowOf('rotate').querySelector('.ant-switch')!)
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('任务 rotate 已启用'))
-    // 选目标用户后新建 → 成功文案带用户名
+    // create after selecting target user -> success text includes the username
     const userSelect = screen.getByText('当前用户', { selector: '.ant-select-selection-placeholder' })
       .closest('.ant-select')!
     fireEvent.change(userSelect.querySelector('input')!, { target: { value: 'root' } })
@@ -397,11 +397,11 @@ describe('Cron', () => {
     expect(await screen.findByText(/将从 crontab 移除 backup/)).toBeInTheDocument()
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('删除失败'))
-    // 编辑弹窗取消 → 关闭
+    // cancel edit modal -> closes
     fireEvent.click(btnIn(rowOf('backup'), '编辑')!)
     await modalTitle('编辑任务 backup')
     fireEvent.click(document.querySelector('.ant-modal-footer .ant-btn:not(.ant-btn-primary)')!)
-    // jsdom 无过渡动画不做 DOM 消失断言；行为验证：重开编辑仍正常回填
+    // jsdom has no transition animation, so no DOM-disappearance assertion; behavior check: reopening edit still fills correctly
     fireEvent.click(btnIn(rowOf('backup'), '编辑')!)
     await modalTitle('编辑任务 backup')
     expect((fieldEl('任务名称') as HTMLInputElement).value).toBe('backup')

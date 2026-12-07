@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message } from 'antd'
 import CleanupOfflineButton from './CleanupOfflineButton'
 
-// 清理离线 agent：阈值自由填（30m/2h/7d）+ 留空默认全清 + 口径旁注；
-// 格式无效禁用确认；取消不发起请求；失败 message.error 且弹窗保留
+// Clean up offline agents: free-form threshold (30m/2h/7d) + blank defaults to clearing all + scope annotation;
+// invalid format disables confirm; cancel sends no request; failure shows message.error and keeps the modal open
 
 const apiMock = vi.hoisted(() => ({ cleanupAgents: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -40,7 +40,7 @@ describe('CleanupOfflineButton', () => {
   it('留空 = 默认全清：确认后不带阈值调用、回报数量并触发刷新、弹窗关闭', async () => {
     apiMock.cleanupAgents.mockResolvedValue({ status: 'ok', removed: ['a', 'b'], count: 2 })
     renderButton()
-    // 按钮旁注默认「全部离线」
+    // the button annotation defaults to "All offline"
     expect(screen.getByText('全部离线')).toBeInTheDocument()
 
     openModal()
@@ -49,7 +49,7 @@ describe('CleanupOfflineButton', () => {
     await waitFor(() => expect(apiMock.cleanupAgents).toHaveBeenCalledWith({}))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('已清理 2 台离线 Agent'))
     expect(onCleaned).toHaveBeenCalled()
-    // 成功后弹窗关闭（jsdom 无过渡终点事件，按离场态断言）
+    // after success the modal closes (jsdom has no transition-end event, so assert on the leaving state)
     await waitFor(() =>
       expect(document.querySelector('.ant-modal')?.className).toContain('ant-zoom-leave'))
   })
@@ -59,7 +59,7 @@ describe('CleanupOfflineButton', () => {
     openModal()
     fireEvent.change(screen.getByPlaceholderText(/留空 = 全部离线/), { target: { value: '2h' } })
     expect(screen.getByText('当前口径：离线超过 2 小时')).toBeInTheDocument()
-    // 旁注在弹窗外实时同步
+    // the annotation syncs live outside the modal too
     expect(screen.getByText('离线超过 2 小时')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /确认清理/ }))
     await waitFor(() => expect(apiMock.cleanupAgents).toHaveBeenCalledWith({ thresholdMinutes: 120 }))
@@ -81,7 +81,7 @@ describe('CleanupOfflineButton', () => {
     expect(screen.getByText(/格式无效：支持 30m/)).toBeInTheDocument()
     expect(screen.getByText('口径无效')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /确认清理/ })).toBeDisabled()
-    // 无效口径下回车也不触发
+    // Enter with an invalid scope also does not trigger
     fireEvent.keyDown(screen.getByPlaceholderText(/留空 = 全部离线/), { key: 'Enter' })
     expect(apiMock.cleanupAgents).not.toHaveBeenCalled()
   })
@@ -89,7 +89,7 @@ describe('CleanupOfflineButton', () => {
   it('取消关闭弹窗且不发起请求', async () => {
     renderButton()
     openModal()
-    // 默认 locale 下取消按钮文案为 Cancel，按 footer 非 primary 按钮定位（同 DNS 用例）
+    // under the default locale the cancel button text is Cancel, so locate it by the footer non-primary button (same as the DNS case)
     fireEvent.click(document.querySelector('.ant-modal-footer .ant-btn:not(.ant-btn-primary)')!)
     await waitFor(() =>
       expect(document.querySelector('.ant-modal')?.className).toContain('ant-zoom-leave'))

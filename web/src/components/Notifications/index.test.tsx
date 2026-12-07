@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NotificationDropdown from './index'
 import type { Alert } from './index'
 
-// NotificationDropdown：通知中心——展开拉取/已读/全部已读/清空/失败静默
+// NotificationDropdown: notification center -- expand-fetch/read/all-read/clear/fail-silent
 
 const apiMock = vi.hoisted(() => ({
   getAlerts: vi.fn(),
@@ -19,7 +19,7 @@ const alert = (overrides: Partial<Alert> = {}): Alert => ({
 
 const open = async () => {
   fireEvent.click(document.querySelector('.ant-dropdown-trigger')!)
-  // 菜单渲染在 portal
+  // the menu renders in a portal
   await screen.findByText('通知中心')
 }
 
@@ -45,7 +45,7 @@ describe('NotificationDropdown', () => {
     expect(screen.getAllByText('cpu 90%').length).toBe(2)
     expect(screen.getByText('warning')).toBeInTheDocument()
     expect(screen.getByText('error')).toBeInTheDocument()
-    // 未读徽标 1
+    // unread badge 1
     expect(document.querySelector('.ant-badge-count')?.textContent).toBe('1')
   })
 
@@ -56,12 +56,12 @@ describe('NotificationDropdown', () => {
     const item = (await screen.findAllByText('CPU 高'))[0].closest('.ant-list-item')!
     fireEvent.click(item)
     await waitFor(() => expect(apiMock.markAlertRead).toHaveBeenCalledWith('a1'))
-    // map 命中项置 read，未命中项原样保留
+    // map sets read on the matched item, keeps unmatched items as-is
     await waitFor(() => expect(document.querySelector('.ant-badge-count')?.textContent).toBe('1'))
   })
 
   it('「全部已读」标记所有；「清空」清列表', async () => {
-    // 仅首次拉取有数据；清空后重新展开回落到 beforeEach 的空数据
+    // only the first fetch has data; reopening after clear falls back to beforeEach's empty data
     apiMock.getAlerts.mockResolvedValueOnce({ data: [alert(), alert({ id: 'a2' })] })
     render(<NotificationDropdown />)
     await open()
@@ -69,7 +69,7 @@ describe('NotificationDropdown', () => {
     fireEvent.click(screen.getByText('全部已读'))
     await waitFor(() => expect(apiMock.markAllAlertsRead).toHaveBeenCalledTimes(1))
     fireEvent.click(screen.getByText('清空'))
-    // 点菜单项 Dropdown 收起，重新展开验证空态
+    // clicking a menu item collapses the Dropdown; reopen to verify the empty state
     await open()
     expect(await screen.findByText('暂无通知')).toBeInTheDocument()
   })
@@ -113,7 +113,7 @@ describe('NotificationDropdown', () => {
     await waitFor(() => expect(apiMock.markAlertRead).toHaveBeenCalledWith('a1'))
     fireEvent.click(screen.getByText('全部已读'))
     await waitFor(() => expect(apiMock.markAllAlertsRead).toHaveBeenCalledTimes(1))
-    // 失败后列表仍在（未误清空）
+    // list still present after failure (not wrongly cleared)
     expect(screen.getAllByText('CPU 高').length).toBeGreaterThan(0)
   })
 

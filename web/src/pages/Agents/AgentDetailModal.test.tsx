@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { AgentDetailModal } from './AgentDetailModal'
 import type { Agent } from '@/types'
 
-// AgentDetailModal：Descriptions 详情 + LabelsDisplay 分支 + 远程服务卡片透传
-// （RemoteServicesCard 有独立测试，mock 成透传桩）
+// AgentDetailModal: Descriptions detail + LabelsDisplay branches + remote service card passthrough
+// (RemoteServicesCard has independent tests, mocked as a passthrough stub)
 
 const onConnect = vi.fn()
 
@@ -75,7 +75,7 @@ describe('AgentDetailModal', () => {
 
   it('标签三分支：字符串/布尔/数组', () => {
     renderModal()
-    // Tag 内 strong 与值文本分节点，用包含匹配锚定 Tag 元素
+    // the Tag's strong and value text are split into separate nodes, anchor the Tag element via a contains-match
     const tagText = (name: string) =>
       screen.getByText((_, el) => !!el?.closest('.ant-tag') && el.textContent === name)
     expect(tagText('env: prod')).toBeInTheDocument()
@@ -91,7 +91,7 @@ describe('AgentDetailModal', () => {
 
   it('空标签显示占位符', () => {
     renderModal({ agent: { ...agent, labels: {} } as Agent })
-    // 标签 Descriptions 行内的占位「-」（LabelsDisplay 空态）
+    // placeholder "-" inside the label Descriptions row (LabelsDisplay empty state)
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(1)
   })
 
@@ -106,7 +106,7 @@ describe('AgentDetailModal', () => {
         labels: undefined,
       } as unknown as Agent,
     })
-    // hostname/ip/region/zone/lastSeen/labels 六处占位 '-'
+    // six placeholders '-' for hostname/ip/region/zone/lastSeen/labels
     expect(screen.getAllByText('-')).toHaveLength(6)
     expect(screen.getByText('物理机 (宿主机)')).toBeInTheDocument()
     expect(screen.getByText('离线')).toBeInTheDocument()

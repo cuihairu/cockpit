@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { highlightConfigLine } from './configHighlight'
 
-// 行首键/指令紫色、注释灰、字符串青、数字橙、{}; 标点灰（词法保守）。
+// line-leading keys/directives purple, comments gray, strings cyan, numbers orange, {}; punctuation gray (conservative lexer).
 
 describe('highlightConfigLine', () => {
   it('注释行整行灰', () => {
@@ -17,8 +17,8 @@ describe('highlightConfigLine', () => {
     const tokens = highlightConfigLine('image: nginx:1.25')
     expect(tokens[0]).toEqual({ text: 'image', color: '#722ed1' })
     expect(tokens[1]).toEqual({ text: ':', color: undefined })
-    // 1.25 是独立数字上橙色；nginx:1.25 中贴冒号的 1.25 前无词界不拆——
-    // 此处 1.25 前是 ':'，满足非词字符边界，应上色
+    // 1.25 is a standalone number, colored orange; in nginx:1.25 the colon-adjacent 1.25 has no word boundary before it and is not split --
+    // here the char before 1.25 is ':', satisfying the non-word-char boundary, so it should be colored
     expect(tokens.some((t) => t.text === '1.25' && t.color === '#d46b08')).toBe(true)
   })
 
@@ -91,8 +91,8 @@ describe('highlightConfigLine', () => {
 
 describe('highlightConfigLine 段首数字', () => {
   it('非独立数字开头的纯文本段按数字色（flushPlain 拆分数分支）', () => {
-    // '3rd place' 不满足独立数字边界，整段落入 plain；
-    // split 后段首是数字 → 走数字上色分支（不拆碎语义与 v2 不同）
+    // '3rd place' does not satisfy the standalone-number boundary, so the whole span goes to plain;
+    // after split the span starts with a number -> takes the number-coloring branch (unlike v2, it is not kept whole)
     expect(highlightConfigLine('3rd place')).toEqual([
       { text: '3rd place', color: '#d46b08' },
     ])

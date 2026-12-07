@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Disk from './index'
 import type { Agent } from '@/types'
 
-// Disk（磁盘健康 SMART）：smartAgents 过滤 / 总览排序与告警分档 /
-// 巡检开关保存校验 / 单主机 Collapse 面板分支
+// Disk (disk health SMART): smartAgents filter / overview sorting and alert tiers /
+// inspection switch save validation / single-host Collapse panel branches
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -35,7 +35,7 @@ const mkAgent = (id: string, hostname: string, smart = true): Agent =>
 
 const agents = [mkAgent('ag-1', 'web-01'), mkAgent('ag-2', 'db-01'), mkAgent('ag-3', 'nas-01', false)]
 
-// ag-1：一块 failed（含扇区异常）+ 一块 passed；ag-2：一块 unknown（带 error）
+// ag-1: one failed (with sector anomalies) + one passed; ag-2: one unknown (with error)
 const statusOf = (agentId: string) => {
   if (agentId === 'ag-1') {
     return {
@@ -57,8 +57,8 @@ const statusOf = (agentId: string) => {
 const renderPage = (statusImpl: (id: string) => unknown = statusOf) => {
   apiMock.getAgents.mockResolvedValue(agents)
   apiMock.getSmartStatus.mockImplementation(statusImpl)
-  // 服务端状态仿真：保存成功后 invalidateQueries 重读，须反映已保存值
-  // （否则保存后 scanEdit 重置为 null、scanOn 回落 savedInterval=0，二次点击变成「再次打开」）
+  // server state simulation: after a successful save, invalidateQueries re-reads and must reflect the saved value
+  // (otherwise after saving scanEdit resets to null and scanOn falls back to savedInterval=0, the second click becomes "open again")
   let savedInterval = 0
   apiMock.putSmartConfig.mockImplementation((s: number) => {
     savedInterval = s
@@ -82,7 +82,7 @@ const panelHeader = (name: string) =>
   Array.from(document.querySelectorAll('.ant-collapse-header')).find(
     (h) => h.textContent === name) as HTMLElement
 
-// Switch 初始 loading={!scanCfg}，点击会被吞——先等配置落地
+// Switch is initially loading={!scanCfg}, clicks are swallowed—wait for the config to land first
 const readySwitch = async () => {
   const sw = await screen.findByRole('switch')
   await waitFor(() => expect(sw).not.toHaveClass('ant-switch-loading'))
@@ -97,16 +97,16 @@ describe('Disk', () => {
   it('总览：跨主机平铺、failed 排最前、错误告警与健康徽标', async () => {
     renderPage()
     expect(await screen.findByText('/dev/sdb')).toBeInTheDocument()
-    // failed 盘排第一行
+    // failed disk sorts to the first row
     expect(rowOf('/dev/sdb')).toBe(document.querySelector('tr.ant-table-row'))
     expect(screen.getByText('1 块盘 SMART 判定 FAILED，请立即备份并更换')).toBeInTheDocument()
-    // 健康/未知徽标
+    // health/unknown badge
     expect(screen.getByText('FAILED')).toBeInTheDocument()
     expect(screen.getByText('未知')).toBeInTheDocument()
-    // 容量与通电格式化：TB 档 / 天+小时档
+    // capacity and power-on formatting: TB tier / days+hours tier
     expect(screen.getByText('2.0 TB')).toBeInTheDocument()
     expect(screen.getByText('4 天 4 小时')).toBeInTheDocument()
-    // 异常扇区高亮为非零数值
+    // anomalous sectors highlighted as non-zero values
     expect(screen.getByText('8')).toBeInTheDocument()
     expect(screen.getByText('2')).toBeInTheDocument()
   })
@@ -142,14 +142,14 @@ describe('Disk', () => {
       if (!el) throw new Error('input not rendered')
       return el
     })
-    // 越界值（<5）被 InputNumber 组件层 isInRange 拦截不触发 onChange，
-    // saveScanConfig 的 5～1440 校验是防御分支——UI 仅能提交边界内值
+    // out-of-range values (<5) are blocked by InputNumber's component-layer isInRange, so onChange never fires,
+    // the 5-1440 check in saveScanConfig is a defensive branch—the UI can only submit in-range values
     fireEvent.change(input, { target: { value: '5' } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     })
     await waitFor(() => expect(apiMock.putSmartConfig).toHaveBeenCalledWith(300))
-    // 关闭开关 → InputNumber 隐藏，保存 0 秒
+    // turning off the switch → InputNumber hidden, saves 0 seconds
     await act(async () => {
       fireEvent.click(sw)
     })
@@ -162,7 +162,7 @@ describe('Disk', () => {
 
   it('保存失败 fallback 文案', async () => {
     renderPage()
-    // renderPage 内已 mockImplementation 成功——此处覆盖为失败（保存调用发生在点击后）
+    // renderPage already mockImplementation-succeeds—here we override to failure (the save call happens after the click)
     apiMock.putSmartConfig.mockRejectedValue(new Error('boom'))
     const sw = await readySwitch()
     await act(async () => {
@@ -179,7 +179,7 @@ describe('Disk', () => {
     await screen.findByText('/dev/sdb')
     fireEvent.click(panelHeader('db-01'))
     expect(await screen.findByText('/dev/nvme0')).toBeInTheDocument()
-    // 换 mock 后展开 web-01：面板 query 后发出 → 走新实现（reject）
+    // after swapping the mock, expand web-01: panel query is fired → hits the new impl (reject)
     apiMock.getSmartStatus.mockRejectedValue(new Error('down'))
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText('该主机磁盘状态获取失败')).toBeInTheDocument()
@@ -190,7 +190,7 @@ describe('Disk', () => {
       available: true,
       devices: [{ name: '/dev/sdc', health: 'passed', reallocatedSectors: 4 }],
     }))
-    // 两台 smart 主机各一枚异常盘 → 2 块
+    // two smart hosts each with one anomalous disk → 2 disks
     expect(await screen.findByText('2 块盘出现重映射/待定扇区或介质错误，建议尽快备份')).toBeInTheDocument()
   })
 
@@ -202,7 +202,7 @@ describe('Disk', () => {
   })
 
   it('服务端已开巡检但间隔过小：保存触发间隔校验告警', async () => {
-    // scan_interval_seconds=60 → 派生 scanMinutes=1 <5，走防御校验分支
+    // scan_interval_seconds=60 → derived scanMinutes=1 <5, takes the defensive validation branch
     apiMock.getAgents.mockResolvedValue(agents)
     apiMock.getSmartStatus.mockImplementation(statusOf)
     apiMock.getSmartConfig.mockResolvedValue({ scan_interval_seconds: 60, min: 300, max: 86400, default: 3600 })
@@ -213,7 +213,7 @@ describe('Disk', () => {
       </QueryClientProvider>,
     )
     const sw = await readySwitch()
-    expect(sw).toBeChecked() // 服务端已开
+    expect(sw).toBeChecked() // already enabled on the server
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     })
@@ -228,7 +228,7 @@ describe('Disk', () => {
       ip: '1.1.1.1',
       status: 'online',
       lastSeen: '0',
-      // capabilities 缺省 → (a.capabilities ?? []) 兜底后被过滤
+      // capabilities omitted → after the (a.capabilities ?? []) fallback it gets filtered out
       capabilities: undefined,
     } as unknown as Agent
     const noHost = {
@@ -241,8 +241,8 @@ describe('Disk', () => {
     } as unknown as Agent
     const second = mkAgent('ag-2nd', 'box-02')
     apiMock.getAgents.mockResolvedValue([noHost, second, bare])
-    // 同 severity 两盘触发 badSectors 比较（sda 无 reallocatedSectors → ?? 0）；
-    // caution 为 HEALTH_META 未知键；一块带温度+介质错误
+    // two disks of the same severity trigger the badSectors comparison (sda has no reallocatedSectors → ?? 0);
+    // caution is an unknown key in HEALTH_META; one has temperature+media errors
     apiMock.getSmartStatus.mockImplementation((id: string) =>
       Promise.resolve(
         id === 'ag-nohost'
@@ -253,7 +253,7 @@ describe('Disk', () => {
                 { name: '/dev/sdy', health: 'passed', pendingSectors: 1 },
               ],
             }
-          : { available: true }, // devices 字段缺省 → ?? [] 兜底
+          : { available: true }, // devices field omitted → ?? [] fallback
       ))
     apiMock.getSmartConfig.mockResolvedValue({ scan_interval_seconds: 0 })
     render(
@@ -262,19 +262,19 @@ describe('Disk', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('/dev/sdz')).toBeInTheDocument()
-    // 未知健康态（map 缺省键）回落「未知」徽标
+    // unknown health state (map default key) falls back to the "unknown" badge
     expect(screen.getAllByText('未知').length).toBeGreaterThanOrEqual(1)
-    // 介质错误 >0 高亮数值
+    // media errors >0 highlight the value
     expect(screen.getByText('3')).toBeInTheDocument()
     expect(screen.getByText('41°C')).toBeInTheDocument()
-    // hostname 空 → 面板标题用 id；面板表格渲染后温度双份（总览+面板）
+    // hostname empty → panel title uses id; after the panel table renders the temperature is doubled (overview+panel)
     fireEvent.click(panelHeader('ag-nohost'))
     await waitFor(() => expect(screen.getAllByText('/dev/sdy').length).toBeGreaterThanOrEqual(2))
     expect(screen.getAllByText('41°C').length).toBeGreaterThanOrEqual(2)
-    // devices 缺省的主机：面板走空态（(data.devices ?? []).length === 0）
+    // hosts with devices omitted: panel falls to empty state ((data.devices ?? []).length === 0)
     fireEvent.click(panelHeader('box-02'))
     expect(await screen.findByText('未发现可读 SMART 的磁盘（需 root 权限运行 Agent）')).toBeInTheDocument()
-    // bare agent 无 capabilities 被过滤，不发状态查询
+    // bare agent without capabilities is filtered out, no status query is fired
     expect(apiMock.getSmartStatus).not.toHaveBeenCalledWith('ag-bare')
   })
 

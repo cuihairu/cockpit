@@ -5,7 +5,7 @@ import { SettingsProvider } from '@/contexts/SettingsContext'
 import { DEFAULT_THEME_SKIN, THEME_SKINS, parseHexColor, resolveSkinPalette, resolveThemeSkin } from '@/theme/themeSkins'
 import ThemeSkinCards from './index'
 
-// 皮肤卡片：缩略图用该皮肤自身色板现画、点选即写设置、跟随明暗档位
+// skin cards: thumbnail draws in the skin's own palette, click writes settings, follows light/dark tier
 
 const Probe = () => <span data-testid="probe" />
 
@@ -17,7 +17,7 @@ const renderCards = () =>
     </SettingsProvider>,
   )
 
-// jsdom 把内联 hex 归一为 rgb()，比对前先转
+// jsdom normalizes inline hex to rgb(), convert before comparing
 const asRgb = (hex: string): string => {
   const [r, g, b] = parseHexColor(hex) as [number, number, number]
   return `rgb(${r}, ${g}, ${b})`
@@ -50,7 +50,7 @@ describe('ThemeSkinCards', () => {
     expect(screen.getByRole('radio', { name: `主题皮肤 ${THEME_SKINS[2].name}` }).getAttribute('aria-checked')).toBe('true')
     const stored = JSON.parse(localStorage.getItem('cockpit.ui.settings') ?? '{}')
     expect(stored.themeSkin).toBe(THEME_SKINS[2].key)
-    // 中性色板变量随之改写（整套切换，而非只换一个强调色）
+    // neutral palette variables rewritten together (whole set switches, not just one accent color)
     expect(document.documentElement.style.getPropertyValue('--cockpit-bg')).toBe(
       resolveThemeSkin(THEME_SKINS[2].key).light.bg,
     )
@@ -58,11 +58,11 @@ describe('ThemeSkinCards', () => {
 
   it('缩略图按皮肤自身色板现画，且跟随明暗档位', () => {
     const { unmount } = renderCards()
-    // 未选中的皮肤也能预览：缩略图用各自色板内联绘制，不依赖当前生效的 CSS 变量
+    // unselected skins can also preview: thumbnail draws in each palette inline, not relying on the currently effective CSS variables
     const midnight = resolveThemeSkin('midnight')
     const styles = inlineStyles()
     expect(styles.some((s) => s.includes(asRgb(midnight.light.border)))).toBe(true)
-    // 当前为浅色档：深夜暗色板的主文字色不应出现在预览里
+    // current is light tier: the midnight dark palette's primary text color should not appear in the preview
     expect(styles.some((s) => s.includes(asRgb(midnight.dark.text)))).toBe(false)
     unmount()
 

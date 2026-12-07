@@ -2,7 +2,7 @@ import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MetricsChart from './index'
 
-// MetricsChart：echarts 折线图封装——init/dispose 生命周期与 setOption 数据映射
+// MetricsChart: echarts line chart wrapper -- init/dispose lifecycle and setOption data mapping
 
 const chartInstance = vi.hoisted(() => ({
   setOption: vi.fn(),
@@ -81,7 +81,7 @@ describe('MetricsChart', () => {
       xAxis: { axisLabel: { formatter: (v: string) => string } }
     }
     const fmt = option.xAxis.axisLabel.formatter
-    // 组件用 getHours()/getMinutes() 渲染本地时间；断言按同一本地时区推导，避免 CI 与本机时区不同误报
+    // the component renders local time via getHours()/getMinutes(); the assertion derives from the same local timezone to avoid false positives between CI and local timezone
     const local = (iso: string) => {
       const d = new Date(iso)
       return `${d.getHours().toString().padStart(2, '0')}:${d

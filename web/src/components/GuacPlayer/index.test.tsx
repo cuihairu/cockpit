@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GuacPlayer from './index'
 
-// GuacPlayer：.guac 回放——Guacamole.SessionRecording 承担解析与回放，
-// 本组件只管挂载 Display + 播放控制 + 生命周期（todo.md M3 D5）
+// GuacPlayer: .guac playback -- Guacamole.SessionRecording handles parsing and playback,
+// this component only mounts Display + playback controls + lifecycle (todo.md M3 D5)
 
 const recMock = vi.hoisted(() => ({
   play: vi.fn(),
@@ -21,8 +21,8 @@ const recMock = vi.hoisted(() => ({
   onerror: undefined as unknown,
 }))
 
-// Tunnel 基类 mock：makeBlobTunnel 会覆写 connect/disconnect（注入指令流），
-// receiveInstruction/setState 保留 mock 供断言
+// Tunnel base class mock: makeBlobTunnel overrides connect/disconnect (injects instruction stream),
+// receiveInstruction/setState keep the mock for assertions
 const tunnelMock = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock('guacamole-common-js', () => ({
     SessionRecording: vi.fn(function () {
       return recMock
     }),
-    // State.CLOSED 常量被 duck tunnel 的收尾/异常路径读取，必须挂在构造器上
+    // State.CLOSED constant is read by the duck tunnel's finalize/error paths, so it must hang off the constructor
     Tunnel: Object.assign(
       vi.fn(function () {
         return tunnelMock
@@ -66,8 +66,8 @@ describe('GuacPlayer', () => {
     await waitFor(() => expect(recMock.getDisplay).toHaveBeenCalled())
     expect(screen.getByTestId('guac-display')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /播\s*放/ })).toBeInTheDocument()
-    // 1.5.0 的 SessionRecording(Blob) 分支官方即坏（恒 0 帧）：组件必须走
-    // tunnel 分支（构造入参是 Tunnel 实例）且构造后立即 connect 触发注入
+    // The 1.5.0 SessionRecording(Blob) branch is broken upstream (always 0 frames): the component must take
+    // the tunnel branch (constructor arg is a Tunnel instance) and call connect right after construction to trigger injection
     const Guacamole = (await import('guacamole-common-js')).default
     const ctor = Guacamole.SessionRecording as unknown as ReturnType<typeof vi.fn>
     expect(ctor).toHaveBeenCalledWith(expect.objectContaining({ receiveInstruction: expect.any(Function) }))
@@ -106,7 +106,7 @@ describe('GuacPlayer', () => {
   it('onseek 更新位置显示（先播放让 duration 就绪）', async () => {
     render(<GuacPlayer blob={blob} />)
     await waitFor(() => expect(recMock.getDisplay).toHaveBeenCalled())
-    // duration 在 play 事件处理器里读（避免 set-state-in-effect）
+    // duration is read in the play event handler (to avoid set-state-in-effect)
     fireEvent.click(screen.getByRole('button', { name: /播\s*放/ }))
 
     await act(async () => {
@@ -133,7 +133,7 @@ describe('GuacPlayer', () => {
   it('SessionRecording 构造抛错走 onError（解析失败不炸界面）', async () => {
     const Guacamole = (await import('guacamole-common-js')).default
     ;(Guacamole.SessionRecording as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      // new 调用需 function 形式（箭头函数不是构造函数）
+      // a new call needs function form (arrow functions are not constructors)
       function () {
         throw new Error('parse fail')
       },
@@ -153,7 +153,7 @@ describe('GuacPlayer', () => {
     const onError = vi.fn()
     render(<GuacPlayer blob={blob} onError={onError} />)
     await waitFor(() => expect(onError).toHaveBeenCalledWith('录制解析失败'))
-    // recRef 未建：toggle 的 !rec 防御早退
+    // recRef not created: toggle's !rec guard returns early
     fireEvent.click(screen.getByRole('button', { name: /播\s*放/ }))
     expect(recMock.play).not.toHaveBeenCalled()
   })
@@ -171,21 +171,21 @@ describe('GuacPlayer', () => {
   it('Slider 拖动触发 rec.seek 并以回调更新位置', async () => {
     const { container } = render(<GuacPlayer blob={blob} />)
     await screen.findByTestId('guac-display')
-    // 先播放让 duration 就绪（5s），再经 onseek 把位置推到 1s
+    // play first so duration is ready (5s), then push position to 1s via onseek
     fireEvent.click(screen.getByRole('button', { name: /播放/ }))
     ;(recMock.onseek as (p: number) => void)?.(1234)
     await screen.findByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '1s / 5s')
-    // mousedown 轨道 → onChange(v) → seek(v, cb) → cb 回填位置（jsdom 计算值为 0）
+    // mousedown on track -> onChange(v) -> seek(v, cb) -> cb writes back position (jsdom computed value is 0)
     recMock.seek.mockImplementation((_v: number, cb: () => void) => cb())
     fireEvent.mouseDown(container.querySelector('.ant-slider-rail') as HTMLElement, { clientX: 60, clientY: 10 })
     await screen.findByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '5s / 5s')
     expect(recMock.seek).toHaveBeenCalled()
   })
 
-  // ==== duck tunnel 指令注入（makeBlobTunnel 的 connect 体）====
-  // recMock.connect 是空桩、不会回落调 tunnel.connect，blob 指令流解析器
-  // （parseGuacInstructions）与 CLOSED 收尾因此从未执行——渲染后手动驱动
-  // tunnel.connect（已被 makeBlobTunnel 覆写为真实现）覆盖解析器全分支形态
+  // ==== duck tunnel instruction injection (makeBlobTunnel's connect body) ====
+  // recMock.connect is an empty stub and never falls back to tunnel.connect, so the blob instruction stream parser
+  // (parseGuacInstructions) and the CLOSED finalize never run -- after render, drive
+  // tunnel.connect manually (already overridden by makeBlobTunnel with the real implementation) to cover all parser branches
   const driveTunnel = async (text: string) => {
     const { unmount } = render(<GuacPlayer blob={new Blob([text])} />)
     await waitFor(() => expect(recMock.getDisplay).toHaveBeenCalled())
@@ -199,13 +199,13 @@ describe('GuacPlayer', () => {
   }
 
   it('duck tunnel：有效指令流全解析（前导分号跳过/指令收集/EOF 与分号双收口）', async () => {
-    // ';4.size;;1.x'：前导 ';' 跳过；两条指令间双分号走内层 ';' 退出侧
+    // ';4.size;;1.x': leading ';' skipped; double semicolon between two instructions takes the inner ';' exit side
     await driveTunnel(';4.size;;1.x')
     expect(tunnelMock.receiveInstruction).toHaveBeenNthCalledWith(1, 'size', [])
     expect(tunnelMock.receiveInstruction).toHaveBeenNthCalledWith(2, 'x', [])
     expect(tunnelMock.setState).toHaveBeenCalledWith(4)
 
-    // '4.size'：结尾无分号，内层 while 走 i >= len 退出（与 ';' 退出互补）
+    // '4.size': no trailing semicolon, inner while exits via i >= len (complements the ';' exit)
     await driveTunnel('4.size')
     expect(tunnelMock.receiveInstruction).toHaveBeenCalledWith('size', [])
     expect(tunnelMock.setState).toHaveBeenCalledWith(4)

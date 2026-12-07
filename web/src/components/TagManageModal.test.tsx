@@ -37,7 +37,7 @@ const renderModal = (onChanged?: () => void) => {
 
 const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement
 
-// 展示态行内按钮：[编辑, 删除]；编辑态：[保存, 取消]
+// display-mode row buttons: [Edit, Delete]; edit-mode: [Save, Cancel]
 const rowButtons = (name: string) => within(rowOf(name)).getAllByRole('button')
 
 const popconfirmOk = () =>
@@ -51,7 +51,7 @@ describe('TagManageModal', () => {
 
   afterEach(() => {
     cleanup()
-    document.body.innerHTML = '' // Modal/Popconfirm 挂 body 的弹层跨用例清理
+    document.body.innerHTML = '' // Modal/Popconfirm layers mounted on body, cleanup across cases
   })
 
   it('loads and renders tag list on open', async () => {
@@ -59,18 +59,18 @@ describe('TagManageModal', () => {
     expect(await screen.findByText('prod')).toBeInTheDocument()
     expect(screen.getByText('env')).toBeInTheDocument()
     expect(screen.getByText('web')).toBeInTheDocument()
-    expect(screen.getByText('预览')).toBeInTheDocument() // 输入为空时的预览文案
-    expect(screen.getByText('3')).toBeInTheDocument() // 服务器数
-    expect(screen.getByText('#52c41a')).toBeInTheDocument() // 颜色列文本
-    expect(screen.getByText('-')).toBeInTheDocument() // 空颜色回退
+    expect(screen.getByText('预览')).toBeInTheDocument() // preview copy when input is empty
+    expect(screen.getByText('3')).toBeInTheDocument() // server count
+    expect(screen.getByText('#52c41a')).toBeInTheDocument() // color column text
+    expect(screen.getByText('-')).toBeInTheDocument() // empty color fallback
     expect(apiMock.listAgentTags).toHaveBeenCalledTimes(1)
     expect(onChanged).not.toHaveBeenCalled()
 
-    // 点关闭回调 onClose
+    // click the close callback onClose
     fireEvent.click(document.querySelector('.ant-modal-close') as HTMLElement)
     expect(onClose).toHaveBeenCalled()
 
-    // visible=false 后不再重复拉取
+    // after visible=false, no repeated fetch
     view.rerender(<TagManageModal visible={false} onClose={onClose} onChanged={onChanged} />)
     await act(async () => {})
     expect(apiMock.listAgentTags).toHaveBeenCalledTimes(1)
@@ -98,7 +98,7 @@ describe('TagManageModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /新\s*建/ }))
     await waitFor(() => expect(apiMock.createAgentTag).toHaveBeenCalledWith('stage', '#00ff00'))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
-    expect(await screen.findByText('预览')).toBeInTheDocument() // 输入框已清空
+    expect(await screen.findByText('预览')).toBeInTheDocument() // input cleared
     expect(screen.getByPlaceholderText('新标签名')).toHaveValue('')
     expect(apiMock.listAgentTags).toHaveBeenCalledTimes(2)
   })
@@ -142,7 +142,7 @@ describe('TagManageModal', () => {
     await waitFor(() => expect(apiMock.updateAgentTag).toHaveBeenCalledWith('t1', 'prod-2', '#123456'))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(apiMock.listAgentTags).toHaveBeenCalledTimes(2)
-    // 保存后回到展示态
+    // after saving, back to display mode
     expect(await within(row).findByText('prod')).toBeInTheDocument()
     expect(within(row).queryByDisplayValue('prod-2')).not.toBeInTheDocument()
   })
@@ -223,21 +223,21 @@ describe('TagManageModal', () => {
     render(<TagManageModal visible onClose={vi.fn()} />)
     await screen.findByText('prod')
 
-    // 新建
+    // create
     fireEvent.change(screen.getByPlaceholderText('新标签名'), { target: { value: 'x1' } })
     fireEvent.click(screen.getByRole('button', { name: /新\s*建/ }))
     await waitFor(() => expect(apiMock.createAgentTag).toHaveBeenCalledWith('x1', '#1677ff'))
 
-    // 行内编辑保存
-    await screen.findByText('prod') // 新建触发的 load 完成
+    // inline edit save
+    await screen.findByText('prod') // load triggered by create complete
     let row = rowOf('prod')
     fireEvent.click(within(row).getAllByRole('button')[0])
     fireEvent.change(within(row).getByDisplayValue('prod'), { target: { value: 'prod2' } })
     fireEvent.click(within(row).getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(apiMock.updateAgentTag).toHaveBeenCalledWith('t1', 'prod2', '#ee33ee'))
 
-    // 删除确认
-    await screen.findByText('prod') // 保存触发的 load 完成、回到展示态
+    // delete confirmation
+    await screen.findByText('prod') // load triggered by save complete, back to display mode
     row = rowOf('prod')
     fireEvent.click(within(row).getAllByRole('button')[1])
     await screen.findByText('删除后只摘除关联，不删服务器')

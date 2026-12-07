@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ErrorBoundary from './index'
 
-// ErrorBoundary：捕获子树渲染错误显示降级 UI；恢复按钮重载页面
+// ErrorBoundary: catches subtree render errors and shows fallback UI; the recover button reloads the page
 
 const Boom = ({ boom }: { boom?: boolean }) => {
   if (boom) throw new Error('kaboom')
@@ -22,7 +22,7 @@ describe('ErrorBoundary', () => {
 
   it('子树抛错显示降级 UI 并记录日志', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    // jsdom location.reload 未实现，stub 掉
+    // jsdom does not implement location.reload, so stub it
     vi.stubGlobal('location', { href: '', reload: vi.fn() })
     render(<ErrorBoundary><Boom boom /></ErrorBoundary>)
     expect(screen.getByText('页面出现错误')).toBeInTheDocument()

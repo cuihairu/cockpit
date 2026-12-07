@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Agent } from '@/types'
 import { getRemoteServices } from './services'
 
-// workbench getRemoteServices：remote-services 元数据提取——协议白名单/
-// 非对象值过滤、运行态与端口校验、host/name 缺省回退
+// workbench getRemoteServices: remote-services metadata extraction -- protocol whitelist/
+// non-object value filtering, running-state and port validation, host/name default fallbacks
 
 const baseAgent = (over: Partial<Agent> = {}): Agent =>
   ({
