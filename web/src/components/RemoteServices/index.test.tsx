@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RemoteServicesCard from './index'
 import type { RemoteService } from './index'
 
-// RemoteServicesCard：远程服务列表 + 自定义连接 Modal（命令预览/复制回退）
+// RemoteServicesCard: remote service list + custom connection Modal (command preview/copy fallback)
 
 const writeText = vi.fn().mockResolvedValue(undefined)
 Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
@@ -50,7 +50,7 @@ describe('RemoteServicesCard', () => {
     await screen.findByText('远程连接')
     fireEvent.click(okButton())
     await waitFor(() => expect(onConnect).toHaveBeenCalledWith('ssh', '10.0.0.1', 22))
-    // 提交后关闭（Modal 关闭动画细节属 antd 内部，行为以 onConnect 为准）
+    // closes after submit (Modal close animation details are antd internals; behavior is judged by onConnect)
   })
 
   it('无 onConnect 时按协议拼命令写剪贴板', async () => {
@@ -85,18 +85,18 @@ describe('RemoteServicesCard', () => {
     await screen.findByText('远程连接')
     const openProto = () =>
       fireEvent.mouseDown(document.querySelector('.ant-modal .ant-select-selector')!)
-    // ssh：空 host/port 走默认 22/host 占位
+    // ssh: empty host/port uses default 22/host placeholder
     openProto()
     fireEvent.click(await screen.findByText('SSH'))
     expect(await screen.findByText('ssh -p 22 host')).toBeInTheDocument()
-    // vnc/rdp 各自缺省端口
+    // vnc/rdp each have their own default port
     openProto()
     fireEvent.click(await screen.findByText('VNC'))
     expect(await screen.findByText('vncviewer host:5900')).toBeInTheDocument()
     openProto()
     fireEvent.click(await screen.findByText('RDP'))
     expect(await screen.findByText('rdesktop host:3389')).toBeInTheDocument()
-    // 填 host/port 后预览透出
+    // preview surfaces the entered values after host/port are filled
     fireEvent.change(screen.getByPlaceholderText('例如: 192.168.1.100'), { target: { value: '10.1.1.1' } })
     fireEvent.change(screen.getByPlaceholderText('例如: 22'), { target: { value: '3390' } })
     expect(await screen.findByText('rdesktop 10.1.1.1:3390')).toBeInTheDocument()
@@ -108,7 +108,7 @@ describe('RemoteServicesCard', () => {
     await screen.findByText('远程连接')
     const cancel = document.querySelectorAll('.ant-modal-footer button')[0] as HTMLElement
     fireEvent.click(cancel)
-    // 关闭走 onCancel（antd 离场动画细节属内部，以不抛错与 Modal 存续为准）
+    // closing goes through onCancel (antd leave-animation details are internal; judged by no error thrown and the Modal remaining)
     expect(document.querySelector('.ant-modal')).not.toBeNull()
   })
 
@@ -118,7 +118,7 @@ describe('RemoteServicesCard', () => {
   })
 })
 
-// antd Modal 无 ConfigProvider 时默认英文 locale，OK 按钮文本不稳定——按 footer 类选择
+// without ConfigProvider the antd Modal defaults to English locale and OK button text is unstable -- select by footer class
 function okButton() {
   return document.querySelector('.ant-modal-footer .ant-btn-primary') as HTMLElement
 }

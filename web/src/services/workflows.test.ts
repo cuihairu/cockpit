@@ -16,7 +16,7 @@ vi.mock('axios', () => {
 
 import axios from 'axios'
 
-// jsdom 的 location 不可直接赋 href，整体替换为可写对象
+// jsdom's location cannot be assigned href directly, replace it wholesale with a writable object
 const locationStub = { href: '' }
 vi.stubGlobal('location', locationStub)
 import type { WorkflowDef } from './workflows'
@@ -105,7 +105,7 @@ describe('workflows 服务', () => {
     expect(mockInstance.get).toHaveBeenCalledWith('/workflows/wf-1/runs', {
       params: { status: 'failed' },
     })
-    // runs 字段缺失回退空数组
+    // missing runs field falls back to an empty array
     mockInstance.get.mockResolvedValue({ runs: null })
     await expect(listWorkflowRuns('wf-1')).resolves.toEqual([])
   })
@@ -131,8 +131,8 @@ describe('workflows 服务', () => {
   })
 })
 
-// 模块加载期的 interceptors.use 记录在 vitest mock 环境下不可靠；
-// resetModules 重放模块注册可稳定拿到 handler（同 jobs.test.ts 口径）
+// interceptors.use recorded at module load time is unreliable under the vitest mock environment;
+// resetModules replays the module registration so the handler can be captured reliably (same approach as jobs.test.ts)
 async function captureInterceptors() {
   vi.resetModules()
   await import('./workflows')

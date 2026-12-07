@@ -4,9 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { message } from 'antd'
 import TOTPVerify from './index'
 
-// TOTPVerify：二次验证——验证码清洗 / 成功落 token / 失败留页 / 备份码模式
-// （Router 须带 Routes：navigate('/') 后组件卸载，否则 useEffect 在空 query 上
-//  重跑会误跳 /login——生产中路由切换即卸载，无此路径）
+// TOTPVerify: second-factor verification -- code sanitizing / success stores token / failure stays on page / backup-code mode
+// (Router must include Routes: after navigate('/') the component unmounts, otherwise the useEffect re-running
+//  on an empty query would mis-jump to /login -- in production a route switch unmounts it, so this path never occurs)
 
 const apiMock = vi.hoisted(() => ({ verifyTOTP: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -85,16 +85,16 @@ describe('TOTPVerify', () => {
     expect(screen.getByText('请输入一个恢复码以恢复访问权限')).toBeInTheDocument()
     fireEvent.change(backupInput, { target: { value: 'ab12-cd34efghij' } })
     expect(backupInput).toHaveValue('AB12CD34EFGH')
-    // 清空后点验证：按备份码语境告警
+    // clear then verify: warn with the backup-code wording
     fireEvent.change(backupInput, { target: { value: '' } })
-    // 按钮已 disabled（空码），空值告警走 Enter 提交通路
+    // the button is disabled (empty code), so the empty-value warning goes through the Enter submit path
     await act(async () => {
       fireEvent.keyDown(backupInput, { key: 'Enter' })
       fireEvent.keyUp(backupInput, { key: 'Enter' })
     })
     expect(msgWarning).toHaveBeenCalledWith('请输入备份码')
     expect(apiMock.verifyTOTP).not.toHaveBeenCalled()
-    // 切回验证码模式：输入框清空恢复数字清洗
+    // switch back to code mode: input cleared, digit sanitizing restored
     fireEvent.click(screen.getByText('使用验证码登录'))
     expect(codeInput()).toHaveValue('')
     expect(screen.getByText('请打开您的认证器应用，输入 6 位验证码')).toBeInTheDocument()

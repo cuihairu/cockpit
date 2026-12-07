@@ -2,8 +2,8 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
-// Grid.useBreakpoint 由测试控制（同 Monitor/index.test.tsx 范式），
-// 覆盖窄屏渲染 / 宽屏不渲染两分支；全局 setup 的 matchMedia 恒 false。
+// Grid.useBreakpoint is test-controlled (same pattern as Monitor/index.test.tsx),
+// covering both branches: narrow-screen renders / wide-screen does not; the global setup matchMedia is always false.
 const breakpoint = vi.hoisted(() => ({ current: {} as Record<string, boolean> }))
 vi.mock('antd', async (importOriginal) => {
   const antd = await importOriginal<typeof import('antd')>()
@@ -96,9 +96,9 @@ describe('MobileTabBar', () => {
   it('「更多」收敛其余目的地（固定四槽不在列、父级名做前缀）', async () => {
     renderBar()
     fireEvent.click(screen.getByText('更多'))
-    // 资源管理子页带父级前缀消歧
+    // resources subpage carries the parent prefix for disambiguation
     expect(await screen.findByText('资源管理 · 计算实例')).toBeInTheDocument()
-    // 其余顶级目的地平铺出现
+    // remaining top-level destinations appear flattened
     expect(screen.queryByText('反向代理')).toBeInTheDocument()
     expect(screen.queryByText('个人中心')).toBeInTheDocument()
     for (const label of ['总览', '主机', '容器', '设置']) {

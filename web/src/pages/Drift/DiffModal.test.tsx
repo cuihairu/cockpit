@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import DiffModal from './DiffModal'
 import type { DriftCheckItem } from '@/types'
 
-// DiffModal：对照/统一双视图、纯增删行的缺位侧半栏、着色行有/无颜色 token、
-// 失败透出、target 空标题兜底与关闭回调
+// DiffModal: comparison/unified dual views, missing-side half column for pure add/delete rows, colored rows with/without color tokens,
+// failure surfacing, empty-target title fallback and the close callback
 
 const apiMock = vi.hoisted(() => ({ driftDiff: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -38,7 +38,7 @@ describe('DiffModal', () => {
   })
 
   it('对照视图：纯删行右半栏缺位、纯增行左半栏缺位', async () => {
-    // 纯删：current 少一行 → 右侧 Half 无内容（signOf/Highlight 兜底空格）
+    // pure delete: current has one line fewer -> the right Half is empty (signOf/Highlight fall back to a space)
     apiMock.driftDiff.mockResolvedValueOnce({
       expected: 'keep\ndrop-me', current: 'keep', baseline_updated_at: 1759000000,
     })
@@ -50,7 +50,7 @@ describe('DiffModal', () => {
     })
     first.unmount()
 
-    // 纯增：current 多一行 → 左侧 Half 无内容
+    // pure add: current has one line more -> the left Half is empty
     apiMock.driftDiff.mockResolvedValueOnce({
       expected: 'keep', current: 'keep\nadd-me', baseline_updated_at: 1759000000,
     })
@@ -73,7 +73,7 @@ describe('DiffModal', () => {
       const colored = Array.from(modal.querySelectorAll('span[style*="color"]'))
         .map((s) => s.textContent)
         .join('')
-      // 注释行整行着色；键名着色（无色 token 由 'v'/'v2' 等纯文本路径覆盖）
+      // comment lines are colored as a whole; key names are colored (uncolored tokens are covered by the plain-text path like 'v'/'v2')
       expect(colored).toContain('# cmt')
       expect(colored).toContain('key')
       expect(modal.textContent).toContain('v2')

@@ -13,7 +13,7 @@ describe('lineDiff', () => {
   })
 
   it('一侧为空：空串 split 出一行空行，del/add 各自全量', () => {
-    // ''.split('\n') === ['']：空侧算一行空文本
+    // ''.split('\n') === ['']: the empty side counts as one empty text line
     expect(lineDiff('', 'x\ny').lines.map((l) => l.type)).toEqual(['del', 'add', 'add'])
     expect(lineDiff('x\ny', '').lines.map((l) => l.type)).toEqual(['del', 'del', 'add'])
   })
@@ -47,7 +47,7 @@ describe('lineDiff', () => {
     const big = Array.from({ length: DIFF_MAX_LINES + 5 }, (_, i) => `l${i}`).join('\n')
     const r = lineDiff(big, 'x')
     expect(r.truncated).toBe(true)
-    // 基线侧截到上限 1000 行且与 'x' 无公共行：del 1000 + add 1
+    // the baseline side is truncated to the 1000-line cap and shares no common line with 'x': del 1000 + add 1
     expect(r.lines.filter((l) => l.type === 'del')).toHaveLength(DIFF_MAX_LINES)
     expect(r.lines.filter((l) => l.type === 'add')).toHaveLength(1)
   })

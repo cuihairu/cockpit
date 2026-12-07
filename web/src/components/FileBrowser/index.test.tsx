@@ -5,8 +5,8 @@ import { message, Modal } from 'antd'
 import FileBrowser from './index'
 import type { FileEntry } from '@/types'
 
-// FileBrowser 批 1：列表渲染/导航/跳转/RBAC 裁剪/下载/编辑器/重命名/新建/删除/搜索
-// （上传分块与续传、权限九宫格、图片预览在批 2）
+// FileBrowser batch 1: list rendering/navigation/jump/RBAC trimming/download/editor/rename/create/delete/search
+// (chunked upload with resume, permission grid, image preview are in batch 2)
 
 const apiMock = vi.hoisted(() => ({
   listFiles: vi.fn(),
@@ -34,7 +34,7 @@ const entry = (o: Partial<FileEntry> & { name: string }): FileEntry => ({
   isDir: false, isSymlink: false, target: '', ...o,
 })
 
-// 默认数据集：目录 / 文本 / symlink / 可预览图片
+// Default dataset: directory / text / symlink / previewable image
 const defaultEntries = () => [
   entry({ name: 'etc', isDir: true, mode: '0755' }),
   entry({ name: 'a.txt', size: 1024 }),
@@ -49,8 +49,8 @@ const wrap = (ui: React.ReactNode) => {
 
 const rowOf = (name: string) => screen.getByText(name).closest('tr')!
 
-// 源码 onOk 走 form.validateFields().then() 无 catch——校验失败分支的
-// rejection 是已知的 antd 常态，兜底吞掉避免 vitest 记 unhandled error
+// Source onOk uses form.validateFields().then() with no catch - the validation-failure
+// rejection is a known antd behavior; swallow it so vitest does not record an unhandled error
 process.on('unhandledRejection', () => {})
 
 const modalEl = () => document.querySelector('.ant-modal') as HTMLElement
@@ -82,15 +82,15 @@ describe('FileBrowser（批 1）', () => {
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
     expect(apiMock.listFiles).toHaveBeenCalledWith('ag1', '/')
-    // 目录与普通文件名都在表格
+    // Directory and regular file names both appear in the table
     expect(screen.getByText('etc').closest('a')).not.toBeNull()
-    // symlink：名称 → 目标 + 「链接」Tag
+    // symlink: name -> target + a "link" Tag
     expect(screen.getByText('link.txt → /etc/hosts')).toBeInTheDocument()
     expect(screen.getByText('链接')).toBeInTheDocument()
-    // 大小列：文件按 KB 格式化、目录占位
+    // Size column: files formatted as KB, directories show a placeholder
     expect(within(rowOf('etc')).getByText('—')).toBeInTheDocument()
     expect(within(rowOf('a.txt')).getByText('1.0 KB')).toBeInTheDocument()
-    // mtime 格式 YYYY-MM-DD HH:mm
+    // mtime format YYYY-MM-DD HH:mm
     expect(rowOf('a.txt').textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
   })
 
@@ -99,7 +99,7 @@ describe('FileBrowser（批 1）', () => {
     await screen.findByText('etc')
     fireEvent.click(screen.getByText('etc'))
     await waitFor(() => expect(apiMock.listFiles).toHaveBeenLastCalledWith('ag1', '/etc'))
-    // 面包屑：当前段为纯文本非链接，根「/」段是链接（分隔符「/」也是文本，按 a 取）
+    // Breadcrumb: current segment is plain text, not a link; the root "/" segment is a link (the "/" separator is text too, so select by a)
     await waitFor(() => expect(screen.getByText('etc').closest('a')).toBeNull())
     fireEvent.click(document.querySelector('.ant-breadcrumb a')!)
     await waitFor(() => expect(apiMock.listFiles).toHaveBeenLastCalledWith('ag1', '/'))
@@ -109,7 +109,7 @@ describe('FileBrowser（批 1）', () => {
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
     const jump = screen.getByPlaceholderText('跳转到路径，如 /etc/nginx')
-    // rc-input 的 Enter 有 keyLock（keyDown 置锁、keyUp/blur 解锁）——须补 keyUp
+    // rc-input's Enter has a keyLock (keyDown sets it, keyUp/blur clears it) - keyUp must be added
     const pressEnter = () => {
       fireEvent.keyDown(jump, { key: 'Enter' })
       fireEvent.keyUp(jump, { key: 'Enter' })
@@ -127,7 +127,7 @@ describe('FileBrowser（批 1）', () => {
   it('目录不可访问：Empty 提示', async () => {
     apiMock.listFiles.mockRejectedValue(new Error('denied'))
     render(wrap(<FileBrowser agentId="ag1" />))
-    // useQuery retry:1——失败需等一次重试
+    // useQuery retry:1 - a failure must wait for one retry
     expect(await screen.findByText(/目录不可访问/)).toBeInTheDocument()
   })
 
@@ -151,7 +151,7 @@ describe('FileBrowser（批 1）', () => {
     expect(row.querySelector('.anticon-delete')).toBeNull()
     expect(row.querySelector('.anticon-download')).not.toBeNull()
     expect(rowOf('pic.png').querySelector('[title="预览图片"]')).not.toBeNull()
-    // 带 icon 的两字按钮不插空格（与纯文本两字按钮不同）
+    // Two-character buttons with icons do not get a space inserted (unlike plain-text two-character buttons)
     expect(screen.getByText('搜索')).toBeInTheDocument()
   })
 
@@ -169,7 +169,7 @@ describe('FileBrowser（批 1）', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:x')
 
     apiMock.downloadRemoteFile.mockRejectedValue(new Error('net'))
-    // loading 态 icon 被 loading 图标替换——等恢复后再点
+    // In loading state the icon is replaced by a spinner - wait for recovery before clicking again
     await waitFor(() =>
       expect(rowOf('a.txt').querySelector('.anticon-download')).not.toBeNull())
     fireEvent.click(rowOf('a.txt').querySelector('.anticon-download')!.closest('button')!)
@@ -191,7 +191,7 @@ describe('FileBrowser（批 1）', () => {
     await waitFor(() =>
       expect(apiMock.writeFile).toHaveBeenCalledWith('ag1', '/a.txt', btoa('hello!'), true))
     expect(msgSuccess).toHaveBeenCalledWith('已保存')
-    // invalidate 触发同 key 重查
+    // invalidate triggers a re-query with the same key
     await waitFor(() => expect(apiMock.listFiles.mock.calls.filter(([_, d]) => d === '/').length).toBe(2))
   })
 
@@ -213,7 +213,7 @@ describe('FileBrowser（批 1）', () => {
     await waitFor(() => expect(apiMock.renameRemoteFile).toHaveBeenCalledWith('ag1', '/a.txt', 'b.txt'))
     expect(msgSuccess).toHaveBeenCalledWith('重命名成功')
 
-    // 同名：直接关闭不调接口（act flush validateFields 微任务链）
+    // Same name: close directly without calling the API (act flushes the validateFields microtask chain)
     fireEvent.click(within(rowOf('link.txt → /etc/hosts')).getByTitle('重命名'))
     await act(async () => {
       fireEvent.click(modalOk())
@@ -225,11 +225,11 @@ describe('FileBrowser（批 1）', () => {
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
     fireEvent.click(screen.getByText('新建目录'))
-    // 空名：校验拦截
+    // Empty name: blocked by validation
     fireEvent.click(modalOk())
     expect(await screen.findByText('请输入目录名')).toBeInTheDocument()
     expect(apiMock.createRemoteDir).not.toHaveBeenCalled()
-    // 含分隔符
+    // Contains a separator
     const input = modalEl().querySelector('input')!
     fireEvent.change(input, { target: { value: 'a/b' } })
     fireEvent.click(modalOk())
@@ -243,14 +243,14 @@ describe('FileBrowser（批 1）', () => {
   it('删除文件走 Popconfirm；删除目录需输入名字解锁', async () => {
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
-    // 文件：Popconfirm 确认
+    // File: Popconfirm confirm
     fireEvent.click(rowOf('a.txt').querySelector('.anticon-delete')!.closest('button')!)
     expect(await screen.findByText('删除该文件？')).toBeInTheDocument()
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary') as HTMLElement)
     await waitFor(() => expect(apiMock.deleteRemoteFile).toHaveBeenCalledWith('ag1', '/a.txt'))
     expect(msgSuccess).toHaveBeenCalledWith('已删除')
 
-    // 目录：Modal 确认名解锁
+    // Directory: Modal confirm by typing the name to unlock
     fireEvent.click(within(rowOf('etc')).getByTitle('删除目录'))
     const confirmInput = screen.getByPlaceholderText('输入目录名 etc 确认')
     expect(modalOk().disabled).toBe(true)
@@ -269,11 +269,11 @@ describe('FileBrowser（批 1）', () => {
     await screen.findByText('a.txt')
     fireEvent.click(screen.getByText('搜索'))
     const input = screen.getByPlaceholderText('关键词（纯文本，递归搜索子目录）')
-    // 空关键词：告警不发请求（message 静态方法在 jsdom 不渲染 notice，断言 spy）
+    // Empty keyword: warn without sending a request (message static methods render no notice in jsdom, assert on the spy)
     fireEvent.click(within(modalEl()).getByRole('button', { name: /搜\s*索/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('请输入搜索关键词'))
     expect(apiMock.searchFiles).not.toHaveBeenCalled()
-    // 输入关键词回车搜索（大小写开关打开）
+    // Type a keyword and press Enter to search (case toggle on)
     fireEvent.change(input, { target: { value: 'listen' } })
     fireEvent.click(within(modalEl()).getByRole('switch'))
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -284,7 +284,7 @@ describe('FileBrowser（批 1）', () => {
     expect(document.querySelector('.ant-modal mark')!.textContent).toBe('listen')
     expect(screen.getByText(/1 处命中 · 已扫描 5 文件 · 跳过 1/)).toBeInTheDocument()
     expect(screen.getByText('结果截断，可换更具体的关键词或子目录')).toBeInTheDocument()
-    // 点击命中：跳到所在目录并关 Modal（jsdom 无关闭动画事件，DOM 卸载不断言）
+    // Click a match: jump to its directory and close the Modal (jsdom has no close animation events, no assertion on DOM unmount)
     fireEvent.click(screen.getByText('etc/app.conf'))
     await waitFor(() => expect(apiMock.listFiles).toHaveBeenLastCalledWith('ag1', '/etc'))
   })
@@ -335,12 +335,12 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     await screen.findByText('a.txt')
     fireEvent.click(within(rowOf('a.txt')).getByTitle('权限'))
     expect(await screen.findByText('权限：a.txt')).toBeInTheDocument()
-    // 0644 反解：段落显示合成值
+    // 0644 decode: the segment shows the composed value
     expect(screen.getByText(/应用后合成八进制 0644/)).toBeInTheDocument()
     const ownerRow = screen.getByText('属主').closest('div')!
     const boxes = within(ownerRow).getAllByRole('checkbox')
     expect(boxes.map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, false])
-    // 翻属主「执行」位 → 0744
+    // Flip the owner "execute" bit -> 0744
     fireEvent.click(boxes[2])
     expect(screen.getByText(/应用后合成八进制 0744/)).toBeInTheDocument()
     fireEvent.click(modalOk())
@@ -360,9 +360,9 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     fireEvent.change(gid, { target: { value: '2000' } })
     fireEvent.click(modalOk())
     await waitFor(() => expect(apiMock.chownFile).toHaveBeenCalledWith('ag1', '/a.txt', 1000, 2000))
-    expect(apiMock.chmodFile).not.toHaveBeenCalled() // 权限位未变不 chmod
+    expect(apiMock.chmodFile).not.toHaveBeenCalled() // no chmod when permission bits unchanged
 
-    // 都不变：直接应用 → 无接口调用但成功提示
+    // Both unchanged: apply directly -> no API call but a success message
     fireEvent.click(within(rowOf('a.txt')).getByTitle('权限'))
     await screen.findByText('权限：a.txt')
     fireEvent.click(modalOk())
@@ -398,7 +398,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
   it('图片预览：多块拼装 Blob 建 URL；超 20MB 拒绝；读取失败告警', async () => {
     const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:img')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-    // 1.5MB 两块（1MB + 0.5MB）
+    // 1.5MB in two chunks (1MB + 0.5MB)
     apiMock.listFiles.mockResolvedValue({
       entries: [entry({ name: 'pic.png', size: 1024 * 1024 + 512 * 1024 })],
     })
@@ -418,7 +418,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     expect((createObjectURL.mock.calls[0][0] as Blob).type).toBe('image/png')
     fireEvent.click(document.querySelector('.ant-modal-close')!)
 
-    // 超 20MB：首块返回总大小即拦截
+    // Over 20MB: the first chunk returning the total size blocks it immediately
     apiMock.readFileChunk.mockReset()
     apiMock.readFileChunk.mockResolvedValue({ data: '', size: 21 * 1024 * 1024, eof: false })
     await act(async () => {
@@ -430,13 +430,13 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     expect(await screen.findByText(/超过 20 MB 不支持在线预览/)).toBeInTheDocument()
     fireEvent.click(document.querySelector('.ant-modal-close')!)
 
-    // 读取失败
+    // Read failure
     apiMock.readFileChunk.mockReset()
     apiMock.readFileChunk.mockRejectedValue(new Error('io'))
     await act(async () => {
       fireEvent.click(within(tableRowOf('pic.png')).getByTitle('预览图片'))
     })
-    // 预览失败走 Modal 内 Alert（getApiErrorMessage 对普通 Error 回退默认文案）
+    // Preview failure shows an Alert inside the Modal (getApiErrorMessage falls back to the default text for plain Error)
     expect(await screen.findByText('读取文件失败')).toBeInTheDocument()
     createObjectURL.mockRestore()
   })
@@ -458,7 +458,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
   })
 
   it('上传：>10MB 走分块（首块 truncate 续块 append）并清登记', async () => {
-    // mock 按累计字节数返回 size（对齐组件 res.size === end 校验）
+    // The mock returns size by accumulated bytes (aligned with the component's res.size === end check)
     let acc = 0
     apiMock.writeFile.mockImplementation((_a: string, _p: string, b64: string, first: boolean) => {
       if (first) acc = 0
@@ -467,7 +467,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     })
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
-    // 10.5MB = 10×1MB + 0.5MB → 11 块
+    // 10.5MB = 10x1MB + 0.5MB -> 11 chunks
     const total = 10 * 1024 * 1024 + 512 * 1024
     await pickFile(new File([new Uint8Array(total)], 'big.bin'))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('big.bin 已上传'))
@@ -475,7 +475,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     const firstFlags = apiMock.writeFile.mock.calls.map((c) => c[3])
     expect(firstFlags[0]).toBe(true)
     expect(firstFlags.slice(1).every((f: boolean) => !f)).toBe(true)
-    // 成功后清除挂起登记
+    // Clear the pending registry after success
     expect(JSON.parse(localStorage.getItem('cockpit-pending-uploads')!)).toEqual([])
   })
 
@@ -488,7 +488,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     expect(await screen.findByText(/有未完成的上传/)).toBeInTheDocument()
     expect(screen.getByText('half.bin')).toBeInTheDocument()
     expect(screen.getByText('50%')).toBeInTheDocument()
-    // 放弃 → Popconfirm 确认 → 登记清除 + Alert 消失
+    // Give up -> Popconfirm confirm -> registry cleared + Alert disappears
     fireEvent.click(screen.getByText(/放\s*弃/))
     expect(await screen.findByText('放弃续传记录？')).toBeInTheDocument()
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary') as HTMLElement)
@@ -501,13 +501,13 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
     let block = 0
     apiMock.writeFile.mockImplementation(() => {
       block += 1
-      // 第一块成功，第二块起挂起（模拟进行中）
+      // First chunk succeeds, later chunks hang (simulating in progress)
       return block === 1 ? Promise.resolve({ size: 1024 * 1024 }) : new Promise(() => {})
     })
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
     await pickFile(new File([new Uint8Array(11 * 1024 * 1024)], 'c.bin'))
-    // 第一块完成 → 进度 UI 出现
+    // First chunk done -> progress UI appears
     await waitFor(() => expect(screen.getByText(/取\s*消/)).toBeInTheDocument())
     fireEvent.click(screen.getByText(/取\s*消/))
     await waitFor(() => expect(apiMock.deleteRemoteFile).toHaveBeenCalledWith('ag1', '/c.bin'))
@@ -517,7 +517,7 @@ describe('FileBrowser（批 2：权限/预览/上传）', () => {
 })
 
 
-// ---- 批 3+ 公共工具 ----
+// ---- batch 3+ shared helpers ----
 const deferred = <T,>() => {
   let resolve!: (v: T) => void
   let reject!: (e?: unknown) => void
@@ -546,7 +546,7 @@ const pressEnter2 = (el: HTMLElement) => {
   fireEvent.keyUp(el, { key: 'Enter' })
 }
 
-// 用属性伪造大文件（内容 1 字节），驱动 >10MB 的分块路径
+// Fake a large file via properties (1 byte of content) to drive the >10MB chunked path
 const fakeFile = (name: string, size: number, lastModified = 12345) => {
   const f = new File(['x'], name, { lastModified })
   Object.defineProperty(f, 'size', { value: size, configurable: true })
@@ -639,7 +639,7 @@ describe('FileBrowser（批 3：错误路径与 Modal 取消）', () => {
     fireEvent.click(screen.getByText('搜索'))
     fireEvent.click(modalBy('搜索文件内容').querySelector('.ant-modal-close')!)
 
-    // 取消不应触发任何写接口（onCancel 均为 setState 收敛）
+    // Cancel must not trigger any write API (each onCancel is just setState cleanup)
     expect(apiMock.createRemoteDir).not.toHaveBeenCalled()
     expect(apiMock.chmodFile).not.toHaveBeenCalled()
     expect(apiMock.renameRemoteFile).not.toHaveBeenCalled()
@@ -746,15 +746,15 @@ describe('FileBrowser（批 3：错误路径与 Modal 取消）', () => {
       expect(apiMock.searchFiles).toHaveBeenCalledWith('ag1', '/', 'listen', false),
     )
     await screen.findByText('sub/x.txt')
-    // 大小写不敏感 + 非开头命中：3 个 mark，首个前置段是 'foo '
+    // Case-insensitive + non-leading match: 3 marks, the first preceded by 'foo '
     const marks = document.querySelectorAll('.ant-modal mark')
     expect(marks.length).toBe(3)
     expect(marks[0].textContent).toBe('LISTEN')
     expect(marks[0].previousSibling?.textContent).toBe('foo ')
-    // 清空关键词 → 高亮退化为纯文本
+    // Clearing the keyword -> highlight degrades to plain text
     fireEvent.change(input, { target: { value: '' } })
     expect(document.querySelectorAll('.ant-modal mark').length).toBe(0)
-    // 先跳 /etc（searchRoot 保持 /），再点无目录段命中 → 回退根
+    // First jump to /etc (searchRoot stays /), then click a match with no directory segment -> fall back to root
     fireEvent.click(screen.getByText('etc'))
     await waitFor(() => expect(apiMock.listFiles).toHaveBeenLastCalledWith('ag1', '/etc'))
     fireEvent.click(screen.getByText('y.txt'))
@@ -895,7 +895,7 @@ describe('FileBrowser（批 3：错误路径与 Modal 取消）', () => {
     await act(async () => {
       d.reject(new Error('io'))
     })
-    // token 已失效：不再写 previewError（旧 DOM 冻结，断言不出现错误 Alert）
+    // Token already invalidated: previewError is no longer written (old DOM frozen, assert no error Alert appears)
     await waitFor(() => expect(screen.queryByText('读取文件失败')).toBeNull())
   })
 
@@ -912,7 +912,7 @@ describe('FileBrowser（批 3：错误路径与 Modal 取消）', () => {
     apiMock.readFileChunk.mockResolvedValue({ data: btoa('x'), size: 1, eof: true })
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('pic.png')
-    // 不包 act：让 Modal 先提交，createObjectURL 里才能点到关闭按钮
+    // Not wrapped in act: let the Modal commit first so the close button is reachable inside createObjectURL
     fireEvent.click(rowOf('pic.png').querySelector('[title="预览图片"]')!)
     await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'))
   })
@@ -960,13 +960,13 @@ describe('FileBrowser（批 4：分块上传取消与写失败）', () => {
     await pickFile(fakeFile('c.bin', 11 * ONE_MB))
     await screen.findByText(/取\s*消/)
     fireEvent.click(screen.getByText(/取\s*消/))
-    // 首块未落盘（uploaded=0）→ 不清理半成品
+    // First chunk never landed (uploaded=0) -> do not clean up the partial file
     expect(apiMock.deleteRemoteFile).not.toHaveBeenCalled()
     await act(async () => {
       d.resolve({ size: ONE_MB })
     })
     await waitFor(() => expect(screen.queryByText(/取\s*消/)).toBeNull())
-    // cancelled 错误静默 return，不弹失败
+    // cancelled error returns silently, no failure toast
     expect(msgError).not.toHaveBeenCalled()
   })
 
@@ -987,10 +987,10 @@ describe('FileBrowser（批 4：分块上传取消与写失败）', () => {
   })
 })
 
-// antd 在 beforeUpload 返回 false 时把 onChange.file 换成克隆 File（无 originFileObj），
-// 与 UploadFile 文档形态不符，续传入口 `if (raw)` 的真分支在线上同样进不去。
-// 这里在 File 原型开一个可注入的 originFileObj：默认 undefined（与线上一致），
-// 需要驱动 resumeUpload 的用例注入目标 File。
+// When beforeUpload returns false, antd replaces onChange.file with a cloned File (no originFileObj),
+// which does not match the documented UploadFile shape, so the true branch of the resume entry `if (raw)` is unreachable in production too.
+// Here an injectable originFileObj is opened on the File prototype: undefined by default (same as production),
+// test cases that need to drive resumeUpload inject the target File.
 let injectedOriginFile: File | undefined
 Object.defineProperty(File.prototype, 'originFileObj', {
   configurable: true,
@@ -1225,7 +1225,7 @@ describe('FileBrowser（批 5：续传矩阵与分块重试）', () => {
 
   it('分块重试：响应丢失但已落盘则跳过该块', async () => {
     seedPending()
-    // 首探测 miss → 从头；首块失败；重试探测 1MB（=uploaded+CHUNK）→ 跳过
+    // First probe miss -> from scratch; first chunk fails; retry probe sees 1MB (=uploaded+CHUNK) -> skip
     setProbe({ entries: [] }, { entries: [entry({ name: 'r.bin', size: ONE_MB })] })
     apiMock.writeFile.mockRejectedValueOnce(new Error('net'))
     apiMock.writeFile.mockResolvedValue({ size: TWO_MB })
@@ -1321,7 +1321,7 @@ describe('FileBrowser（批 5：续传矩阵与分块重试）', () => {
     expect(await screen.findByText(/有未完成的上传/)).toBeInTheDocument()
     await pickResume(fakeFile('r.bin', TWO_MB, 999))
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('续传 r.bin 失败'))
-    // 失败记录保留（D23）
+    // Keep the failed record (D23)
     expect(JSON.parse(localStorage.getItem('cockpit-pending-uploads')!)).not.toEqual([])
   })
 
@@ -1343,9 +1343,9 @@ describe('FileBrowser（批 5：续传矩阵与分块重试）', () => {
   })
 })
 
-// rc-dialog 的 MemoChildren 在 visible=false 后冻结弹窗 DOM：关闭后 OK 按钮上
-// 永远是最后一次可见帧的旧闭包（target 非空）。这里沿 fiber 上溯取 antd Modal
-// 组件当前的 onOk（target 已清空的防御闭包）直接调用，覆盖守卫早退分支。
+// rc-dialog's MemoChildren freezes the modal DOM once visible=false: after closing, the OK button
+// forever holds the stale closure from the last visible frame (target non-empty). Here we walk up the fiber to get the antd Modal
+// component's current onOk (the defensive closure with target cleared) and call it directly, covering the guard early-return branch.
 const callCurrentOnOk = (hostEl: HTMLElement) => {
   const key = Object.keys(hostEl).find((k) => k.startsWith('__reactFiber'))
   if (!key) throw new Error('未找到 react fiber')
@@ -1360,8 +1360,8 @@ const callCurrentOnOk = (hostEl: HTMLElement) => {
       typeof p.onCancel === 'function' &&
       'open' in p
     ) {
-      // Footer 的 props 是 Modal 全量 props 的拷贝（同样有 open/onOk/onCancel），
-      // 但它在冻结子树里是旧闭包；继续上溯取最外层 Modal 组件的当前 onOk。
+      // Footer's props are a copy of Modal's full props (also containing open/onOk/onCancel),
+      // but inside the frozen subtree it is a stale closure; keep walking up to the outermost Modal component's current onOk.
       latest = p.onOk as () => void
     }
     fiber = (fiber as { return?: unknown }).return
@@ -1385,7 +1385,7 @@ describe('FileBrowser（批 6：防御性分支与竞态）', () => {
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('pic.png')
     const btn = rowOf('pic.png').querySelector('[title="预览图片"]') as HTMLElement
-    pic.name = 'noext' // 渲染与点击之间的数据漂移
+    pic.name = 'noext' // data drift between render and click
     await act(async () => {
       fireEvent.click(btn)
     })
@@ -1410,7 +1410,7 @@ describe('FileBrowser（批 6：防御性分支与竞态）', () => {
     const img = document.querySelector('.ant-modal img') as HTMLImageElement
     expect(img.getAttribute('alt')).toBe('pic.png')
     pic.name = undefined as unknown as string
-    pic.isDir = true // 避免行渲染再调 imageExt
+    pic.isDir = true // avoid imageExt being called again on row re-render
     fireEvent.change(screen.getByPlaceholderText('跳转到路径，如 /etc/nginx'), {
       target: { value: 'z' },
     })
@@ -1428,10 +1428,10 @@ describe('FileBrowser（批 6：防御性分支与竞态）', () => {
       fireEvent.click(rowOf('pic.png').querySelector('[title="预览图片"]')!)
     })
     const img = document.querySelector('.ant-modal img') as HTMLImageElement
-    // 同一批更新：closePreview 的 target/dims 清空先入队，img onLoad 的 setPreviewDims
-    // 后入队——提交态是 dims 就绪 + previewTarget 为空，footer 尺寸段走空串回退。
-    // （关闭后 rc-dialog MemoChildren 冻结弹窗 DOM，这里只断言关闭副作用，回退
-    // 分支的命中以覆盖率为准。）
+    // Same batch of updates: closePreview's target/dims clearing is queued first, and img onLoad's setPreviewDims
+    // is queued after - the committed state is dims ready + previewTarget empty, so the footer size segment falls back to an empty string.
+    // (After close, rc-dialog MemoChildren freezes the modal DOM; here we only assert the close side effects, and
+    // coverage is the source of truth for whether the fallback branch is hit.)
     act(() => {
       fireEvent.click(document.querySelector('.ant-modal-close')!)
       fireEvent.load(img)
@@ -1445,7 +1445,7 @@ describe('FileBrowser（批 6：防御性分支与竞态）', () => {
     render(wrap(<FileBrowser agentId="ag1" />))
     await screen.findByText('a.txt')
 
-    // 权限：打开 → 翻一位 → 取消（state 上 target 置空）→ 调最新 onOk
+    // Permissions: open -> flip one bit -> cancel (target cleared in state) -> call the latest onOk
     fireEvent.click(within(rowOf('a.txt')).getByTitle('权限'))
     await screen.findByText('权限：a.txt')
     fireEvent.click(
@@ -1459,7 +1459,7 @@ describe('FileBrowser（批 6：防御性分支与竞态）', () => {
     expect(apiMock.chmodFile).not.toHaveBeenCalled()
     expect(apiMock.chownFile).not.toHaveBeenCalled()
 
-    // 编辑：打开 → 取消 → 调最新 onOk
+    // Edit: open -> cancel -> call the latest onOk
     fireEvent.click(within(rowOf('a.txt')).getByTitle('编辑'))
     await screen.findByDisplayValue('x')
     fireEvent.click(cancelBtn(modalBy('编辑：')))

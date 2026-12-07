@@ -5,8 +5,8 @@ import { message } from 'antd'
 import HealthPanel from './HealthPanel'
 import type { HealthOverview } from '@/types'
 
-// HealthPanel：状态徽标与自愈 Tag / 离线灰态提示 / 未配置空态 / 立即探测 /
-// 编辑抽屉保存（白名单与探针归一化）/ 保存失败提示
+// HealthPanel: status badge and self-heal Tag / offline gray-state hint / unconfigured empty state / probe now /
+// edit drawer save (whitelist and probe normalization) / save failure toast
 
 const apiMock = vi.hoisted(() => ({
   getAgentHealth: vi.fn(),
@@ -80,7 +80,7 @@ const overview = (over?: Partial<HealthOverview>): HealthOverview => ({
       recentWindows: [
         {
           target: 'sshd-active',
-          // semantics 缺省：recent 项同样要吃 `?? ''` 兜底侧
+          // semantics omitted: recent items also hit the `?? ''` fallback side
           startedAt: '2026-10-09T08:00:00.000Z',
           endedAt: '2026-10-09T08:02:00.000Z',
           lastError: 'systemctl is-active: failed',
@@ -94,7 +94,7 @@ const overview = (over?: Partial<HealthOverview>): HealthOverview => ({
       semantics: 'readiness',
       openWindow: {
         target: 'dep-ready',
-        // semantics 缺省：StateWindows 里 `semantics ?? ''` 兜底侧要吃真数据
+        // semantics omitted: the `semantics ?? ''` fallback side in StateWindows must get real data
         startedAt: '2026-10-11T09:30:00.000Z',
         endedAt: '0001-01-01T00:00:00Z',
       },
@@ -143,9 +143,9 @@ describe('HealthPanel', () => {
   it('故障窗口列：开窗红色置顶、已关闭近次摘要（P6 三语义时间线）', async () => {
     renderPanel()
     await screen.findByText('cloudflared-ready')
-    // 两个开窗（cloudflared-ready liveness / dep-ready readiness）
+    // two open windows (cloudflared-ready liveness / dep-ready readiness)
     expect(screen.getAllByText(/故障中/)).toHaveLength(2)
-    // sshd-active 只有已关闭窗口 → 「近 N 次」摘要
+    // sshd-active only has closed windows -> the "last N" summary
     expect(screen.getByText('近 1 次')).toBeInTheDocument()
   })
 
@@ -252,7 +252,7 @@ describe('HealthPanel', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     })
-    // antd 字段级标错出现，且未触达保存 API
+    // the antd field-level error appears and the save API was never hit
     expect(await screen.findByText('必填')).toBeInTheDocument()
     expect(apiMock.saveAgentHealth).not.toHaveBeenCalled()
   })
@@ -263,8 +263,8 @@ describe('HealthPanel', () => {
     fireEvent.click(screen.getByText('编辑探针'))
     await screen.findByText('编辑健康探针')
     fireEvent.click(screen.getByRole('button', { name: '取 消' }))
-    // Drawer 未设 destroyOnClose：关闭后内容 DOM 保留，可靠信号是
-    // wrapper 落 hidden class + mask 卸载（探针实验实证）
+    // the Drawer has no destroyOnClose: content DOM survives close, the reliable signal is
+    // the wrapper getting the hidden class + the mask unmounting (verified by probe experiment)
     await waitFor(() =>
       expect(document.querySelector('.ant-drawer-content-wrapper')).toHaveClass(
         'ant-drawer-content-wrapper-hidden',
@@ -279,10 +279,10 @@ describe('HealthPanel', () => {
     await screen.findByText('cloudflared-ready')
     fireEvent.click(screen.getByText('编辑探针'))
     await screen.findByText('编辑健康探针')
-    // 添加：默认 http 类型的新行
+    // add: a new row defaulting to the http type
     fireEvent.click(screen.getByText('添加探针'))
     expect(screen.getAllByPlaceholderText('id（如 cloudflared-ready）')).toHaveLength(4)
-    // 删除：移除第一行（cloudflared-ready）
+    // delete: removes the first row (cloudflared-ready)
     fireEvent.click(screen.getAllByText('删除')[0])
     expect(screen.getAllByPlaceholderText('id（如 cloudflared-ready）')).toHaveLength(3)
     expect((screen.getAllByPlaceholderText('id（如 cloudflared-ready）')[0] as HTMLInputElement).value).toBe('sshd-active')
@@ -293,11 +293,11 @@ describe('HealthPanel', () => {
     await screen.findByText('cloudflared-ready')
     fireEvent.click(screen.getByText('编辑探针'))
     await screen.findByText('编辑健康探针')
-    // 第一行是 http 探针；其 target 输入框初始带值
+    // the first row is the http probe; its target input starts with a value
     const targetInput = screen.getAllByDisplayValue('http://127.0.0.1:20241/ready')[0] as HTMLInputElement
-    // 「HTTP 状态码」文本在主表格 Tag 与抽屉 Select 各有一份，取抽屉内
-    // 第一个 Select（第一行的 type）；rc-select 监听在 .ant-select-selector
-    // 上（父容器事件不冒泡给子），mouseDown 须打 selector
+    // the "HTTP status code" text appears both in the main table Tag and the drawer Select, take the drawer's
+    // first Select (row one's type); rc-select listens on .ant-select-selector
+    // (parent container events do not bubble to children), mouseDown must hit the selector
     const selector = document.querySelector('.ant-drawer .ant-select .ant-select-selector')!
     fireEvent.mouseDown(selector)
     const opt = await screen.findByText('TCP 端口', { selector: '.ant-select-item-option-content' })

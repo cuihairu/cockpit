@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { SettingsProvider } from '@/contexts/SettingsContext'
 import { ThemeColorSwatches } from './index'
 
-// 包 Provider 的挂载，主题色写入共享 UISettings
+// mounts wrapped in the Provider, theme color written into the shared UISettings
 const mount = () => render(<SettingsProvider><ThemeColorSwatches /></SettingsProvider>)
 
 describe('ThemeColorSwatches', () => {
@@ -11,7 +11,7 @@ describe('ThemeColorSwatches', () => {
     mount()
     const trigger = screen.getByLabelText('切换主题色')
     fireEvent.click(trigger)
-    // 弹层打开后六个预设全渲染，当前项带 aria-label 可定位
+    // once the popover opens all six presets render, and the current item carries a locatable aria-label
     await waitFor(() => {
       expect(screen.getByLabelText('主题色 蔷薇红')).toBeTruthy()
     })

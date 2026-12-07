@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { message } from 'antd'
 import Profile from './index'
 
-// Profile：useUser + getCurrentUser 双源同步（失败回退本地 user），
-// 资料/改密两个 Form——保存、校验、resetFields
+// Profile: dual-source sync of useUser + getCurrentUser (falls back to the local user on failure),
+// the profile/password-change forms -- save, validation, resetFields
 
 const localUser = {
   id: 'u1',
@@ -85,7 +85,7 @@ describe('Profile', () => {
 
   it('保存资料成功：updateProfile + updateUser + 成功提示', async () => {
     render(<Profile />)
-    // 等 getCurrentUser 填充完成再改值提交
+    // wait for getCurrentUser to finish populating before changing values and submitting
     await waitFor(() =>
       expect((screen.getByPlaceholderText('请输入手机号') as HTMLInputElement).value).toBe('200'))
     fireEvent.change(screen.getByPlaceholderText('请输入邮箱'), { target: { value: 'new@example.com' } })

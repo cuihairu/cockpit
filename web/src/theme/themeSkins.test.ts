@@ -13,7 +13,7 @@ import {
   withAlpha,
 } from './themeSkins'
 
-// 主题皮肤数据层：key 解析、色板选择、颜色工具、CSS 变量与 antd token 生成
+// theme skin data layer: key parsing, palette selection, color utils, CSS variables and antd token generation
 
 describe('resolveThemeSkin', () => {
   it('命中 / 非法回退 / 空值回退默认', () => {
@@ -73,7 +73,7 @@ describe('颜色工具', () => {
   it('darkenColor / lightenColor：向黑白压暗提亮并做字节钳位，非 hex 透传', () => {
     expect(darkenColor('#808080', 0.5)).toBe('#404040')
     expect(lightenColor('#000000', 0.5)).toBe('#808080')
-    // 钳位：提亮不超过 255，压暗不为负
+    // clamping: lighten never exceeds 255, darken never goes negative
     expect(lightenColor('#ffffff', 0.5)).toBe('#ffffff')
     expect(darkenColor('#102030', 2)).toBe('#000000')
     expect(darkenColor('rgb(1,2,3)', 0.2)).toBe('rgb(1,2,3)')
@@ -93,7 +93,7 @@ describe('buildSkinVars', () => {
     expect(vars['--cockpit-text']).toBe(resolveThemeSkin('eyecare').light.text)
     expect(vars['--cockpit-text-muted']).toBe(resolveThemeSkin('eyecare').light.textMuted)
     expect(vars['--cockpit-input-bg']).toBe(resolveThemeSkin('eyecare').light.inputBg)
-    // 浅色档：顶栏跟表面色；hover 强调色 tint 随皮肤透明度 × 主题色
+    // light mode: chrome follows the surface color; hover accent tint = skin alpha x theme color
     expect(vars['--cockpit-chrome']).toBe(resolveThemeSkin('eyecare').light.surface)
     expect(vars['--cockpit-hover']).toBe('rgba(22, 119, 255, 0.07)')
     expect(vars['--cockpit-primary']).toBe('#1677ff')
@@ -136,7 +136,7 @@ describe('resolveSkinTokens', () => {
   })
 })
 
-// WCAG 2.x 相对亮度（sRGB 线性化），用于校验皮肤色板本身满足对比度目标。
+// WCAG 2.x relative luminance (sRGB linearized), used to verify the skin palettes themselves meet contrast targets.
 const srgb = (c: number) => {
   const s = c / 255
   return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
@@ -151,10 +151,10 @@ const contrast = (a: string, b: string) => {
 }
 
 describe('皮肤色板对比度（WCAG AA）', () => {
-  // 2026-10-31 审核发现：次要文字硬编码 #667085 在四个皮肤暗色 surface 上仅
-  // 3.28-3.62:1，跌破 AA 4.5:1；主题 token（skin.textMuted）暗色下为浅色可过 AA。
-  // 回归守卫：任一皮肤任一档位的 textMuted 必须在其 surface 上 ≥ 4.5:1，防再次
-  // 引入只过亮色、暗色回退的色号。
+  // 2026-10-31 audit finding: hardcoded secondary text #667085 reaches only 3.28-3.62:1 on the four skins' dark
+  // surfaces, below AA 4.5:1; the theme token (skin.textMuted) is light in dark mode and passes AA.
+  // regression guard: textMuted for every skin and mode must be >= 4.5:1 on its surface, preventing a relapse
+  // into a color that passes light only and falls back in dark.
   it('textMuted 在每个皮肤的 surface 上均 ≥ 4.5:1（亮色与暗色）', () => {
     for (const skin of THEME_SKINS) {
       for (const [mode, palette] of [

@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import Login from './index'
 import { TOTPRequiredError } from '@/contexts/userTypes'
 
-// Login：登录表单——成功跳首页 / TOTP 跳二次验证 / 失败报错
+// Login: login form - success navigates home / TOTP navigates to second-factor verify / failure shows an error
 
 const loginMock = vi.hoisted(() => vi.fn())
 vi.mock('@/contexts/useUser', () => ({ useUser: () => ({ login: loginMock }) }))
@@ -85,7 +85,7 @@ describe('Login', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /登\s*录/ }))
     })
-    // App.useApp 的 message 渲染真实 notice
+    // App.useApp's message renders a real notice
     expect(await screen.findByText('用户名或密码错误')).toBeInTheDocument()
     expect(loc()).toBe('/login')
   })

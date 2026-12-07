@@ -5,7 +5,7 @@ import { useSettingsContext } from './useSettingsContext'
 import type { UISettings } from './settingsTypes'
 import { lightenColor, resolveThemeSkin } from '@/theme/themeSkins'
 
-// 消费者探针：读 context 值并渲染标记
+// consumer probe: reads context values and renders markers
 const Probe = ({ patch }: { patch?: Partial<UISettings> }) => {
   const { settings, updateSettings, resolvedTheme } = useSettingsContext()
   return (
@@ -36,7 +36,7 @@ describe('SettingsContext', () => {
     localStorage.setItem('cockpit.ui.settings', '{broken')
     localStorage.setItem('cockpit:settings', JSON.stringify({ siteName: '  ', refreshInterval: 999 }))
     render(<SettingsProvider><Probe /></SettingsProvider>)
-    // 坏 JSON 跳到旧键：空白站名回退默认、越界间隔回退 30
+    // bad JSON falls through to the legacy key: blank site name reverts to default, out-of-range interval reverts to 30
     expect(screen.getByTestId('site').textContent).toBe('Cockpit')
     expect(screen.getByTestId('interval').textContent).toBe('30')
   })
@@ -61,16 +61,16 @@ describe('SettingsContext', () => {
   })
 
   it('themeColor：默认 rose、非法回退 rose、合法值加载', () => {
-    // 无存量 → 默认蔷薇红
+    // no stored state -> default rose
     const { unmount } = render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('color').textContent).toBe('rose')
     unmount()
-    // 非法 key 回退默认
+    // invalid key reverts to the default
     localStorage.setItem('cockpit.ui.settings', JSON.stringify({ themeColor: 'hot-pink' }))
     const { unmount: unmount2 } = render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('color').textContent).toBe('rose')
     unmount2()
-    // 合法 preset 加载
+    // valid preset loads
     localStorage.setItem('cockpit.ui.settings', JSON.stringify({ themeColor: 'blue' }))
     render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('color').textContent).toBe('blue')
@@ -86,16 +86,16 @@ describe('SettingsContext', () => {
   })
 
   it('themeSkin：默认 default、非法回退 default、合法值加载', () => {
-    // 无存量 → 默认皮肤
+    // no stored state -> default skin
     const { unmount } = render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('skin').textContent).toBe('default')
     unmount()
-    // 非法 key 回退默认
+    // invalid key reverts to the default
     localStorage.setItem('cockpit.ui.settings', JSON.stringify({ themeSkin: 'neon' }))
     const { unmount: unmount2 } = render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('skin').textContent).toBe('default')
     unmount2()
-    // 合法皮肤加载
+    // valid skin loads
     localStorage.setItem('cockpit.ui.settings', JSON.stringify({ themeSkin: 'eyecare' }))
     render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('skin').textContent).toBe('eyecare')
@@ -191,7 +191,7 @@ describe('SettingsContext', () => {
     localStorage.setItem('cockpit.ui.settings', JSON.stringify({ theme: 'auto' }))
     const { unmount } = render(<SettingsProvider><Probe /></SettingsProvider>)
     expect(screen.getByTestId('theme').textContent).toBe('dark')
-    // media change → 重新解析（matches 仍为 true → 保持 dark，走 updateResolvedTheme）
+    // media change -> re-resolve (matches is still true -> stays dark, goes through updateResolvedTheme)
     act(() => { listeners.forEach((cb) => cb()) })
     expect(screen.getByTestId('theme').textContent).toBe('dark')
     unmount()
@@ -200,7 +200,7 @@ describe('SettingsContext', () => {
 
   it('无 matchMedia：resolveTheme 回退 light，主题 effect 提前返回', () => {
     const orig = window.matchMedia
-    // @ts-expect-error 故意移除 matchMedia 模拟受限环境
+    // @ts-expect-error deliberately remove matchMedia to simulate a restricted environment
     delete window.matchMedia
     localStorage.setItem('cockpit.ui.settings', JSON.stringify({ theme: 'auto' }))
     const { unmount } = render(<SettingsProvider><Probe /></SettingsProvider>)

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { message as antdMessage } from 'antd'
 import TerminalModal from './index'
 
-// TerminalModal：xterm + WebSocket 远程终端——票据/消息分支/输入转发/清理
+// TerminalModal: xterm + WebSocket remote terminal - ticket/message branches/input forwarding/cleanup
 
 const terminalMock = vi.hoisted(() => ({
   loadAddon: vi.fn(),
@@ -17,7 +17,7 @@ const terminalMock = vi.hoisted(() => ({
   cols: 80,
 }))
 const fitMock = vi.hoisted(() => ({ fit: vi.fn() }))
-// new Terminal() 须返回 mock 对象：普通 function 构造器显式 return
+// new Terminal() must return the mock object: a plain function constructor with explicit return
 vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn(function () { return terminalMock }) }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: vi.fn(function () { return fitMock }) }))
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: vi.fn(function () { return {} }) }))
@@ -32,8 +32,8 @@ const vaultMocks = vi.hoisted(() => ({
 }))
 vi.mock('@/services/remote', () => ({ createRemoteTicket, ...vaultMocks }))
 
-// 终端弹窗的 message 提示经 spy 断言：antd message 渲染有 3s 逗留，
-// DOM 查询跨用例易串扰；clearAllMocks 会一并清掉调用记录
+// the terminal modal's message notices are asserted via spy: antd message renders linger for 3s,
+// and DOM queries easily cross-contaminate across cases; clearAllMocks wipes the call records too
 const msgSuccess = vi.spyOn(antdMessage, 'success')
 const msgWarning = vi.spyOn(antdMessage, 'warning')
 const msgError = vi.spyOn(antdMessage, 'error')
@@ -87,12 +87,12 @@ describe('TerminalModal', () => {
     host: '10.0.0.1',
     port: 22,
     protocol: 'ssh' as const,
-    // SSH 需要认证凭据；传入 username 跳过凭据表单直接连接
+    // SSH requires auth credentials; passing username skips the credential form and connects directly
     username: 'testuser',
     password: 'testpass',
   }
 
-  // ==== 凭据保险箱 ====
+  // ==== credential vault ====
 
   const savedCred = {
     id: 'c1', agentId: 'ag1', host: '10.0.0.1', port: 22, protocol: 'ssh' as const,
@@ -101,7 +101,7 @@ describe('TerminalModal', () => {
 
   it('保险箱有已存凭据：出「使用已保存凭据连接」面板，点击走 use_saved 零凭据', async () => {
     vaultMocks.listVaultCredentials.mockResolvedValueOnce([savedCred])
-    // 不传 username → 走凭据表单/保险箱分支
+    // no username passed -> goes through the credential form/vault branch
     const { username: _u, password: _p, ...noCredProps } = props
     render(<TerminalModal {...noCredProps} />)
     const btn = await screen.findByRole('button', { name: /使用已保存凭据连接（ops）/ })
@@ -211,13 +211,13 @@ describe('TerminalModal', () => {
     )
     const { unmount } = render(<TerminalModal {...props} />)
     await flush()
-    // 卸载发生在票据 resolve 之前：建终端后立即清理（sessionGen++）。
+    // unmount happens before the ticket resolves: clean up right after the terminal is built (sessionGen++).
     unmount()
     await act(async () => {
       resolveTicket!({ ticket: 'tk-late', expiresAt: '' })
       await new Promise((r) => setTimeout(r, 0))
     })
-    // 票据迟到返回：不得再 new WebSocket（W1 孤儿 WS / PTY 泄漏）。
+    // late-arriving ticket: must not create a new WebSocket (W1 orphan WS / PTY leak).
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
 
@@ -282,7 +282,7 @@ describe('TerminalModal', () => {
     })
     expect(screen.getByText(/已\s*连接/)).toBeInTheDocument()
     rerender(<TerminalModal {...props} visible={false} />)
-    // 第一个 useEffect 的 cleanup 负责关 WS + dispose 终端
+    // the first useEffect's cleanup closes the WS + disposes the terminal
     expect(ws.close).toHaveBeenCalled()
     expect(terminalMock.dispose).toHaveBeenCalled()
   })
@@ -293,16 +293,16 @@ describe('TerminalModal', () => {
     const ws = FakeWebSocket.instances[0]
     const onDataCb = terminalMock.onData.mock.calls[0][0] as (d: string) => void
     await act(async () => {
-      onDataCb('ls\n') // CONNECTING 状态
+      onDataCb('ls\n') // CONNECTING state
     })
     expect(ws.sent).toHaveLength(0)
   })
 
-  // ============ SSH 凭据表单 ============
+  // ============ SSH credential form ============
 
   it('SSH 无 username：先出凭据表单，提交后才建终端', async () => {
     render(<TerminalModal {...props} username={undefined} password={undefined} />)
-    // 表单阶段不建终端、不取票据
+    // no terminal built and no ticket fetched during the form stage
     expect(terminalMock.open).not.toHaveBeenCalled()
     expect(createRemoteTicket).not.toHaveBeenCalled()
     expect(screen.getByText('用户名')).toBeInTheDocument()
@@ -311,7 +311,7 @@ describe('TerminalModal', () => {
     fireEvent.change(screen.getByPlaceholderText('root'), { target: { value: 'alice' } })
     fireEvent.change(screen.getByPlaceholderText('登录口令'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
-    // antd Form onFinish 异步 → effect 建终端，等重渲染
+    // antd Form onFinish is async -> effect builds the terminal, wait for re-render
     await waitFor(() => expect(terminalMock.open).toHaveBeenCalled())
     expect(createRemoteTicket).toHaveBeenCalledWith({
       agentId: 'ag1', host: '10.0.0.1', port: 22, protocol: 'ssh',
@@ -337,10 +337,10 @@ describe('TerminalModal', () => {
     })
   })
 
-  // ============ PTY 尺寸上报 ============
+  // ============ PTY size reporting ============
 
   it('窗口变化发 resize（rows/cols）到服务端', async () => {
-    // ResizeObserver 手工驱动，验证 fit + resize 上报
+    // ResizeObserver driven manually, verifying fit + resize reporting
     let roCb: ResizeObserverCallback | null = null
     vi.stubGlobal('ResizeObserver', class {
       constructor(cb: ResizeObserverCallback) { roCb = cb }
@@ -381,7 +381,7 @@ describe('TerminalModal', () => {
     try {
       render(<TerminalModal {...props} />)
       await flush()
-      // FakeWebSocket 默认 readyState=CONNECTING：不触发 onopen，等超时到点
+      // FakeWebSocket defaults to readyState=CONNECTING: onopen not fired, wait for the timeout to fire
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30000)
       })
@@ -403,7 +403,7 @@ describe('TerminalModal', () => {
     })
 
     render(<TerminalModal {...props} />)
-    // ticket 未决窗口：wsRef 尚空，ResizeObserver 已可触发
+    // window while the ticket is pending: wsRef still empty, ResizeObserver already triggerable
     await act(async () => {
       roCb?.([], {} as ResizeObserver)
     })
@@ -411,7 +411,7 @@ describe('TerminalModal', () => {
     expect(FakeWebSocket.instances[0]?.sent ?? []).toHaveLength(0)
   })
 
-  // ==== SSH 认证方式形态（authMethods 三态驱动面板三分支）====
+  // ==== SSH auth method shapes (authMethods three states driving three panel branches) ====
 
   it('仅密钥认证（publickey only）：密钥面板出用户名表单，按钮与表单提交双通道建终端', async () => {
     const { username: _u, password: _p, ...noCred } = props
@@ -420,7 +420,7 @@ describe('TerminalModal', () => {
     expect(
       screen.getByText('该服务器仅支持密钥认证，将使用 Agent 默认密钥连接。请输入用户名。'),
     ).toBeInTheDocument()
-    // 通道一：连接按钮——用户名并入票据（paramsRef 随 credentials 同步）
+    // channel one: connect button - username merged into the ticket (paramsRef synced with credentials)
     fireEvent.change(screen.getByPlaceholderText('root'), { target: { value: 'bob' } })
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(terminalMock.open).toHaveBeenCalled())
@@ -429,7 +429,7 @@ describe('TerminalModal', () => {
     )
     first.unmount()
 
-    // 通道二：表单 onFinish（回车提交）——空用户名走 root 兜底
+    // channel two: form onFinish (enter-key submit) - empty username falls back to root
     terminalMock.open.mockClear()
     createRemoteTicket.mockClear()
     render(<TerminalModal {...noCred} authMethods={['publickey']} />)
@@ -439,7 +439,7 @@ describe('TerminalModal', () => {
       expect.objectContaining({ protocol: 'ssh', username: 'root' }),
     )
 
-    // 通道三：连接按钮空用户名——按钮内联 onClick 的 || 'root' 兜底侧
+    // channel three: connect button with empty username - the inline onClick's || 'root' fallback side
     terminalMock.open.mockClear()
     createRemoteTicket.mockClear()
     const third = render(<TerminalModal {...noCred} authMethods={['publickey']} />)
@@ -468,12 +468,12 @@ describe('TerminalModal', () => {
     fireEvent.change(screen.getByPlaceholderText('登录口令'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByText(/保存凭据到服务器/))
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
-    // 无 token：暂存动作并弹验证框，不保存不建终端
+    // no token: park the action and pop the verify dialog, no save and no terminal build
     expect(await screen.findByText('验证以保存凭据')).toBeInTheDocument()
     expect(vaultMocks.saveVaultCredential).not.toHaveBeenCalled()
     fireEvent.change(screen.getByPlaceholderText('登录密码'), { target: { value: 'admin-pw' } })
     fireEvent.click(screen.getByRole('button', { name: /验\s*证/ }))
-    // 验证通过 → handleVaultVerified 续做 save-connect → proceedWithAuth
+    // verify passed -> handleVaultVerified continues save-connect -> proceedWithAuth
     await waitFor(() =>
       expect(vaultMocks.saveVaultCredential).toHaveBeenCalledWith(
         expect.objectContaining({ agentId: 'ag1', host: '10.0.0.1', port: 22, username: 'ops', password: 'pw' }),
@@ -502,13 +502,13 @@ describe('TerminalModal', () => {
     render(<TerminalModal {...noCred} />)
     fireEvent.click(await screen.findByRole('button', { name: '删除已存' }))
     expect(await screen.findByText('验证以删除已存凭据')).toBeInTheDocument()
-    // 已存面板态无凭据表单，「取消」按钮唯一。antd Modal 离场动画在 jsdom
-    // 不推进（transitionend 缺失），消失断言不可达——改以行为断言：取消不
-    // 验证、不删除
+    // the saved panel state has no credential form, so the cancel button is unique. antd Modal's leave animation does not
+    // advance in jsdom (transitionend missing), so a disappearance assert is unreachable - use behavior asserts instead:
+    // cancel verifies nothing, deletes nothing
     fireEvent.click(screen.getByRole('button', { name: /取\s*消/ }))
     expect(vaultMocks.verifyVault).not.toHaveBeenCalled()
     expect(vaultMocks.deleteVaultCredential).not.toHaveBeenCalled()
-    // 重开验证并提交通过 → doDeleteSaved 成功 → 切回手输表单
+    // reopen, verify and submit passes -> doDeleteSaved succeeds -> switch back to the manual form
     fireEvent.click(screen.getByRole('button', { name: '删除已存' }))
     await screen.findByText('验证以删除已存凭据')
     fireEvent.change(screen.getByPlaceholderText('登录密码'), { target: { value: 'admin-pw' } })
@@ -545,17 +545,17 @@ describe('TerminalModal', () => {
     vi.useFakeTimers()
     try {
       render(<TerminalModal {...props} />)
-      // 推进 0ms：票据 promise 落定、WS 建立（不触发 onopen，超时定时器在册）
+      // advance 0ms: ticket promise settles, WS established (onopen not fired, timeout timer armed)
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       const ws = FakeWebSocket.instances[0]
-      ws.close() // 服务端提前断开：readyState 置 CLOSED，定时器未清除
+      ws.close() // server closed early: readyState set to CLOSED, timer not cleared
       terminalMock.writeln.mockClear()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000)
       })
-      expect(ws.close).toHaveBeenCalledTimes(1) // 只有手动那次，超时分支未追加
+      expect(ws.close).toHaveBeenCalledTimes(1) // only the manual one; the timeout branch added none
       expect(terminalMock.writeln).not.toHaveBeenCalledWith(expect.stringContaining('连接超时'))
     } finally {
       vi.useRealTimers()

@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-// 本文件测 Modal.confirm 静态弹窗：React 19 下需 patch 才会真实渲染（与 main.tsx 一致）
+// This file tests the Modal.confirm static modal: under React 19 it needs the patch to actually render (same as main.tsx)
 import '@ant-design/v5-patch-for-react-19'
 import { message, Modal } from 'antd'
 import Docker from './index'
 import type { Agent } from '@/types'
 
-// Docker：docker agent 过滤与空态 / 容器状态分档操作集与 RBAC 裁剪 /
-// 危险操作二次确认 / 镜像表格式化 / 日志弹窗（tail 切换、控制头剥离）
+// Docker: docker agent filtering and empty state / container state-tiered action sets with RBAC trimming /
+// dangerous-operation double confirm / image table formatting / log modal (tail switching, stream header stripping)
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -91,10 +91,10 @@ describe('Docker', () => {
     canWrite = true
   })
 
-  // patch 后静态方法的 root 真实渲染：antd message 的挂载是异步调度，
-  // destroy 先于挂载跑会让 notice 挂载后再起 3s 关闭定时器——jsdom 销毁
-  // 后触发 window is not defined（CI 实证）。故先排干挂载，再 destroy
-  // 清定时器，再排干卸载。
+  // After the patch the static methods' root renders for real: antd message mounting is async scheduled,
+  // and destroy running before mount would make the notice start a 3s close timer after mounting - after
+  // jsdom teardown this triggers window is not defined (proven on CI). So drain the mount first, then destroy
+  // to clear the timer, then drain the unmount.
   afterEach(async () => {
     await new Promise((r) => setTimeout(r, 10))
     Modal.destroyAll()
@@ -113,15 +113,15 @@ describe('Docker', () => {
     expect(await screen.findByText('nginx')).toBeInTheDocument()
     expect(apiMock.getContainers).toHaveBeenCalledWith('ag-docker', true)
     expect(apiMock.getImages).toHaveBeenCalledWith('ag-docker')
-    // 底部 agent 信息条
+    // Bottom agent info bar
     expect(screen.getByText(/Agent：web-01/)).toBeInTheDocument()
-    // running：日志/停止/重启/暂停；状态 Tag 与时间格式化
+    // running: logs/stop/restart/pause; status Tag and time formatting
     const r1 = rowOf('nginx')
     expect(within(r1).getByText('running')).toBeInTheDocument()
     expect(btnIn(r1, '停止')).toBeTruthy()
     expect(btnIn(r1, '重启')).toBeTruthy()
     expect(btnIn(r1, '暂停')).toBeTruthy()
-    // exited：启动/删除；paused：恢复；表计数
+    // exited: start/delete; paused: unpause; table count
     const r2 = rowOf('redis')
     expect(btnIn(r2, '启动')).toBeTruthy()
     expect(btnIn(r2, '删除')).toBeTruthy()
@@ -149,7 +149,7 @@ describe('Docker', () => {
     })
     expect(await screen.findByText('nginx:alpine')).toBeInTheDocument()
     expect(screen.getByText('abcdef123456')).toBeInTheDocument()
-    // >=10 取整；<10 且非字节保留 1 位；0/无时间戳显示 '-'
+    // >=10 rounds to whole units; <10 and non-byte keeps 1 decimal; 0/no timestamp shows '-'
     expect(screen.getByText('64 MB')).toBeInTheDocument()
     expect(screen.getByText('1.5 MB')).toBeInTheDocument()
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(2)
@@ -165,7 +165,7 @@ describe('Docker', () => {
     expect(await screen.findByText(/2026-01-01 line1/)).toBeInTheDocument()
     expect(await screen.findByText(/raw line2/)).toBeInTheDocument()
     await waitFor(() => expect(apiMock.getContainerLogs).toHaveBeenCalledWith('ag-docker', 'c-run', { tail: '100', timestamps: true }))
-    // 切 tail 500 → 重拉
+    // Switch tail to 500 -> refetch
     fireEvent.mouseDown(document.querySelector('.ant-modal .ant-select-selector')!)
     const opt = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
@@ -199,9 +199,9 @@ describe('Docker', () => {
     })
     expect(await screen.findByText('确定要停止「nginx」吗？')).toBeInTheDocument()
     expect(apiMock.stopContainer).not.toHaveBeenCalled()
-    // 操作成功后 500ms 防抖刷新容器列表。基线在确认前取：慢机下停调返回与
-    // 基线采集之间可能已隔过 500ms，防抖刷新先落袋会让后置比较恒假（24s+
-    // 负载下复现过的 flake）。页面无轮询，确认后的增量即防抖刷新。
+    // After a successful action the container list is refreshed with a 500ms debounce. Take the baseline before confirm: on slow machines
+    // more than 500ms may pass between the stop call returning and the baseline capture, and the debounced refresh landing first would make the later comparison always false (a flake
+    // reproduced under 24s+ load). The page has no polling, so the increment after confirm is the debounced refresh.
     const before = apiMock.getContainers.mock.calls.length
     await act(async () => {
       fireEvent.click(document.querySelector('.ant-modal-confirm-btns .ant-btn-primary')!)
@@ -224,14 +224,14 @@ describe('Docker', () => {
   it('状态动作集：created 启动/删除、dead 仅删除、未知状态仅日志', async () => {
     renderPage()
     await screen.findByText('nginx')
-    // created：启动 + 删除
+    // created: start + delete
     expect(btnIn(rowOf('fresh'), '启动')).toBeTruthy()
     expect(btnIn(rowOf('fresh'), '删除')).toBeTruthy()
     expect(btnIn(rowOf('fresh'), '暂停')).toBeUndefined()
-    // dead：仅 删除（+ 日志）
+    // dead: only delete (+ logs)
     expect(btnIn(rowOf('zombie'), '删除')).toBeTruthy()
     expect(btnIn(rowOf('zombie'), '启动')).toBeUndefined()
-    // 未知状态：回退 base（仅 日志）
+    // Unknown state: fall back to base (logs only)
     expect(btnIn(rowOf('odd'), '日志')).toBeTruthy()
     expect(btnIn(rowOf('odd'), '删除')).toBeUndefined()
   })
@@ -286,7 +286,7 @@ describe('Docker', () => {
     await screen.findByText('nginx')
     const beforeC = apiMock.getContainers.mock.calls.length
     const beforeI = apiMock.getImages.mock.calls.length
-    // 卡片右上角刷新（Reload icon）
+    // Card top-right reload (Reload icon)
     const refreshBtn = Array.from(document.querySelectorAll('button')).find(
       (b) => b.textContent?.includes('刷新') && !b.closest('.ant-modal'))
     await act(async () => {
@@ -304,7 +304,7 @@ describe('Docker', () => {
       fireEvent.click(btnIn(rowOf('nginx'), '日志'))
     })
     expect(await screen.findByText('容器日志 — nginx')).toBeInTheDocument()
-    // 等首拉完成：进行中的 fetch 会让 refetch 去重
+    // Wait for the first fetch to finish: an in-flight fetch makes refetch dedupe
     expect(await screen.findByText(/2026-01-01 line1/)).toBeInTheDocument()
     const before = apiMock.getContainerLogs.mock.calls.length
     const logRefresh = Array.from(document.querySelectorAll('.ant-modal button')).find(
@@ -334,7 +334,7 @@ describe('Docker', () => {
     })
     await waitFor(() =>
       expect(btnIn(rowOf('redis'), '启动').className).toContain('ant-btn-loading'))
-    // 其他容器的同名按钮不 loading（variables.containerId 匹配）
+    // The same-named button on other containers does not enter loading (variables.containerId matching)
     expect(btnIn(rowOf('nginx'), '日志').className).not.toContain('ant-btn-loading')
   })
 

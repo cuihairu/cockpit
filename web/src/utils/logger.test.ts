@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { logger } from './logger'
 
-// 测试进程 MODE=test（非 development）：info/warn/debug 静默、error 恒输出。
+// Test process runs with MODE=test (not development): info/warn/debug are silent, error always outputs.
 
 afterEach(() => {
   vi.restoreAllMocks()

@@ -5,8 +5,8 @@ import { usePerm } from './usePerm'
 import { UserProvider } from '@/contexts/UserContext'
 import type { UserInfo } from '@/types'
 
-// usePerm：基于 UserContext 的 permissions 判定（fail-closed——
-// undefined 恒 false）。useConnectionTimeout：计时器启停语义。
+// usePerm: permission check based on UserContext (fail-closed -
+// undefined is always false). useConnectionTimeout: timer start/stop semantics.
 
 const apiMock = vi.hoisted(() => ({
   login: vi.fn(),
@@ -48,7 +48,7 @@ describe('usePerm', () => {
         <Probe need="dns:write" />
       </UserProvider>,
     )
-    // 等启动拉取结束（ready 置位后仍无 permissions）
+    // Wait for the initial fetch to finish (ready is set yet permissions are still absent)
     await waitFor(() => expect(apiMock.getCurrentUser).toHaveBeenCalled())
     expect(screen.getByTestId('perm').textContent).toBe('false')
   })
@@ -117,7 +117,7 @@ describe('useConnectionTimeout', () => {
     })
     expect(onTimeout).toHaveBeenCalledTimes(1)
 
-    // 再次 start 重计时，clear 中途取消
+    // start again restarts the timer, clear cancels midway
     act(() => {
       fireEvent.click(screen.getByText('start'))
       vi.advanceTimersByTime(500)
@@ -136,7 +136,7 @@ describe('useConnectionTimeout', () => {
       fireEvent.click(screen.getByText('start'))
       vi.advanceTimersByTime(600)
     })
-    // 第二次 start 清掉首个计时器，1000ms 内不应触发
+    // The second start clears the first timer, no fire within 1000ms expected
     expect(onTimeout).not.toHaveBeenCalled()
     act(() => {
       vi.advanceTimersByTime(400)

@@ -4,16 +4,16 @@ import GuacamoleModal from './index'
 import * as desktop from '@/services/desktop'
 import { message as messageError } from 'antd'
 
-// GuacamoleModal：guacamole-common-js 承担渲染/输入/剪贴板，本组件只管
-// 「申请票据 → 建隧道 → 生命周期」。票据走 URL query（common-js 硬编码
-// subprotocol "guacamole"），凭据只进 ticket 不进 URL（见设计 D3）。
+// GuacamoleModal: guacamole-common-js handles rendering/input/clipboard, this component only
+// manages "request ticket -> build tunnel -> lifecycle". The ticket goes in the URL query (common-js hardcodes
+// subprotocol "guacamole"), credentials only go into the ticket, never the URL (see design D3).
 
 const created: Array<{ url?: string; connectData?: string }> = []
 const readers: Array<{ ondata?: (c: string) => void; onend?: () => void }> = []
 const writers: Array<{ sendText: (c: string) => void; sendEnd: () => void }> = []
 const mice: Array<Record<string, unknown>> = []
 const keyboards: Array<Record<string, unknown>> = []
-// 超时回调手动触发（start 只登记不启动，避免污染其他用例）
+// Timeout callback fired manually (start only registers without starting, avoids polluting other cases)
 const timeoutCtl = { onTimeout: null as (() => void) | null }
 const clientMock = vi.hoisted(() => ({
   connect: vi.fn((data?: string) => {
@@ -58,8 +58,8 @@ vi.mock('guacamole-common-js', () => ({
       return inst
     }),
     StringWriter: vi.fn(function () {
-      // 对照库真实 API（sendText/sendEnd，无 send）——mock 若虚构方法名，
-      // 组件照抄着写错测试也抓不到（此前 writer.send 假绿就是这么来的）
+      // Mirror the library's real API (sendText/sendEnd, no send) -- if the mock invented a method name,
+      // the component could copy it and the test would not catch the error (that is how writer.send went false-green before)
       const inst = { sendText: vi.fn(), sendEnd: vi.fn() }
       writers.push(inst)
       return inst
@@ -152,14 +152,14 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(createRemoteTicket).toHaveBeenCalled())
 
-    // 关闭：父组件直接置 visible=false（不经 handleClose），在途票据返回后须作废
+    // Close: parent sets visible=false directly (not via handleClose), the in-flight ticket must be voided once it returns
     rerender(<GuacamoleModal {...props} visible={false} />)
     await act(async () => {
       resolveTicket({ ticket: 'tk-x', expiresAt: '' })
     })
 
     expect(clientMock.connect).not.toHaveBeenCalled()
-    expect(created.some((c) => c.url)).toBe(false) // 未创建 WebSocketTunnel
+    expect(created.some((c) => c.url)).toBe(false) // no WebSocketTunnel created
   })
 
   it('保存到保险箱在途即关闭：作废连接不建隧道', async () => {
@@ -168,7 +168,7 @@ describe('GuacamoleModal', () => {
     const pendingSave = new Promise<void>((res) => {
       resolveSave = res
     })
-    // mockReturnValueOnce：仅本次生效，避免 clearAllMocks 不清实现而泄漏到后续用例
+    // mockReturnValueOnce: applies to this call only, so a stale implementation not cleared by clearAllMocks does not leak into later cases
     vaultMocks.saveVaultCredential.mockReturnValueOnce(pendingSave)
 
     const { rerender } = render(<GuacamoleModal {...props} protocol="ssh" port={22} />)
@@ -176,7 +176,7 @@ describe('GuacamoleModal', () => {
     fireEvent.change(screen.getByPlaceholderText('(可选) 口令认证'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByText(/保存凭据到服务器/))
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
-    // 二次验证 → handleVaultVerified 续做 save-connect，保存仍在途
+    // second verification -> handleVaultVerified continues the save-connect, the save is still in flight
     expect(await screen.findByText('验证以保存凭据')).toBeInTheDocument()
     fireEvent.change(await screen.findByPlaceholderText('登录密码'), { target: { value: 'admin-pw' } })
     fireEvent.click(screen.getByRole('button', { name: /验\s*证/ }))
@@ -255,8 +255,8 @@ describe('GuacamoleModal', () => {
   })
 
   it('SSH 空用户名拦截（必填校验与 RDP 同款）', async () => {
-    // 前一用例提交成功后 saveDesktopConfig 落了同键最近配置（username=ops），
-    // 会经 getRecentDesktopConfig 预填绕过必填校验——先清存储再验拦截
+    // after the previous case submitted successfully, saveDesktopConfig stored a recent config under the same key (username=ops),
+    // and getRecentDesktopConfig would prefill and bypass the required check -- clear storage first before asserting the block
     localStorage.clear()
     render(<GuacamoleModal {...props} protocol="ssh" port={22} />)
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
@@ -282,7 +282,7 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
 
-    // 凭据只进 ticket（服务端放进 guacd 的 connect 指令），浏览器侧零凭据
+    // credentials only go into the ticket (the server puts them into guacd's connect instruction), zero credentials on the browser side
     expect(createRemoteTicket).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'ag1',
@@ -293,7 +293,7 @@ describe('GuacamoleModal', () => {
         password: 'pw',
       }),
     )
-    // connect(data) 落到 WS URL query（common-js 硬编码 subprotocol）
+    // connect(data) lands in the WS URL query (common-js hardcoded subprotocol)
     expect(clientMock.connect).toHaveBeenCalledWith('ticket=tk-1')
     expect(clientMock.getDisplay).toHaveBeenCalled()
   })
@@ -317,12 +317,12 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
 
-    // 分辨率下拉（RemoteToolbar 的 Select）
+    // resolution dropdown (RemoteToolbar's Select)
     fireEvent.click(screen.getByText('分辨率'))
     fireEvent.click((await screen.findAllByText('1920 x 1080'))[0])
     await waitFor(() => expect(clientMock.sendSize).toHaveBeenCalledWith(1920, 1080))
 
-    // RemoteToolbar 断开按钮为 icon-only：取工具栏最后一个按钮
+    // the RemoteToolbar disconnect button is icon-only: take the last button in the toolbar
     const btns = document.querySelectorAll('button')
     fireEvent.click(btns[btns.length - 1])
     await waitFor(() => expect(clientMock.disconnect).toHaveBeenCalled())
@@ -410,7 +410,7 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
 
-    // RemoteToolbar 的静音按钮（extraActions）
+    // RemoteToolbar mute button (extraActions)
     fireEvent.click(screen.getByRole('button', { name: /静\s*音/ }))
     await waitFor(() => expect(acMock.suspend).toHaveBeenCalled())
 
@@ -481,8 +481,8 @@ describe('GuacamoleModal', () => {
   it('断开清理：display 容器注入的元素被移除', async () => {
     const displayEl = document.createElement('canvas')
     clientMock.getDisplay.mockReturnValue({ getElement: () => displayEl })
-    // 手动 resolve：等待桌面分支（displayRef 挂载）提交后再放行票据，
-    // 否则微任务先于 React 提交，appendChild 静默跳过
+    // resolve manually: release the ticket only after the desktop branch (displayRef mounted) has committed,
+    // otherwise the microtask runs before the React commit and appendChild is silently skipped
     let resolveTicket!: (v: { ticket: string }) => void
     createRemoteTicket.mockImplementation(
       () => new Promise((r) => { resolveTicket = r }),
@@ -517,11 +517,11 @@ describe('GuacamoleModal', () => {
     const container = document.querySelector('.ant-modal-body > div') as HTMLElement
     Object.defineProperty(container, 'requestFullscreen', { value: requestFullscreen, configurable: true })
 
-    // 进入全屏分支
+    // enter fullscreen branch
     fireEvent.click(document.querySelector('.ant-modal button .anticon-fullscreen')!.closest('button')!)
     expect(requestFullscreen).toHaveBeenCalled()
 
-    // 退出全屏分支
+    // exit fullscreen branch
     await act(async () => {
       Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true })
       document.dispatchEvent(new Event('fullscreenchange'))
@@ -531,7 +531,7 @@ describe('GuacamoleModal', () => {
     )
     await waitFor(() => expect(exitFullscreen).toHaveBeenCalled())
 
-    // 再进全屏后点断开：handleDisconnect 的 isFullscreen 分支
+    // re-enter fullscreen then click disconnect: handleDisconnect's isFullscreen branch
     await act(async () => {
       Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true })
       document.dispatchEvent(new Event('fullscreenchange'))
@@ -558,13 +558,13 @@ describe('GuacamoleModal', () => {
       fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
       await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
       fireEvent.click(screen.getByRole('button', { name: /静\s*音/ }))
-      // 不抛错即可（无 ctx 时静默返回）
+      // asserting no throw is enough (silently returns when there is no ctx)
     } finally {
       ;(Guacamole as unknown as { AudioContextFactory: unknown }).AudioContextFactory = orig
     }
   })
 
-  // ---- SSH 终端专属通道：尺寸同步（size → guacd 换算列/行）+ 剪贴板反向 ----
+  // ---- SSH terminal-only channel: size sync (size -> guacd converted to cols/rows) + reverse clipboard ----
 
   it('SSH 尺寸同步：容器 resize 去抖后发 sendSize（末次尺寸），未布局的 0 尺寸跳过', async () => {
     render(<GuacamoleModal {...props} protocol="ssh" port={22} />)
@@ -572,10 +572,10 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
 
-    // jsdom 无排版，clientWidth/Height 为 0 → 建连后那次补发被跳过
+    // jsdom has no layout, clientWidth/Height are 0 -> the catch-up send right after connect is skipped
     expect(clientMock.sendSize).not.toHaveBeenCalled()
 
-    // 连续两次 resize：去抖合并成一条，只发最后一次（vim/top 换列/行靠它）
+    // two consecutive resizes: debounced into one, only the last is sent (vim/top rely on it to update cols/rows)
     expect(triggerResize(800, 600)).toBe(1)
     triggerResize(1440.4, 900.6)
     await waitFor(() => expect(clientMock.sendSize).toHaveBeenCalledTimes(1))
@@ -597,8 +597,8 @@ describe('GuacamoleModal', () => {
   it('SSH 剪贴板反向：document 级 paste 推 text/plain 流到远端（空/无数据/输入框目标不发）', async () => {
     const canvas = document.createElement('canvas')
     clientMock.getDisplay.mockReturnValue({ getElement: () => canvas })
-    // 手动放行票据：等桌面分支（display 容器挂载）提交后再 resolve，
-    // 否则 appendChild 静默跳过、拿不到 display 容器（见「断开清理」用例注释）
+    // release the ticket manually: resolve only after the desktop branch (display container mounted) has committed,
+    // otherwise appendChild is silently skipped and the display container is not found (see the "disconnect cleanup" case comment)
     let resolveTicket!: (v: { ticket: string }) => void
     createRemoteTicket.mockImplementation(
       () => new Promise((r) => { resolveTicket = r }),
@@ -610,8 +610,8 @@ describe('GuacamoleModal', () => {
     resolveTicket({ ticket: 'tk-1' })
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
 
-    // 真实浏览器里 paste 落在聚焦元素（连接态焦点在 body/Modal 容器）后
-    // 冒泡到 document——监听挂 document 层，这里也照真实路径派发
+    // in a real browser paste lands on the focused element (focus sits on body/Modal container while connected)
+    // and bubbles up to document -- the listener is at document level, so dispatch along the same real path here
     document.dispatchEvent(pasteEvent(undefined))
     document.dispatchEvent(pasteEvent({ getData: () => '' }))
     expect(clientMock.createClipboardStream).not.toHaveBeenCalled()
@@ -620,10 +620,10 @@ describe('GuacamoleModal', () => {
     expect(clientMock.createClipboardStream).toHaveBeenCalledWith('text/plain')
     expect(writers.length).toBe(1)
     expect(writers[0].sendText).toHaveBeenCalledWith('ls -al\n')
-    // 官方写法收流（漏了远端流一直开着）
+    // close the stream the official way (missing it leaves the remote stream open)
     expect(writers[0].sendEnd).toHaveBeenCalledTimes(1)
 
-    // 目标是输入框（防御分支）：不劫持，不开新流
+    // target is an input box (defensive branch): no hijack, no new stream
     const input = document.createElement('input')
     document.body.appendChild(input)
     input.dispatchEvent(pasteEvent({ getData: () => 'should-not-send' }))
@@ -647,13 +647,13 @@ describe('GuacamoleModal', () => {
     await waitFor(() => expect(writers.length).toBe(1))
     expect(writers[0].sendText).toHaveBeenCalledWith('pasted-from-browser')
 
-    // 空剪贴板：不开流、不写远端
+    // empty clipboard: no stream opened, nothing written to the remote
     readText.mockResolvedValue('')
     fireEvent.click(screen.getByRole('button', { name: '粘贴到远程' }))
     await waitFor(() => expect(readText).toHaveBeenCalledTimes(2))
     expect(writers.length).toBe(1)
 
-    // Clipboard API 拒绝（未授权/非安全上下文）→ 提示走终端内 Ctrl+V
+    // Clipboard API rejects (unauthorized/non-secure context) -> hint to paste with Ctrl+V inside the terminal
     readText.mockRejectedValue(new Error('denied'))
     fireEvent.click(screen.getByRole('button', { name: '粘贴到远程' }))
     await waitFor(() =>
@@ -668,8 +668,8 @@ describe('GuacamoleModal', () => {
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
     expect(screen.queryByText('分辨率')).toBeNull()
     expect(screen.queryByText('1280x800')).toBeNull()
-    // 卸载时 effect cleanup：timer 未挂（无 resize）→ 不 clearTimeout 分支，
-    // 且 ResizeObserver 已断开
+    // effect cleanup on unmount: timer never attached (no resize) -> the clearTimeout branch is not taken,
+    // and the ResizeObserver has been disconnected
     unmount()
     expect(resizeObserverDisconnected()).toBe(true)
 
@@ -680,11 +680,11 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
     expect(screen.getByText('分辨率')).toBeInTheDocument()
-    // 桌面协议不接剪贴板反向（维持既有仅正向行为）
+    // desktop protocols do not wire the reverse clipboard (keeps the existing forward-only behavior)
     expect(screen.queryByRole('button', { name: '粘贴到远程' })).toBeNull()
   })
 
-  // ==== 凭据保险箱 ====
+  // ==== credential vault ====
 
   const savedCred = {
     id: 'c1', agentId: 'ag1', host: '10.0.0.9', port: 22, protocol: 'ssh' as const,
@@ -695,11 +695,11 @@ describe('GuacamoleModal', () => {
     vaultMocks.listVaultCredentials.mockResolvedValueOnce([savedCred])
     render(<GuacamoleModal {...props} protocol="ssh" port={22} />)
     const btn = await screen.findByRole('button', { name: /使用已保存凭据连接（cui）/ })
-    // saved 态不渲染手输表单
+    // the saved state does not render the manual-entry form
     expect(screen.queryByPlaceholderText('root')).toBeNull()
     fireEvent.click(btn)
     await waitFor(() => expect(clientMock.connect).toHaveBeenCalled())
-    // 零凭据 + useSaved：服务端从保险箱注入
+    // zero credentials + useSaved: the server injects from the vault
     expect(createRemoteTicket).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'ag1', host: '10.0.0.9', port: 22, protocol: 'ssh',
@@ -748,8 +748,8 @@ describe('GuacamoleModal', () => {
 
   it('二次验证通过后续做保存并连接；回查逐段不匹配后命中切换已存态', async () => {
     vaultMocks.hasVaultToken.mockReturnValue(false)
-    // 挂载探测无命中 → 手输表单；保存后回查前 4 条分别踩 find 的每个
-    // && 不匹配边（agent/host/port/protocol），末条全命中（hit 分支）
+    // mount probe has no hit -> manual-entry form; of the post-save lookups, the first 4 entries each trip one
+    // && mismatch edge of find (agent/host/port/protocol), the last entry matches all (hit branch)
     vaultMocks.listVaultCredentials
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -766,7 +766,7 @@ describe('GuacamoleModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /连\s*接/ }))
     expect(await screen.findByText('验证以保存凭据')).toBeInTheDocument()
     expect(vaultMocks.saveVaultCredential).not.toHaveBeenCalled()
-    // 提交二次验证 → handleVaultVerified 续做暂存的 save-connect
+    // submit the second verification -> handleVaultVerified continues the staged save-connect
     fireEvent.change(screen.getByPlaceholderText('登录密码'), { target: { value: 'admin-pw' } })
     fireEvent.click(screen.getByRole('button', { name: /验\s*证/ }))
     await waitFor(() =>
@@ -801,18 +801,18 @@ describe('GuacamoleModal', () => {
     render(<GuacamoleModal {...props} protocol="ssh" port={22} />)
     fireEvent.click(await screen.findByRole('button', { name: '删除已存' }))
     expect(await screen.findByText('验证以删除已存凭据')).toBeInTheDocument()
-    // 验证弹窗内「取消」（已存面板态无手输表单，取消按钮唯一）。antd Modal
-    // 离场动画在 jsdom 不推进，消失断言不可达——改以行为断言：取消不验证不删除
+    // "cancel" inside the verify dialog (the saved-panel state has no manual-entry form, the cancel button is unique). antd Modal
+    // leave animation does not advance in jsdom, so a disappearance assertion is unreachable -- use behavior assertions instead: cancel verifies nothing and deletes nothing
     fireEvent.click(screen.getByRole('button', { name: /取\s*消/ }))
     expect(vaultMocks.verifyVault).not.toHaveBeenCalled()
     expect(vaultMocks.deleteVaultCredential).not.toHaveBeenCalled()
-    // 再次删除 → 重新弹验证 → 提交通过 → doDeleteSaved 成功
+    // delete again -> the verify dialog reopens -> submit passes -> doDeleteSaved succeeds
     fireEvent.click(screen.getByRole('button', { name: '删除已存' }))
     await screen.findByText('验证以删除已存凭据')
     fireEvent.change(screen.getByPlaceholderText('登录密码'), { target: { value: 'admin-pw' } })
     fireEvent.click(screen.getByRole('button', { name: /验\s*证/ }))
     await waitFor(() => expect(vaultMocks.deleteVaultCredential).toHaveBeenCalledWith('c1'))
-    // 删除成功 → 已存面板切回手输表单
+    // delete succeeds -> the saved panel switches back to the manual-entry form
     await waitFor(() => expect(screen.getByPlaceholderText('root')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: '删除已存' })).not.toBeInTheDocument()
   })
@@ -830,8 +830,8 @@ describe('GuacamoleModal', () => {
   })
 })
 
-// 触发窗口内所有仍挂载的 ResizeObserver 桩回调（jsdom 无 ResizeObserver，
-// 桩与触发器见 src/test/setup.ts）
+// fire the stub callbacks of every ResizeObserver still mounted in the window (jsdom has no ResizeObserver,
+// see src/test/setup.ts for the stub and trigger)
 function triggerResize(width: number, height: number): number {
   return (window as unknown as { __triggerResize: (w: number, h: number) => number }).__triggerResize(
     width,
@@ -853,8 +853,8 @@ function resizeObserverDisconnected(): boolean {
   return all.length > 0 && all.every((ro) => ro.disconnected)
 }
 
-// 构造带（或刻意不带）clipboardData 的 paste 事件。必须 bubbles——监听在
-// document 层，往 input 派发时只有冒泡才到得了（真实浏览器 paste 恒冒泡）
+// build a paste event with (or deliberately without) clipboardData. Must bubble -- the listener is
+// at document level, so dispatching on input only arrives via bubbling (real browser paste always bubbles)
 function pasteEvent(data?: { getData: (t: string) => string }): ClipboardEvent {
   const ev = new Event('paste', { bubbles: true }) as ClipboardEvent
   if (data) {

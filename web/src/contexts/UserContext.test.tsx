@@ -7,7 +7,7 @@ import { TOTPRequiredError } from './userTypes'
 import type { User } from './userTypes'
 import type { UserInfo } from '@/types'
 
-// api 模块全 mock：login/getCurrentUser 行为按用例设定
+// api module fully mocked: login/getCurrentUser behavior set per case
 const apiMock = vi.hoisted(() => ({
   login: vi.fn(),
   getCurrentUser: vi.fn(),
@@ -19,7 +19,7 @@ const me: UserInfo = {
   id: 'u1', username: 'admin', email: 'a@b.c', role: 'admin', permissions: ['users:admin'], totp_enabled: false,
 }
 
-// 探针：渲染 context 状态；login 失败信息落 err 标记（供断言异常分支）
+// Probe: renders context state; login failure message lands in the err marker (for asserting error branches)
 const Probe = () => {
   const { user, token, permissionsReady, login, logout, updateUser } = useUser()
   const [err, setErr] = useState('')
@@ -76,7 +76,7 @@ describe('UserContext', () => {
   })
 
   it('getStoredUser：缺 username 视为未登录；缺 userId/role 走缺省', async () => {
-    // 有 token 无 username：user 为 null，/api/me 走 prev 空分支展开完整 user
+    // token without username: user is null, /api/me takes the empty-prev branch to expand the full user
     localStorage.setItem('token', 'tk')
     apiMock.getCurrentUser.mockResolvedValue({ ...me, permissions: undefined })
     render(<UserProvider><Probe /></UserProvider>)
@@ -91,7 +91,7 @@ describe('UserContext', () => {
     localStorage.setItem('username', 'admin')
     apiMock.getCurrentUser.mockResolvedValue({ ...me, permissions: undefined })
     render(<UserProvider><Probe /></UserProvider>)
-    // prev 非空合并分支 + permissions ?? [] 右侧
+    // non-empty prev merge branch + the right side of permissions ?? []
     await waitFor(() => {
       expect(screen.getByTestId('user').textContent).toBe('admin:0')
     })
@@ -100,7 +100,7 @@ describe('UserContext', () => {
   it('getStoredUser：可选字段有值与缺省（id/role/email/phone/department）', async () => {
     localStorage.setItem('token', 'tk')
     localStorage.setItem('username', 'bob')
-    // 无 userId → id 空串；无 role → 'user'；无 email/phone/department → undefined
+    // no userId -> id empty string; no role -> 'user'; no email/phone/department -> undefined
     apiMock.getCurrentUser.mockRejectedValue(new Error('down'))
     const { unmount } = render(<UserProvider><Probe /></UserProvider>)
     await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'))
@@ -150,7 +150,7 @@ describe('UserContext', () => {
     await waitFor(() => {
       expect(screen.getByTestId('ready').textContent).toBe('true')
     })
-    // 存量 user（username 无 permissions）保留，fail-closed 显示 undef
+    // stored user (username without permissions) is kept, fail-closed shows undef
     expect(screen.getByTestId('user').textContent).toBe('admin:undef')
   })
 
@@ -165,7 +165,7 @@ describe('UserContext', () => {
   })
 
   it('login：无 token 抛错；正常登录落五键并拉权限', async () => {
-    apiMock.login.mockResolvedValueOnce({ requires_totp: false }) // 无 token 分支
+    apiMock.login.mockResolvedValueOnce({ requires_totp: false }) // no-token branch
     render(<UserProvider><Probe /></UserProvider>)
     fireEvent.click(screen.getByText('login'))
     await waitFor(() => {
@@ -229,9 +229,9 @@ describe('UserContext', () => {
   })
 
   it('updateUser 回归：只更新资料字段时保留 permissions（否则菜单被 fail-closed 全裁）', async () => {
-    // 复现线上「左侧菜单整个消失」：/api/me 载入 permissions 后，Profile 资料
-    // 同步调 updateUser 只传 id/username/…/role，若 setUser 整体替换会把
-    // permissions 抹成 undefined → filterMenuRoutes 全裁 → 侧栏导航项全没了
+    // reproduces the production "entire left menu disappears" bug: after /api/me loads permissions, the Profile
+    // update calls updateUser passing only id/username/.../role; if setUser replaces wholesale it wipes
+    // permissions to undefined -> filterMenuRoutes prunes everything -> all sidebar nav items gone
     localStorage.setItem('token', 'tk')
     localStorage.setItem('username', 'admin')
     localStorage.setItem('role', 'admin')
@@ -239,7 +239,7 @@ describe('UserContext', () => {
     render(<UserProvider><Probe /></UserProvider>)
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('admin:1'))
 
-    // 模拟 Profile 的 applyProfile：不带 permissions 的资料更新
+    // simulate Profile's applyProfile: a profile update without permissions
     fireEvent.click(screen.getByText('update'))
     await waitFor(() => expect(localStorage.getItem('role')).toBe('user'))
     expect(screen.getByTestId('user').textContent).toBe('admin:1')

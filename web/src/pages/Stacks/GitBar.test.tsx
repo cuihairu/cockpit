@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message } from 'antd'
 import GitBar from './GitBar'
 
-// GitBar：接入状态四态（未接入/无 git/drift/behind）、接入弹窗校验与提交、
-// 拉取成功/409/其他错误、无权限裁剪、老 agent 静默
+// GitBar: four connect states (not connected / no git / drift / behind), connect modal validation and submit,
+// pull success/409/other errors, no-permission trimming, legacy agent silent
 
 const apiMock = vi.hoisted(() => ({
   getStackGit: vi.fn(),
@@ -62,14 +62,14 @@ describe('GitBar', () => {
         ),
     )
     const { container, unmount } = mount()
-    // 查询在途：无告警内容
+    // Query in flight: no alert content
     expect(screen.queryByText(/未接入/)).toBeNull()
     await waitFor(() => {
       expect(screen.getAllByText(/stacks 目录未接入 Git 仓库/).length).toBe(2)
     })
     expect(container.querySelector('.ant-alert')).not.toBeNull()
     unmount()
-    // 无权限重挂载：接入按钮不渲染
+    // Remount without permission: the connect button is not rendered
     canWrite = false
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
@@ -152,7 +152,7 @@ describe('GitBar', () => {
       enabled: true, remote: 'https://git.example/ops/stacks.git', branch: 'main',
       head: 'abc1234', remoteHead: 'def5678', ahead: 0, behind: 2,
     })
-    // 拉取响应缺 branch/head/remote：成功文案与告警行走 "-" 占位
+    // Pull response missing branch/head/remote: success text and alert line use the "-" placeholder
     apiMock.pullStackGit.mockResolvedValue({ enabled: true, ahead: 0, behind: 0 })
     mount()
     await waitFor(() => {
@@ -219,7 +219,7 @@ describe('GitBar', () => {
     fireEvent.click(screen.getAllByText('接入 Git 仓库')[0])
     expect(screen.getByText(/接入 Git 仓库 — node-01/)).toBeInTheDocument()
 
-    // 必填校验：直接提交被拦
+    // Required validation: submitting directly is blocked
     fireEvent.click(screen.getByText('接入并拉取'))
     await waitFor(() => {
       expect(screen.getByText('请输入仓库地址')).toBeInTheDocument()
@@ -240,7 +240,7 @@ describe('GitBar', () => {
     await waitFor(() => {
       expect(msgSuccess).toHaveBeenCalled()
     })
-    // jsdom 无过渡动画不做 DOM 消失断言；行为验证：重新打开弹窗表单已重置
+    // jsdom has no transition animations, no DOM-disappearance assertion; behavioral check: reopening the modal the form is reset
     fireEvent.click(screen.getAllByText('接入 Git 仓库')[0])
     await waitFor(() => {
       const remoteInput = screen.getByPlaceholderText('https://git.example.com/ops/stacks.git') as HTMLInputElement
@@ -258,10 +258,10 @@ describe('GitBar', () => {
     fireEvent.change(screen.getByPlaceholderText('https://git.example.com/ops/stacks.git'), {
       target: { value: 'https://git.example/x.git' },
     })
-    // antd 按钮对两字文案自动插空格（取 消）
+    // antd buttons auto-insert a space for two-character labels (Cancel renders with a space)
     fireEvent.click(screen.getByText('取 消'))
     expect(apiMock.pullStackGit).not.toHaveBeenCalled()
-    // 行为验证：取消后重开弹窗，表单已重置（attachAgent 已被清空再置回）
+    // Behavioral check: after cancel, reopening the modal shows a reset form (attachAgent was cleared and set back)
     fireEvent.click(screen.getAllByText('接入 Git 仓库')[0])
     await waitFor(() => {
       const remoteInput = screen.getByPlaceholderText('https://git.example.com/ops/stacks.git') as HTMLInputElement

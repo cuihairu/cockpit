@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import SystemInfoCard from './index'
 import type { SystemInfoSnapshot } from '@/services/metrics'
 
-// SystemInfoCard：系统信息快照渲染——标题/统计卡/负载/运行时间/流量
+// SystemInfoCard: system info snapshot rendering - title/stat cards/load/uptime/traffic
 
 const snap = (overrides: Partial<SystemInfoSnapshot> = {}): SystemInfoSnapshot => ({
   id: 1, agentId: 'ag1',
@@ -32,7 +32,7 @@ describe('SystemInfoCard', () => {
     // formatBytes(4GiB/8GiB) toFixed(2)
     expect(screen.getByText('4.00 GB / 8.00 GB')).toBeInTheDocument()
     expect(screen.getByText('25.00 GB / 100.00 GB')).toBeInTheDocument()
-    // uptime 3661s → 1小时 1分钟
+    // uptime 3661s -> 1h 1min
     expect(screen.getAllByText('1小时 1分钟').length).toBeGreaterThan(0)
   })
 

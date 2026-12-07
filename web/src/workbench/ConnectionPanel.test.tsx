@@ -6,7 +6,7 @@ import { UserProvider } from '@/contexts/UserContext'
 import type { RemoteService } from './types'
 import type { Agent } from '@/types'
 
-// ConnectionPanel：协议连接面板（PermGuard 裁剪）；OverviewPanel：概览描述
+// ConnectionPanel: protocol connect panel (trimmed by PermGuard); OverviewPanel: overview description
 
 const apiMock = vi.hoisted(() => ({
   login: vi.fn(),
@@ -80,7 +80,7 @@ describe('ConnectionPanel', () => {
     const btn = await screen.findByText('内置终端（经 Agent）')
     btn.click()
     expect(onFallback).toHaveBeenCalledOnce()
-    // 缺省 onFallback：不渲染兜底按钮（RDP/VNC 面板形态不变）
+    // onFallback omitted: no fallback button rendered (RDP/VNC panel shape unchanged)
     rerender(
       <UserProvider>
         <ConnectionPanel protocol="ssh" service={service} onConnect={vi.fn()} />
@@ -89,7 +89,7 @@ describe('ConnectionPanel', () => {
     expect(screen.queryByText('内置终端（经 Agent）')).toBeNull()
     expect(screen.queryByText('备选入口')).toBeNull()
 
-    // 有 onFallback 但缺省 fallbackLabel：落兜底文案
+    // onFallback present but fallbackLabel omitted: falls to the default fallback text
     rerender(
       <UserProvider>
         <ConnectionPanel protocol="ssh" service={service} onConnect={vi.fn()} onFallback={onFallback} />
@@ -130,19 +130,19 @@ describe('OverviewPanel', () => {
     }
     render(<OverviewPanel agent={agent} />)
     expect(screen.getByText('离线')).toBeInTheDocument()
-    expect(document.querySelectorAll('.ant-tag').length).toBe(1) // 仅状态 tag
+    expect(document.querySelectorAll('.ant-tag').length).toBe(1) // status tag only
   })
 
   it('capabilities 字段缺失（undefined）走 || [] 兜底：不崩且无能力 tag', () => {
     const agent = {
       id: 'ag3', hostname: 'bare', ip: '10.0.0.3', status: 'online', lastSeen: '',
       region: 'cn', zone: 'z',
-      // 故意缺 capabilities/lastSeen（走 || [] 兜底用例），双重断言绕过结构检查
+      // deliberately missing capabilities/lastSeen (the || [] fallback case); double assertion bypasses the structural check
     } as unknown as Agent
     render(<OverviewPanel agent={agent} />)
     expect(screen.getByText('bare')).toBeInTheDocument()
     expect(screen.getByText('在线')).toBeInTheDocument()
-    // 仅状态一枚 tag，能力区空
+    // a single status tag only, capabilities area empty
     expect(document.querySelectorAll('.ant-tag').length).toBe(1)
   })
 })

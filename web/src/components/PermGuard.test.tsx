@@ -4,7 +4,7 @@ import { PermGuard } from './PermGuard'
 import { UserProvider } from '@/contexts/UserContext'
 import type { UserInfo } from '@/types'
 
-// PermGuard：权限裁剪容器——无权限默认不渲染（「看不到入口」验收）
+// PermGuard: permission-pruning container -- without permission it renders nothing by default ("no visible entry" acceptance)
 
 const apiMock = vi.hoisted(() => ({
   login: vi.fn(),
@@ -47,7 +47,7 @@ describe('PermGuard', () => {
         </PermGuard>
       </UserProvider>,
     )
-    // 等 /api/me 拉完仍无权限
+    // wait for /api/me to finish, still no permission
     waitFor(() => expect(apiMock.getCurrentUser).toHaveBeenCalled())
     expect(screen.queryByText('危险操作')).toBeNull()
   })
@@ -69,7 +69,7 @@ describe('PermGuard', () => {
         <PermGuard perm={['dns:write', 'proxy:write']}><button>危险操作</button></PermGuard>
       </UserProvider>,
     )
-    // 等拉取完成（有 user 但缺 proxy:write）
+    // wait for the fetch to complete (user present but proxy:write missing)
     await waitFor(() => expect(apiMock.getCurrentUser).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByText('危险操作')).toBeNull())
   })

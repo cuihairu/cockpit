@@ -5,7 +5,7 @@ import { message } from 'antd'
 import type { Approval } from '@/services/approvals'
 import ApprovalsPage from './index'
 
-// 审批门：高危 Job 提交的审批台账（5s 轮询）+ 批准/驳回二次确认（M2d）
+// Approval gate: ledger of high-risk Job submissions (5s polling) + approve/reject double confirm (M2d)
 
 const userMock = vi.hoisted(() => ({ perms: ['approvals:read', 'approvals:write'] }))
 vi.mock('@/contexts/useUser', () => ({
@@ -30,7 +30,7 @@ vi.mock('@/services/approvals', () => ({
   rejectApproval: approvalsMock.rejectApproval,
 }))
 
-// 台账空态/加载骨架不触其他 api 面
+// ledger empty state / loading skeleton touches no other api surface
 vi.mock('@/services/api', () => ({ api: {} }))
 
 process.on('unhandledRejection', () => {})
@@ -83,11 +83,11 @@ const renderPage = (list: Approval[] = rows) => {
   )
 }
 
-// Popconfirm 确认按钮（ant-popover 挂 body，OK 案按钮为 primary）
+// Popconfirm confirm button (the ant-popover mounts on body, the OK button is primary)
 const popconfirmOk = () =>
   document.querySelector('.ant-popover .ant-btn-primary') as HTMLButtonElement
 
-// antd Select：点开下拉后按文本点选 body 挂载的 option
+// antd Select: open the dropdown, then click the body-mounted option by text
 const pickOption = async (trigger: HTMLElement, label: string) => {
   fireEvent.mouseDown(trigger.querySelector('.ant-select-selector') as Element)
   const opt = await waitFor(() => {
@@ -109,7 +109,7 @@ describe('Approvals', () => {
   })
 
   afterEach(() => {
-    document.body.innerHTML = '' // Popconfirm 弹层挂 body，跨用例清理
+    document.body.innerHTML = '' // Popconfirm layer mounts on body, clean between cases
   })
 
   it('台账渲染：状态徽标、待批行有批准/驳回，终态行无操作', async () => {
@@ -118,7 +118,7 @@ describe('Approvals', () => {
     expect(screen.getByText('待批')).toBeInTheDocument()
     expect(screen.getByText('已批准')).toBeInTheDocument()
     expect(screen.getByText('已过期')).toBeInTheDocument()
-    // pending 行两个操作按钮；approved 行显示 job id（copyable），expired 行 '-'
+    // pending row has two action buttons; approved row shows the job id (copyable), expired row '-'
     expect(screen.getByRole('button', { name: /批\s*准/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /驳\s*回/ })).toBeInTheDocument()
     expect(screen.getByText(/job-9/)).toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('Approvals', () => {
     await waitFor(() =>
       expect(msgSuccess).toHaveBeenCalledWith('已批准，任务开始执行'),
     )
-    // 决策后 invalidateQueries → 台账重取（5s 轮询叠加，慢机下次数只多不少）
+    // after the decision invalidateQueries -> ledger refetch (5s polling stacks on top, on slow machines the count only grows)
     await waitFor(() =>
       expect(approvalsMock.listApprovals.mock.calls.length).toBeGreaterThanOrEqual(2),
     )
@@ -163,7 +163,7 @@ describe('Approvals', () => {
 
   it('状态过滤：选择待批后 listApprovals 带 status 重取', async () => {
     renderPage([])
-    // 空态等首取完成（antd 空态文案随 locale 变化，不断言文本）
+    // empty state: wait for the first fetch (antd empty text varies with locale, do not assert the text)
     await waitFor(() => expect(approvalsMock.listApprovals).toHaveBeenCalledTimes(1))
     const trigger = screen.getByText('全部状态').closest('.ant-select') as HTMLElement
     await pickOption(trigger, '待批')

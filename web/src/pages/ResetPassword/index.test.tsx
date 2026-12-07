@@ -4,8 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { message } from 'antd'
 import ResetPassword from './index'
 
-// ResetPassword：三步重置——验证码校验 / 密码强度分档 / 重置完成
-// （token 缺失 Navigate /login，Router 须带 Routes 让组件切换可观测）
+// ResetPassword: three-step reset - code verification / password strength tiers / reset done
+// (missing token navigates to /login; the Router needs Routes so the component switch is observable)
 
 const apiMock = vi.hoisted(() => ({ verifyResetCode: vi.fn(), resetPassword: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -81,14 +81,14 @@ describe('ResetPassword', () => {
     expect(await screen.findByText('设置新密码')).toBeInTheDocument()
 
     const pw = screen.getByPlaceholderText('请输入新密码（至少6位）')
-    // 未输入时不渲染强度区块
+    // the strength block is not rendered before input
     expect(screen.queryByText(/密码强度/)).toBeNull()
-    fireEvent.change(pw, { target: { value: '12345678' } }) // 25+10=35 → 弱
+    fireEvent.change(pw, { target: { value: '12345678' } }) // 25+10=35 -> weak
     expect(screen.getByText('密码强度：')).toBeInTheDocument()
     expect(screen.getByText('弱')).toBeInTheDocument()
-    fireEvent.change(pw, { target: { value: 'abcd12345' } }) // 25+20+10=55 → 中
+    fireEvent.change(pw, { target: { value: 'abcd12345' } }) // 25+20+10=55 -> medium
     expect(screen.getByText('中')).toBeInTheDocument()
-    fireEvent.change(pw, { target: { value: 'Abcdefgh1234' } }) // 90 → 强
+    fireEvent.change(pw, { target: { value: 'Abcdefgh1234' } }) // 90 -> strong
     expect(screen.getByText('强')).toBeInTheDocument()
   })
 
@@ -96,10 +96,10 @@ describe('ResetPassword', () => {
     renderAt()
     await submitCode('654321')
     const pw = screen.getByPlaceholderText('请输入新密码（至少6位）')
-    // 短于 8 位（长度加分分支 false）+ 无数字 + 含特殊字符 → 20+20+10=50 中
+    // shorter than 8 chars (length bonus branch false) + no digits + special chars -> 20+20+10=50 medium
     fireEvent.change(pw, { target: { value: 'Ab!' } })
     expect(screen.getByText('中')).toBeInTheDocument()
-    // 无数字、含特殊字符、≥8 位 → 25+20+20+10=75 强
+    // no digits, has special chars, >=8 chars -> 25+20+20+10=75 strong
     fireEvent.change(pw, { target: { value: 'Abcdefgh!' } })
     expect(screen.getByText('强')).toBeInTheDocument()
   })
@@ -151,7 +151,7 @@ describe('ResetPassword', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
     })
-    // Error 无 response → fallback 文案
+    // Error has no response -> fallback message
     expect(msgError).toHaveBeenCalledWith('重置密码失败')
     expect(screen.getByText('设置新密码')).toBeInTheDocument()
   })

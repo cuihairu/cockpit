@@ -7,7 +7,7 @@ import {
   saveDesktopConfig,
 } from './desktop'
 
-// localStorage 持久化的 RDP 连接配置 CRUD（纯前端，无网络）。
+// CRUD for RDP connection configs persisted in localStorage (pure frontend, no network).
 
 const base = { name: 'n1', agentId: 'ag1', host: '192.168.1.10', port: 3389, username: 'u', domain: '', width: 1280, height: 800 }
 

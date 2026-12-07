@@ -5,8 +5,8 @@ import Resources from './index'
 import ComputeDetail from './ComputeDetail'
 import type { ComputeInstance, Domain, Gateway, Service, Storage } from '@/types'
 
-// 资源页六子页：每类独立懒加载页的渲染、列渲染、空值兜底与展开行
-// 参照 index.test.tsx 的 apiMock/settings/ProbeHeartbeatCell mock 模式
+// Six Resources subpages: rendering, column rendering, empty-value fallbacks and expandable rows for each independently lazy-loaded page
+// Follows the apiMock/settings/ProbeHeartbeatCell mock pattern from index.test.tsx
 
 const apiMock = vi.hoisted(() => ({
   getComputeInstances: vi.fn(),
@@ -29,45 +29,45 @@ vi.mock('@/contexts/useSettingsContext', () => ({
   useSettingsContext: () => ({ settings: settingsRef.current }),
 }))
 
-// === 计算实例子页 ComputePage fixture ===
+// === Compute instances subpage ComputePage fixture ===
 const computeRows = [
-  // 满字段 vm：配置列三段全出（|| 左侧全真）、操作列命中 vm 分支
+  // fully populated vm: config column renders all three segments (all || left sides truthy), action column hits the vm branch
   {
     id: 'c1', name: 'full-vm', type: 'vm', agentId: 'ag-1', region: 'cn', zone: 'z1', status: 'running', cpuCores: 4, memoryMb: 8192, diskGb: 100, ipv4: '10.0.0.1',
   },
-  // container 只有内存：cpu/disk 走 || 0 右侧，!cpu 真而 !mem 假（链第二段断）
+  // container has memory only: cpu/disk take the || 0 right side, !cpu true while !mem false (chain breaks at the second segment)
   {
     id: 'c2', name: 'thin-container', type: 'container', agentId: '', region: '', zone: '', status: 'stopped', memoryMb: 512, ipv4: '',
   },
-  // vm 只有磁盘：链走满三段在 !disk 断（— 不出、磁盘段出）
+  // vm has disk only: chain passes the first two segments and breaks at !disk (— absent, disk segment shown)
   {
     id: 'c3', name: 'disk-only', type: 'vm', agentId: '', status: 'running', diskGb: 8, ipv4: '',
   },
-  // baremetal 全缺省：链全真出「—」；操作列走 else（无动作按钮）
+  // baremetal fully defaulted: chain all truthy renders "—"; action column takes else (no action button)
   {
     id: 'c4', name: 'bare', type: 'baremetal', agentId: '', status: 'error', ipv4: '',
   },
 ] as unknown as ComputeInstance[]
 
-// === 域名子页 DomainsPage fixture ===
+// === Domains subpage DomainsPage fixture ===
 const domainRows = [
   { id: 'd1', domain: 'example.com', status: 'active', provider: 'cloudflare', autoRenew: true, expiresAt: '2026-06-01' },
   { id: 'd2', domain: 'old.io', status: 'expired', provider: '', autoRenew: false, expiresAt: '' },
 ] as unknown as Domain[]
 
-// === 服务子页 ServicesPage fixture ===
+// === Services subpage ServicesPage fixture ===
 const serviceRows = [
   { id: 's1', name: 'api', type: 'http', url: 'https://api.x.com', status: 'up', responseTimeMs: 120 },
   { id: 's2', name: 'db', type: 'tcp', url: '', status: 'degraded', responseTimeMs: 0 },
 ] as unknown as Service[]
 
-// === 网关子页 GatewaysPage fixture ===
+// === Gateways subpage GatewaysPage fixture ===
 const gatewayRows = [
   { id: 'g1', name: 'gw', type: 'nginx', agentId: 'ag-1', ipv4: '1.2.3.4', upstream: '10.0.0.9', status: 'online' },
   { id: 'g2', name: 'gw2', type: '', agentId: '', ipv4: '', upstream: '', status: '' },
 ] as unknown as Gateway[]
 
-// === 存储子页 StoragesPage fixture ===
+// === Storages subpage StoragesPage fixture ===
 const storageRows = [
   { id: 'st1', name: 'data', type: 'nfs', agentId: 'ag-1', path: '/data', totalGb: 100, usedGb: 40, status: 'online' },
   { id: 'st2', name: 'empty', type: '', agentId: '', path: '', totalGb: 0, usedGb: 0, status: '' },
@@ -77,7 +77,7 @@ const storageRows = [
 
 type ApiKey = keyof typeof apiMock
 
-// dataOverride 可替换单个 API 的 resolved 值（renderPage 内设置默认值，故经参数传入）
+// dataOverride replaces the resolved value of a single API (defaults are set inside renderPage, hence passed via parameter)
 const renderPage = (dataOverride?: Partial<Record<ApiKey, unknown>>) => {
   const defaults: Record<ApiKey, unknown> = {
     getComputeInstances: { data: computeRows },
@@ -101,14 +101,14 @@ const renderPage = (dataOverride?: Partial<Record<ApiKey, unknown>>) => {
   )
 }
 
-// 切换 tab（通过文本匹配 antd TabBar 项，items prop 渲染的标签可能含计数后缀，用部分匹配）
+// switch tab (matches the antd TabBar item by text; labels rendered via the items prop may carry a count suffix, so use partial matching)
 const switchTab = async (label: string) => {
   fireEvent.click(screen.getByText(new RegExp(label)))
-  // 等懒挂载的表格出现
+  // wait for the lazily mounted table to appear
   await screen.findAllByText(/.*/, { selector: 'tr.ant-table-row' })
 }
 
-// 异步查找表格行（文本可能在 td 内的链接等元素中，先找文本再找最近的 tr）
+// find a table row asynchronously (the text may live in a link or similar element inside a td, so find the text first then the closest tr)
 const rowOf = async (cell: string) => {
   const el = await screen.findByText(cell)
   return el.closest('tr') as HTMLTableRowElement
@@ -120,7 +120,7 @@ describe('Resources subpages', () => {
     settingsRef.current = { showResourceCount: true, refreshInterval: 3600 }
   })
 
-  // === ComputePage: 六子页 ===
+  // === ComputePage: six subpages ===
   describe('ComputePage', () => {
     it('渲染计算实例列表', async () => {
       renderPage()
@@ -141,12 +141,12 @@ describe('Resources subpages', () => {
       expect(within(r3).getByText('8 GB')).toBeInTheDocument()
 
       const r4 = await rowOf('bare')
-      // 全缺省 → 配置列出「—」；baremetal 走操作列 else 分支（云主机占位按钮）
+      // fully defaulted -> config column renders "—"; baremetal takes the action column else branch (cloud host placeholder button)
       expect(within(r4).getByText('—')).toBeInTheDocument()
-      // 行内还有展开行按钮
+      // the row also carries an expand-row button
       const actionBtn = (row: HTMLElement) => row.querySelector('td:last-child button') as HTMLElement
       expect(actionBtn(r4)).toBeDisabled()
-      // vm/container 行的动作按钮渲染（Tooltip 包装的禁用电源按钮）
+      // action buttons render on vm/container rows (power button wrapped in Tooltip, disabled)
       expect(actionBtn(r1)).toBeDisabled()
       expect(actionBtn(r2)).toBeDisabled()
     })
@@ -179,9 +179,9 @@ describe('Resources subpages', () => {
       expect(await screen.findByText('a.com')).toBeInTheDocument()
       expect(screen.getByText("Let's Encrypt")).toBeInTheDocument()
       expect(screen.getByText('valid')).toBeInTheDocument()
-      // 非空过期时间 → toLocaleDateString（时区相关，用同一运行时表达式对期望值）
+      // non-empty expiry -> toLocaleDateString (timezone dependent, so compare against the same runtime expression)
       expect(within(await rowOf('b.com')).getByText(new Date('2027-01-15').toLocaleDateString())).toBeInTheDocument()
-      // autoRenew false → 「否」+ default 色
+      // autoRenew false -> "No" plus the default color
       expect(within(await rowOf('b.com')).getByText('否')).toBeInTheDocument()
     })
   })
@@ -217,17 +217,17 @@ describe('Resources subpages', () => {
       await switchTab('存储')
       expect(await screen.findByText('data')).toBeInTheDocument()
       expect(within(await rowOf('data')).getByText('40 / 100 GB')).toBeInTheDocument()
-      // usedGb 为 0 → 「0 / 50 GB」；totalGb 为 0 → 「40 / 0 GB」（|| 0 单侧兜底）
+      // usedGb 0 -> "0 / 50 GB"; totalGb 0 -> "40 / 0 GB" (per-side || 0 fallback)
       expect(within(await rowOf('half')).getByText('0 / 50 GB')).toBeInTheDocument()
       expect(within(await rowOf('odd')).getByText('40 / 0 GB')).toBeInTheDocument()
-      // 双 0 → '-' 提前返回
+      // both 0 -> '-' early return
       expect(within(await rowOf('empty')).getAllByText('-').length).toBeGreaterThanOrEqual(2)
     })
 
     it('六个 API 返回 data 缺失：全部兜底空数组，页面空态不崩', async () => {
       renderPage({
         getComputeInstances: { data: null },
-        getDomains: {}, // data 为 undefined，同走 || [] 兜底
+        getDomains: {}, // data undefined, goes through the same || [] fallback
         getCertificates: { data: null },
         getServices: {},
         getGateways: { data: null },
@@ -252,7 +252,7 @@ describe('Resources subpages', () => {
     })
   })
 
-  // === ComputeDetail 三态 ===
+  // === ComputeDetail three states ===
   describe('ComputeDetail', () => {
     const base = {
       id: 'c1', name: 'web-vm', type: 'vm', agentId: 'ag-1', region: 'cn', zone: 'z1', status: 'running',
@@ -271,7 +271,7 @@ describe('Resources subpages', () => {
       expect(screen.getByText('8 GB')).toBeInTheDocument()
       expect(screen.getByText('100 GB')).toBeInTheDocument()
       expect(screen.getByText('10.0.0.1')).toBeInTheDocument()
-      // 标签行渲染（Object.entries map）
+      // label row renders (Object.entries map)
       expect(screen.getByText(/env:/)).toBeInTheDocument()
       expect(screen.getByText(/tier:/)).toBeInTheDocument()
       expect(screen.getByText('创建时间')).toBeInTheDocument()
@@ -294,11 +294,11 @@ describe('Resources subpages', () => {
 
     it('缺省兜底：labels 空不渲染标签行、无时间行、空字段显示 —', () => {
       render(<ComputeDetail record={{ ...base, labels: undefined, createdAt: undefined, updatedAt: undefined, type: undefined, status: undefined, agentId: '', region: '', zone: '', cpuCores: 0, memoryMb: 0, diskGb: 0, ipv4: '' } as never} />)
-      // labels 空 → 无「标签」项
+      // labels empty -> no "labels" item
       expect(screen.queryByText('标签')).not.toBeInTheDocument()
       expect(screen.queryByText('创建时间')).not.toBeInTheDocument()
       expect(screen.queryByText('更新时间')).not.toBeInTheDocument()
-      // 多个字段兜底为 —，region/zone -/-
+      // multiple fields fall back to —, region/zone -/-
       expect(document.body.textContent).toContain('-')
       expect(document.body.textContent).toContain('—')
       const body = document.body.textContent || ''

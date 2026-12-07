@@ -4,8 +4,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { message } from 'antd'
 import ForgotPassword from './index'
 
-// ForgotPassword：三步找回密码——用户名提交 / 统一提示 / 60s 重发倒计时
-// （fake timers 下 RTL waitFor 轮询冻结——断言全部走 act flush 后的同步查询）
+// ForgotPassword: three-step password recovery - username submit / unified notice / 60s resend countdown
+// (RTL waitFor polling freezes under fake timers - all assertions use sync queries after an act flush)
 
 const apiMock = vi.hoisted(() => ({ forgotPassword: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -33,11 +33,11 @@ describe('ForgotPassword', () => {
   afterEach(() => vi.useRealTimers())
 
   it('步骤 1：说明与空提交校验', async () => {
-    vi.useRealTimers() // antd 校验链在 fake timers 下不推进
+    vi.useRealTimers() // antd's validation chain does not advance under fake timers
     render(wrap(<ForgotPassword />))
     expect(screen.getByText('找回密码')).toBeInTheDocument()
     expect(screen.getByText('重置密码流程')).toBeInTheDocument()
-    await submitUsername('') // 空值提交（校验错误渲染晚于单次 flush，用轮询）
+    await submitUsername('') // empty submit (validation error renders later than a single flush, use polling)
     expect(await screen.findByText('请输入用户名')).toBeInTheDocument()
     expect(apiMock.forgotPassword).not.toHaveBeenCalled()
   })
@@ -50,7 +50,7 @@ describe('ForgotPassword', () => {
     expect(screen.queryByText(/@/)).not.toBeInTheDocument()
     expect(apiMock.forgotPassword).toHaveBeenCalledWith('admin')
     expect((screen.getByRole('button', { name: /60秒后可重发/ }) as HTMLButtonElement).disabled).toBe(true)
-    // 倒计时递减
+    // countdown decreasing
     act(() => { vi.advanceTimersByTime(10_000) })
     expect((screen.getByRole('button', { name: /50秒后可重发/ }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -66,21 +66,21 @@ describe('ForgotPassword', () => {
     })
     expect(apiMock.forgotPassword).toHaveBeenCalledTimes(2)
     expect(msgInfo).toHaveBeenCalledWith('如果该用户存在，重置邮件已发送')
-    // 重发后重新进入倒计时
+    // resend restarts the countdown
     expect((screen.getByRole('button', { name: /60秒后可重发/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('卸载清理倒计时（W3 回归）', async () => {
     const { unmount } = render(wrap(<ForgotPassword />))
     await submitUsername('admin')
-    // 倒计时运行中记录 timer 数（含 antd 内部 timer）。
+    // record the timer count while the countdown runs (including antd internal timers).
     const before = vi.getTimerCount()
     expect(before).toBeGreaterThan(0)
     unmount()
-    // 卸载后至少清掉本组件的倒计时 interval。
+    // after unmount at least this component's countdown interval is cleared.
     const after = vi.getTimerCount()
     expect(after).toBeLessThan(before)
-    // 推进 60s：不应触发任何 setState（若泄漏，advanceTimers 会因已卸载组件报错）。
+    // advance 60s: no setState should fire (if leaked, advanceTimers errors on an unmounted component).
     act(() => { vi.advanceTimersByTime(60_000) })
   })
 
@@ -88,9 +88,9 @@ describe('ForgotPassword', () => {
     apiMock.forgotPassword.mockRejectedValue(new Error('no user'))
     render(wrap(<ForgotPassword />))
     await submitUsername('ghost')
-    // message 静态方法在 jsdom 不渲染 notice，断言 spy
+    // message static methods do not render a notice in jsdom, assert via spy
     expect(msgInfo).toHaveBeenCalledWith('如果该用户存在，重置邮件已发送')
-    // 未进入步骤 2
+    // step 2 not entered
     expect(screen.getByRole('button', { name: '发送重置邮件' })).toBeInTheDocument()
   })
 
@@ -98,9 +98,9 @@ describe('ForgotPassword', () => {
     render(wrap(<ForgotPassword />))
     await submitUsername('admin')
     expect(screen.getByText('重置邮件已发送')).toBeInTheDocument()
-    // 步骤 2 的返回登录（navigate）
+    // step 2's back to login (navigate)
     fireEvent.click(screen.getByRole('button', { name: '返回登录' }))
-    // 重发失败（倒计时归零后）
+    // resend failure (after the countdown reaches zero)
     act(() => { vi.advanceTimersByTime(60_000) })
     apiMock.forgotPassword.mockRejectedValue(new Error('smtp down'))
     await act(async () => {

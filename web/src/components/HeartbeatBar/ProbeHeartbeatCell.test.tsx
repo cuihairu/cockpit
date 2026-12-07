@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProbeHeartbeatCell } from './ProbeHeartbeatCell'
 
-// ProbeHeartbeatCell：react-query 拉取探测历史并渲染心跳条
+// ProbeHeartbeatCell: react-query fetches probe history and renders the heartbeat bar
 
 const apiMock = vi.hoisted(() => ({ getProbeHistory: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))

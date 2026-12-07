@@ -5,9 +5,9 @@ import { message } from 'antd'
 import Acme from './index'
 import type { AcmeCertView, Agent } from '@/types'
 
-// Acme：DNS 凭据引导分叉、工具条（巡检开关/账户邮箱）、证书表全列渲染、
-// 签发/部署（多目标成功与部分成功）/下载/删除、新建与编辑表单（多行部署目标、
-// 默认路径回填）、RBAC 分档
+// Acme: DNS credential onboarding branches, toolbar (scan switch/account email), cert table full-column rendering,
+// issue/deploy (multi-target success and partial success)/download/delete, create and edit forms (multi-row deploy targets,
+// default path autofill), RBAC tiers
 
 const apiMock = vi.hoisted(() => ({
   getAcmeCerts: vi.fn(),
@@ -25,7 +25,7 @@ const apiMock = vi.hoisted(() => ({
 }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
 
-// acme:admin（签发/部署）与 acme:write（编辑/删除/工具条）分档
+// acme:admin (issue/deploy) and acme:write (edit/delete/toolbar) are separate tiers
 const permRef = { admin: true, write: true }
 vi.mock('@/hooks/usePerm', () => ({ usePerm: (p: string) => (p === 'acme:admin' ? permRef.admin : permRef.write) }))
 
@@ -43,7 +43,7 @@ const agents = [
     lastSeen: '0' },
 ] as unknown as Agent[]
 
-// 到期色阶：now+20d → 橙（15 ≤ 20 < 30），避免长期漂移
+// expiry color scale: now+20d -> orange (15 <= 20 < 30), avoids long-term drift
 const soonIso = new Date(Date.now() + 20 * 86400000 + 3600000).toISOString()
 
 const certs = [
@@ -103,7 +103,7 @@ const modalCancel = () => {
   fireEvent.click(btns.find((b) => !b.classList.contains('ant-btn-primary'))!)
 }
 
-// jsdom 不派发 transitionend，弹窗关闭动画停在 leave；用 leave 类断言关闭已发起
+// jsdom does not dispatch transitionend, the modal close animation stalls at leave; assert close was initiated via the leave class
 const expectModalLeaving = async () => {
   await waitFor(() => expect(document.querySelector('.ant-modal')?.className).toContain('ant-zoom-leave'))
 }
@@ -114,7 +114,7 @@ const openAgentSelect = () => {
 }
 
 const pickOption = async (label: string) => {
-  // 多行目标时前一行的下拉面板 DOM 残留 + 已选项文本 → 取最后一个（当前打开的下拉）
+  // with multiple target rows, the previous row's dropdown DOM remains + selected option text -> take the last (currently open dropdown)
   const hits = await screen.findAllByText(label)
   fireEvent.click(hits[hits.length - 1]!)
 }
@@ -133,7 +133,7 @@ describe('Acme', () => {
 
   it('DNS 凭据未配置：按 provider 出引导文案', async () => {
     renderPage({ dns: { provider: 'cloudflare', configured: false } })
-    // 引导句拆在多个文本节点，查卡片容器整串
+    // the onboarding sentence is split across multiple text nodes, check the card container's full string
     await waitFor(() => {
       expect(document.querySelector('.ant-card')?.textContent).toContain('ACME DNS-01 验证使用 Cloudflare')
     })
@@ -145,19 +145,19 @@ describe('Acme', () => {
   it('证书表全列：状态徽标、多域名、CA、逐目标部署、到期色阶与续期 Tag、失败警示', async () => {
     renderPage()
     expect(await screen.findByText('a.com')).toBeInTheDocument()
-    // b.io：状态徽标「失败」+ 部署红标「ag-1 失败」各一枚
+    // b.io: one status badge "failed" + one deploy red tag "ag-1 failed"
     expect(within(rowOf('b.io')).getAllByText(/失败/).length).toBe(2)
     expect(screen.getByText('待签发')).toBeInTheDocument()
     expect(screen.getByText('共 2 个（含泛域名）')).toBeInTheDocument()
     expect(screen.getByText('正式')).toBeInTheDocument()
-    // 部署成功（绿 Tag 日期）与部署失败（红 Tag）；无目标行显示 —
-    // （a.com 行另有一枚 CA 绿 Tag「正式」，部署绿 Tag 文本为日期）
+    // deploy success (green Tag with date) vs deploy failure (red Tag); rows without targets show —
+    // (the a.com row also has a CA green Tag "production", the deploy green Tag text is the date)
     expect(rowOf('b.io').querySelector('.ant-tag-red')?.textContent).toContain('失败')
     const greens = Array.from(rowOf('a.com').querySelectorAll('.ant-tag-green')).map((t) => t.textContent)
     expect(greens).toContain('正式')
     expect(greens.some((t) => t!.includes('/'))).toBe(true)
     expect(within(rowOf('d.net')).getAllByText('—').length).toBeGreaterThanOrEqual(1)
-    // 到期 20 天 → 橙色「剩 20 天」；空到期兜底 —
+    // 20 days to expiry -> orange "20 days left"; empty expiry falls back to —
     expect(within(rowOf('d.net')).getByText(/剩 20 天/)).toHaveStyle({ color: '#d46b08' })
     expect(within(rowOf('a.com')).getByText('开（30天前）')).toBeInTheDocument()
     expect(within(rowOf('b.io')).getByText('关')).toBeInTheDocument()
@@ -241,11 +241,11 @@ describe('Acme', () => {
     fireEvent.click(iconBtnIn(rowOf('a.com'), 'anticon-edit')!)
     await modalTitle('编辑签发配置')
     expect(screen.getByPlaceholderText('/etc/cockpit/certs/example.com.crt.pem')).toBeInTheDocument()
-    // 行内删除按钮（Form.List remove）：唯一 anticon-delete 在弹窗内的表单行上
+    // inline row delete button (Form.List remove): the only anticon-delete inside the modal sits on the form row
     fireEvent.click(document.querySelector('.ant-modal .anticon-delete')!.closest('button')!)
     await waitFor(() =>
       expect(screen.queryByPlaceholderText('/etc/cockpit/certs/example.com.crt.pem')).not.toBeInTheDocument())
-    // 行删光后「按主域名填默认路径」随 fields.length>0 消失，「添加目标」仍在
+    // after all rows are removed, "default path from primary domain" disappears with fields.length>0, "add target" remains
     expect(screen.queryByRole('button', { name: /按主域名填默认路径/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /添加目标/ })).toBeInTheDocument()
   })
@@ -259,7 +259,7 @@ describe('Acme', () => {
     modalOk()
     expect(await screen.findByText('请填写至少一个域名')).toBeInTheDocument()
     expect(apiMock.createAcmeCert).not.toHaveBeenCalled()
-    // tags 模式：逗号 tokenSeparator 落 token（tag 显示原文，小写化在 submit）
+    // tags mode: the comma tokenSeparator produces a token (tag shows the original text, lowercasing happens on submit)
     const domInput = document.querySelector('.ant-modal .ant-select-selection-search-input') as HTMLInputElement
     fireEvent.change(domInput, { target: { value: 'New.Example.COM,' } })
     expect(await screen.findByText('New.Example.COM', { selector: '.ant-select-selection-item-content' })).toBeInTheDocument()
@@ -273,10 +273,10 @@ describe('Acme', () => {
     apiMock.putAcmeScanConfig.mockResolvedValue({})
     renderPage()
     expect(await screen.findByText('a.com')).toBeInTheDocument()
-    // 初始 7200s → 120 分钟；手输 10 → put(600)。越界输入被 min/max 拦截不可达
+    // initial 7200s -> 120 minutes; typing 10 -> put(600). Out-of-range input is unreachable, blocked by min/max
     const minutesInput = document.querySelector('.ant-input-number-input') as HTMLInputElement
     expect(minutesInput.value).toBe('120')
-    // loading 期间按钮 disabled 且 name 带 loading 前缀，等空闲再点击
+    // while loading the button is disabled and its name has a loading prefix, wait for idle before clicking
     const clickSave = async () => {
       await waitFor(() => {
         const b = screen.getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement
@@ -288,7 +288,7 @@ describe('Acme', () => {
     await clickSave()
     await waitFor(() => expect(apiMock.putAcmeScanConfig).toHaveBeenCalledWith(600))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('已开启自动续期'))
-    // 关闭开关后保存 → 0
+    // save after switching off -> 0
     fireEvent.click(document.querySelector('.ant-switch')!)
     await clickSave()
     await waitFor(() => expect(apiMock.putAcmeScanConfig).toHaveBeenLastCalledWith(0))
@@ -324,7 +324,7 @@ describe('Acme', () => {
     expect(screen.queryByRole('button', { name: /新建签发/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^保\s*存$/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /账户邮箱/ })).not.toBeInTheDocument()
-    // 下载不在 PermGuard 内，issued 行保留
+    // download is not inside PermGuard, the issued row keeps it
     expect(within(r1).getByRole('button', { name: /私\s*钥/ })).toBeInTheDocument()
   })
 
@@ -384,7 +384,7 @@ describe('Acme', () => {
     fireEvent.click(iconBtnIn(rowOf('c.dev'), 'anticon-edit')!)
     await modalTitle('编辑签发配置')
     expect(fieldEl('域名（首个为主域名）').id).toBeTruthy()
-    // 无部署目标：不渲染路径输入与默认路径按钮，「添加目标」可用
+    // no deploy targets: path inputs and the default path button are not rendered, "add target" is available
     expect(screen.queryByPlaceholderText('/etc/cockpit/certs/example.com.crt.pem')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /按主域名填默认路径/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /添加目标/ })).toBeInTheDocument()
@@ -419,7 +419,7 @@ describe('Acme', () => {
     openAgentSelect()
     await pickOption('web-01（Nginx）')
     modalOk()
-    // Form.List required 规则出内联错误，submit 早退
+    // the Form.List required rule raises inline errors, submit exits early
     expect(await screen.findByText('证书绝对路径')).toBeInTheDocument()
     expect(await screen.findByText('私钥绝对路径（落盘 0600）')).toBeInTheDocument()
     expect(apiMock.createAcmeCert).not.toHaveBeenCalled()
@@ -432,7 +432,7 @@ describe('Acme', () => {
     await modalTitle('新建签发配置')
     addDomainTag('y.com,')
     await screen.findByText('y.com', { selector: '.ant-select-selection-item-content' })
-    // 两行同 agent、路径齐全 → 通过内联校验，撞重复 agent 兜底
+    // two rows with the same agent and complete paths -> pass inline validation, hit the duplicate agent guard
     for (let i = 0; i < 2; i++) {
       fireEvent.click(screen.getByRole('button', { name: /添加目标/ }))
       openAgentSelect()

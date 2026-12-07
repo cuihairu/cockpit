@@ -5,8 +5,8 @@ import { message } from 'antd'
 import dayjs from 'dayjs'
 import AuditLogs from './index'
 
-// AuditLogs：统计卡片成败两态 / 行动与资源列映射 / 详情四分支
-// （空、非法 JSON、普通 JSON、远控结构化）/ 快捷筛选 / 导出下载成败 / 搜索与分页
+// AuditLogs: stat cards success/failure states / action and resource column mapping / detail four branches
+// (empty, invalid JSON, plain JSON, remote-control structured) / quick filters / export download success-failure / search and pagination
 
 const apiMock = vi.hoisted(() => ({
   getAuditLogs: vi.fn(),
@@ -23,7 +23,7 @@ const msgError = vi.spyOn(message, 'error')
 
 const stats = { total_logs: 100, today_logs: 10, failed_logs: 5 }
 
-// 时间列断言只看日期：created_at 取正午 12:00Z，常见时区下渲染同日
+// date assertions only check the day: created_at set to noon 12:00Z so common timezones render the same day
 const logs = [
   { id: 1, created_at: '2026-01-01T12:00:00Z', username: 'admin', action: 'login', resource: 'user', status: 'success', ip: '10.0.0.1', details: '' },
   { id: 2, created_at: '2026-01-02T12:00:00Z', username: 'ops', action: 'sync', resource: 'widget', status: 'failure', ip: '10.0.0.2', details: 'not-json{' },
@@ -56,7 +56,7 @@ const rowOf = (cell: string) =>
   Array.from(document.querySelectorAll<HTMLTableRowElement>('tr.ant-table-row')).find((tr) =>
     tr.textContent?.includes(cell)) as HTMLTableRowElement
 
-// RangePicker：聚焦输入展开面板，取可点日期格（title 为 YYYY-MM-DD）
+// RangePicker: focus the input to open the panel, grab clickable date cells (title is YYYY-MM-DD)
 const openRangePicker = async () => {
   const root = document.querySelector('.ant-picker-range') as HTMLElement
   const input = root.querySelector('input') as HTMLInputElement
@@ -89,12 +89,12 @@ describe('AuditLogs', () => {
     expect(screen.getByText('100')).toBeInTheDocument()
     expect(screen.getByText('10')).toBeInTheDocument()
     expect(screen.getByText('5')).toBeInTheDocument()
-    // 成功率 (100-5)/100 = 95.0%（Statistic 拆 integer/decimal/suffix 节点，断容器文本）
+    // success rate (100-5)/100 = 95.0% (Statistic splits integer/decimal/suffix nodes, assert the container text)
     const rateCard = screen.getByText('成功率').closest('.ant-card')!
     expect(rateCard.textContent).toContain('95.0')
     expect(rateCard.textContent).toContain('%')
     expect(apiMock.getAuditLogs).toHaveBeenCalledWith({}, 1, 20)
-    // 已知 action/resource 走映射，未知走原文
+    // known action/resource values go through the mapping, unknown ones keep the raw text
     expect(within(rowOf('admin')).getAllByText('登录').length).toBeGreaterThan(0)
     expect(within(rowOf('ops')).getAllByText('sync').length).toBeGreaterThan(0)
     expect(within(rowOf('admin')).getByText('用户')).toBeInTheDocument()
@@ -111,10 +111,10 @@ describe('AuditLogs', () => {
     ])
     expect(await screen.findByText('批量导入 DNS')).toBeInTheDocument()
     expect(screen.getByText('批量导出 DNS')).toBeInTheDocument()
-    // 资源列映射 dns_record → DNS 记录
+    // resource column maps dns_record -> DNS record
     expect(within(rowOf('10.0.0.5')).getByText('DNS 记录')).toBeInTheDocument()
-    // 操作类型下拉与 ACTION_MAP 共源：选「批量导出 DNS」下发 dns_export。
-    // 17 项超出默认窗口，虚拟滚动只渲染前 10 项——先把列表滚到底再找
+    // the action-type dropdown shares its source with ACTION_MAP: picking "batch export DNS" sends dns_export.
+    // 17 items exceed the default window, virtual scrolling renders only the first 10 - scroll the list to the bottom first
     fireEvent.mouseDown(screen.getByText('操作类型'))
     const opt = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
@@ -133,7 +133,7 @@ describe('AuditLogs', () => {
   it('统计查询失败：卡片不渲染并记日志', async () => {
     renderPage()
     apiMock.getAuditStats.mockRejectedValue(new Error('stats down'))
-    // 触发 refetch 让 error 分支落地（retry:false 下首查失败同样适用）
+    // trigger a refetch so the error branch lands (also applies to the first query failing under retry:false)
     await screen.findAllByText('admin')
     fireEvent.click(screen.getByRole('button', { name: /刷\s*新/ }))
     await waitFor(() => expect(loggerMock.logger.error).toHaveBeenCalled())
@@ -142,13 +142,13 @@ describe('AuditLogs', () => {
   it('详情列四分支：空、非法 JSON 原文、普通 JSON 展开、远控结构化', async () => {
     renderPage()
     expect((await screen.findAllByText('admin')).length).toBe(2)
-    // 空详情 → '-'
+    // empty details -> '-'
     expect(within(rowOf('10.0.0.1')).getByText('-')).toBeInTheDocument()
-    // 非法 JSON → 原文 span
+    // invalid JSON -> raw-text span
     expect(screen.getByText('not-json{')).toBeInTheDocument()
-    // 普通 JSON → pre 展开缩进
+    // plain JSON -> pre with expanded indentation
     expect(screen.getByText(/"note": "extra"/)).toBeInTheDocument()
-    // 远控结构化：协议大写、目标拼端口
+    // remote-control structured: protocol uppercased, target joined with the port
     expect(screen.getByText(/SSH/)).toBeInTheDocument()
     expect(screen.getByText(/ag-1/)).toBeInTheDocument()
     expect(screen.getByText(/web-01:22/)).toBeInTheDocument()
@@ -175,7 +175,7 @@ describe('AuditLogs', () => {
     const input = screen.getByPlaceholderText('搜索用户名')
     fireEvent.change(input, { target: { value: 'ops' } })
     await waitFor(() => expect(apiMock.getAuditLogs).toHaveBeenLastCalledWith({ username: 'ops' }, 1, 20))
-    // 操作类型下拉选「登出」
+    // action-type dropdown picks "logout"
     fireEvent.mouseDown(screen.getByText('操作类型'))
     const opt = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
@@ -273,12 +273,12 @@ describe('AuditLogs', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('web-02')).toBeInTheDocument()
-    // 有 host 无 port：不拼 :port（strong+文本节点拆分，断整行 textContent）
+    // host without port: no :port appended (strong + text node split, assert the whole row textContent)
     const r1 = rowOf('web-02')
     expect(r1.textContent).toContain('目标:')
     expect(r1.textContent).toContain('web-02')
     expect(r1.textContent).not.toContain('web-02:')
-    // 有 port 无 host：host 回退 '-' 并拼出 :2222
+    // port without host: host falls back to '-' and renders :2222
     const r2 = rowOf('10.0.0.6')
     expect(r2.textContent).toContain('目标:')
     expect(r2.textContent).toContain('-:2222')

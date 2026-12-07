@@ -5,15 +5,15 @@ import { message } from 'antd'
 import type { WorkflowDef, WorkflowRun } from '@/services/workflows'
 import WorkflowsPage from './index'
 
-// Workflows：定义台账（15s 轮询）+ 新建/编辑抽屉（步骤编辑器）+ run 时间线
-// （running 5s 轮询、终态停）+ run 取消 + 步骤 Job 详情复用台账视角
+// Workflows: definition registry (15s polling) + create/edit drawer (step editor) + run timeline
+// (running polls every 5s, stops on terminal state) + run cancel + step Job details reusing the registry view
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
 }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
 
-// PermGuard → usePerm → useUser：admin 全权限（workflows:read/write 可见）
+// PermGuard -> usePerm -> useUser: admin gets full permissions (workflows:read/write visible)
 vi.mock('@/contexts/useUser', () => ({
   useUser: () => ({
     user: {
@@ -35,7 +35,7 @@ const wfMock = vi.hoisted(() => ({
   getWorkflowRun: vi.fn(),
   cancelWorkflowRun: vi.fn(),
 }))
-// 只 mock API 函数，isRunTerminal/isStepTerminal 等纯函数用真实实现
+// mock only the API functions; pure functions like isRunTerminal/isStepTerminal keep the real implementation
 vi.mock('@/services/workflows', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/workflows')>()),
   ...wfMock,
@@ -110,7 +110,7 @@ const drawerFooterCancel = () =>
     b.textContent?.includes('取'),
   ) as HTMLButtonElement
 
-// antd Select：点开下拉后按文本点选 body 挂载的 option
+// antd Select: open the dropdown then pick the body-mounted option by text
 const pickOption = async (trigger: HTMLElement, label: string) => {
   fireEvent.mouseDown(trigger.querySelector('.ant-select-selector') as Element)
   const opt = await waitFor(() => {
@@ -123,7 +123,7 @@ const pickOption = async (trigger: HTMLElement, label: string) => {
   fireEvent.click(opt)
 }
 
-// Popconfirm 确认按钮（ant-popover 挂 body，默认 OK 案按钮为 primary）
+// Popconfirm confirm button (ant-popover mounts to body, the default OK button is primary)
 const popconfirmOk = () =>
   document.querySelector('.ant-popover .ant-btn-primary') as HTMLButtonElement
 
@@ -147,7 +147,7 @@ describe('Workflows', () => {
     })
   })
   afterEach(() => {
-    document.body.innerHTML = '' // Modal/Drawer 弹层挂 body，跨用例清理
+    document.body.innerHTML = '' // Modal/Drawer portals mount to body, clean across cases
   })
 
   it('定义台账：名称/步数/步骤链渲染', async () => {
@@ -169,7 +169,7 @@ describe('Workflows', () => {
     fireEvent.click(drawerFooterSave())
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('请输入 Workflow 名称'))
 
-    // 名称填上，步骤名空 → 缺步骤名
+    // name filled in, step name empty -> missing step name
     fireEvent.change(screen.getByPlaceholderText('例如：停机 → 备份 → 升级 → 起机'), {
       target: { value: 'chain' },
     })
@@ -177,7 +177,7 @@ describe('Workflows', () => {
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('步骤 1：请输入步骤名'))
     expect(wfMock.createWorkflow).not.toHaveBeenCalled()
 
-    // 步骤名 + 目标 + 命令齐全，第二行同名单步校验
+    // step name + target + command all present, duplicate-name check on the second row
     fireEvent.change(screen.getByPlaceholderText('同一 Workflow 内唯一'), {
       target: { value: 's1' },
     })
@@ -198,7 +198,7 @@ describe('Workflows', () => {
     fireEvent.change(screen.getByPlaceholderText('同一 Workflow 内唯一'), {
       target: { value: 's1' },
     })
-    // 目标下拉
+    // target dropdown
     const drawerSelects = document.querySelectorAll('.ant-drawer .ant-select')
     await pickOption(drawerSelects[0] as HTMLElement, 'web-1')
     fireEvent.change(screen.getByPlaceholderText('shell 命令'), { target: { value: 'uptime' } })
@@ -218,7 +218,7 @@ describe('Workflows', () => {
     renderPage()
     fireEvent.click((await screen.findAllByText('编辑'))[0])
     await screen.findByText('编辑 Workflow：upgrade chain', undefined, { timeout: 3000 })
-    // 两个既有步骤的名称都在
+    // both existing step names are present
     expect(screen.getByDisplayValue('backup')).toBeInTheDocument()
     expect(screen.getByDisplayValue('upgrade')).toBeInTheDocument()
     fireEvent.click(drawerFooterSave())
@@ -235,7 +235,7 @@ describe('Workflows', () => {
     renderPage()
     fireEvent.click((await screen.findAllByText('编辑'))[0])
     await screen.findByText('编辑 Workflow：upgrade chain', undefined, { timeout: 3000 })
-    // 仅步骤 2（i>0）有依赖步骤选择，可选项=更靠前的步骤名
+    // only step 2 (i>0) has the depends-on selector; options are the earlier step names
     const depsItem = screen.getByText('依赖步骤').closest('.ant-form-item') as HTMLElement
     await pickOption(depsItem.querySelector('.ant-select') as HTMLElement, 'backup')
     fireEvent.click(drawerFooterSave())
@@ -263,7 +263,7 @@ describe('Workflows', () => {
     fireEvent.click((await screen.findAllByText('运行'))[0])
     expect(await screen.findByText('已跳过')).toBeInTheDocument()
     expect(screen.getByText('skipped: dependency backup failed')).toBeInTheDocument()
-    // skipped 行无输出入口（antd tbody 首行可能是测量行，按文本定位行）
+    // skipped row has no output entry (antd tbody first row may be a measure row, locate the row by text)
     const skippedRow = screen.getByText('upgrade').closest('tr') as HTMLElement
     expect(skippedRow.textContent).not.toContain('查看')
   })
@@ -272,11 +272,11 @@ describe('Workflows', () => {
     renderPage()
     fireEvent.click((await screen.findAllByText('运行'))[0])
     await waitFor(() => expect(wfMock.runWorkflow).toHaveBeenCalledWith('wf-1'))
-    // run 弹窗出现（getWorkflowRun 返回终态视图：run 成功 + 失败步徽标）
+    // run modal appears (getWorkflowRun returns the terminal view: run success + failed-step badge)
     expect(await screen.findByText('Run：upgrade chain')).toBeInTheDocument()
     expect(screen.getAllByText('成功').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('失败')).toBeInTheDocument()
-    // 步骤时间线：attempts 3 / 查看入口
+    // step timeline: attempts 3 / view entry
     expect(screen.getByText('3')).toBeInTheDocument()
     fireEvent.click(screen.getAllByText('查看')[0])
     expect(await screen.findByText('backup done')).toBeInTheDocument()
@@ -288,7 +288,7 @@ describe('Workflows', () => {
     fireEvent.click((await screen.findAllByText('运行'))[0])
     await screen.findByText('运行中')
     fireEvent.click(screen.getByText('取消运行'))
-    // Popconfirm 确认
+    // Popconfirm confirm
     await waitFor(() => expect(popconfirmOk()).toBeTruthy())
     fireEvent.click(popconfirmOk())
     await waitFor(() => expect(wfMock.cancelWorkflowRun).toHaveBeenCalledWith('r-1'))
@@ -299,7 +299,7 @@ describe('Workflows', () => {
     renderPage()
     fireEvent.click((await screen.findAllByText('运行'))[0])
     await waitFor(() => expect(screen.getByText('失败')).toBeInTheDocument())
-    // 终态（success）弹窗内不出现「取消运行」
+    // the terminal (success) modal shows no "cancel run"
     expect(screen.queryByText('取消运行')).not.toBeInTheDocument()
   })
 
@@ -329,14 +329,14 @@ describe('Workflows', () => {
     renderPage()
     fireEvent.click(await screen.findByText('新建 Workflow'))
     await screen.findByText('新建 Workflow', { selector: '.ant-drawer-title' })
-    // 默认 1 步：删除按钮禁用（steps.length<=1）
+    // default 1 step: the delete button is disabled (steps.length<=1)
     const delBtns = () => document.querySelectorAll('.ant-drawer .ant-card-extra button')
     fireEvent.click(screen.getByText('添加步骤'))
     expect(screen.getAllByPlaceholderText('同一 Workflow 内唯一').length).toBe(2)
-    // 第二行上移 → 顺序交换（index 0 行的上移按钮此刻应可用）
+    // move row 2 up -> order swaps (the index-0 row's up button should be usable at this point)
     const upBtns = document.querySelectorAll('.ant-drawer .anticon-arrow-up')
     fireEvent.click(upBtns[1] as Element)
-    // 删除第二行 → 回到 1 步
+    // delete the second row -> back to 1 step
     const delIcons = document.querySelectorAll('.ant-drawer .anticon-delete')
     fireEvent.click(delIcons[delIcons.length - 1] as Element)
     expect(screen.getAllByPlaceholderText('同一 Workflow 内唯一').length).toBe(1)
@@ -430,7 +430,7 @@ describe('Workflows', () => {
   })
 
   it('新建扇出：多选目标折成 targets 提交（M2b F1）', async () => {
-    // 双目标须在线（离线 agent 在下拉中禁用；默认夹具 a2 离线，此处传在线副本）
+    // both targets must be online (offline agents are disabled in the dropdown; the default fixture a2 is offline, pass an online copy here)
     const agentsOnline = [
       { id: 'a1', hostname: 'web-1', status: 'online', capabilities: [] },
       { id: 'a2', hostname: 'db-1', status: 'online', capabilities: [] },
@@ -445,7 +445,7 @@ describe('Workflows', () => {
       target: { value: 'fan' },
     })
     const drawerSelects = document.querySelectorAll('.ant-drawer .ant-select')
-    // 多选形态：下拉保持打开，连续点两项（重复 mouseDown 会关掉）
+    // multi-select mode: the dropdown stays open, click two items in a row (a repeated mouseDown would close it)
     fireEvent.mouseDown(drawerSelects[0].querySelector('.ant-select-selector') as Element)
     const pickByLabel = async (label: string) => {
       const opt = await waitFor(() => {
@@ -525,9 +525,9 @@ describe('Workflows', () => {
     renderPage()
     fireEvent.click((await screen.findAllByText('运行'))[0])
     expect(await screen.findByText('Run：upgrade chain')).toBeInTheDocument()
-    // 聚合目标列
+    // aggregated target column
     expect(screen.getByText('2 台')).toBeInTheDocument()
-    // 展开行：逐台明细（agentId/状态/未跑原因/输出入口回退）
+    // expanded row: per-agent details (agentId/status/skip reason/output entry fallback)
     const expandIcon = document.querySelector(
       '.ant-table-row-expand-icon',
     ) as HTMLButtonElement
@@ -536,7 +536,7 @@ describe('Workflows', () => {
     expect(await screen.findByText('a2')).toBeInTheDocument()
     expect(screen.getByText('run cancelled')).toBeInTheDocument()
     expect(screen.getByText('a1')).toBeInTheDocument()
-    // 逐台输出入口：a1 带 jobId →「查看」打开 Job 详情（a2 无 jobId 显示 '-'）
+    // per-agent output entry: a1 has a jobId -> "view" opens the Job details (a2 has no jobId, shows '-')
     fireEvent.click(screen.getByText('查看'))
     expect(await screen.findByText('backup done')).toBeInTheDocument()
   })

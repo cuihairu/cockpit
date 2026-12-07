@@ -6,14 +6,14 @@ import { buildAgentColumns } from './columns'
 import type { ReactElement, ReactNode } from 'react'
 import type { Agent } from '@/types'
 
-// Agents：搜索/三维筛选（地域/状态/类型）+ 详情链路 + 远程连接分流
-// （RDP/VNC/SSH 走 Guacamole Modal、telnet 走 TerminalModal；两者有独立测试，
-// 这里 mock 成轻量桩）
+// Agents: search/three-dimension filtering (region/status/type) + detail flow + remote connection routing
+// (RDP/VNC/SSH go through Guacamole Modal, telnet goes through TerminalModal; both have dedicated tests,
+// so they are mocked as lightweight stubs here)
 
 const apiMock = vi.hoisted(() => ({ getAgents: vi.fn(), cleanupAgents: vi.fn(), getStatus: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
 
-// 清理离线入口按 inventory:write 裁剪（PermGuard → usePerm）
+// cleanup-offline entry is pruned by inventory:write (PermGuard -> usePerm)
 vi.mock('@/hooks/usePerm', () => ({ usePerm: () => true }))
 
 const modalStubs = vi.hoisted(() => ({
@@ -132,14 +132,14 @@ describe('Agents', () => {
     apiMock.getAgents.mockResolvedValue(agents)
     apiMock.cleanupAgents.mockReset()
     apiMock.cleanupAgents.mockResolvedValue({ status: 'ok', removed: ['ag-2'], count: 1 })
-    // 默认关闭自动过期（agentExpireMinutes=0）：存量用例不受隐藏逻辑影响
+    // auto-expire disabled by default (agentExpireMinutes=0): existing cases are unaffected by hide logic
     apiMock.getStatus.mockReset()
     apiMock.getStatus.mockResolvedValue({ agentExpireMinutes: 0 })
   })
 
   it('列表渲染：类型/状态/能力列', async () => {
     renderPage()
-    await screen.findByText('web-01') // 数据行渲染完成
+    await screen.findByText('web-01') // data row rendering finished
     const kvm = rowOf('ag-1')
     expect(within(kvm).getByText('KVM')).toBeInTheDocument()
     expect(within(kvm).getByText('在线')).toBeInTheDocument()
@@ -220,7 +220,7 @@ describe('Agents', () => {
     fireEvent.click(screen.getByRole('button', { name: /确认清理/ }))
     await waitFor(() =>
       expect(apiMock.cleanupAgents).toHaveBeenCalledWith({ thresholdMinutes: 4320 }))
-    // 清理回报后刷新列表
+    // refresh list after cleanup report
     await waitFor(() => expect(apiMock.getAgents.mock.calls.length).toBeGreaterThan(before))
   })
 
@@ -240,14 +240,14 @@ describe('Agents', () => {
     renderPage()
     await screen.findByText('solo')
     fireEvent.mouseDown(screen.getAllByText('筛选地域')[0].closest('.ant-select')!.querySelector('.ant-select-selector')!)
-    // region 缺省的主机归入 unknown 选项（过滤比较的是原始 region，选项仅展示）
+    // hosts without region fall into the unknown option (filter compares raw region, option is display only)
     await pickOption('unknown')
   })
 
   it('三协议分流打开对应 Modal 且各自 onClose 可关；详情 X 触发 onClose', async () => {
     apiMock.getAgents.mockResolvedValue([
       {
-        // 无 id → handleConnect 的 selectedAgent?.id || '' 走兜底空串
+        // no id -> handleConnect's selectedAgent?.id || '' falls back to empty string
         hostname: 'triple',
         ip: '7.7.7.7',
         region: 'cn',
@@ -280,12 +280,12 @@ describe('Agents', () => {
       'guac:rdp:RDP - 7.7.7.7:3389',
       'guac:vnc:VNC - 7.7.7.7:5900',
     ])
-    // 三个 Modal 的 onClose 各自触发（visible 置 false 的 setter）
+    // each of the three Modals' onClose fires (setter that sets visible to false)
     fireEvent.click(screen.getAllByTestId('guac-modal')[0])
     fireEvent.click(screen.getAllByTestId('guac-modal')[0])
     fireEvent.click(screen.getAllByTestId('guac-modal')[0])
     expect(modalStubs.closed).toEqual(['guac', 'guac', 'guac'])
-    // 详情 Modal 的 X → onClose
+    // detail Modal's X -> onClose
     fireEvent.click(document.querySelector('.ant-modal-close')!)
   })
 
@@ -318,7 +318,7 @@ describe('Agents', () => {
     await screen.findByTestId('terminal-modal')
     expect(modalStubs.opened).toContain('terminal:TELNET - 7.7.7.8:23')
     expect(screen.queryByTestId('guac-modal')).toBeNull()
-    // onClose 回落（关掉 TerminalModal）
+    // onClose fallback (closes TerminalModal)
     fireEvent.click(screen.getByTestId('terminal-modal'))
     expect(modalStubs.closed).toContain('terminal')
   })
@@ -338,7 +338,7 @@ describe('Agents', () => {
     expect(status({ status: 'online' } as Agent, { status: 'offline' } as Agent)).toBeGreaterThan(0)
     expect(status({ status: 'online' } as Agent, { status: 'online' } as Agent)).toBe(0)
 
-    // 能力列：>3 渲染 +N 溢出 Tag（Tooltip 文案为余下能力逗号拼接）
+    // capabilities column: >3 renders a +N overflow Tag (tooltip text is remaining capabilities joined by commas)
     const capRender = byTitle('能力').render as (caps: Agent['capabilities']) => ReactNode
     const four = render(capRender([
       { type: 'file' }, { type: 'exec' }, { type: 'docker' }, { type: 'nas' },
@@ -356,7 +356,7 @@ describe('Agents', () => {
       cols.find((c) => (c as { title: string }).title === title)!.sorter as (a: Agent, b: Agent) => number
     expect(sorterOf('主机名')({ hostname: 'b' } as Agent, { hostname: undefined } as unknown as Agent)).toBeGreaterThan(0)
     expect(sorterOf('类型')({ virtType: 'kvm' } as Agent, { virtType: undefined } as unknown as Agent)).toBeGreaterThan(0)
-    // a.status 缺省走可选链短路，返回 undefined
+    // a.status missing takes the optional-chain short circuit, returning undefined
     expect(sorterOf('状态')({ status: undefined } as unknown as Agent, { status: 'online' } as Agent)).toBeUndefined()
     expect(sorterOf('状态')({ status: 'online' } as Agent, { status: undefined } as unknown as Agent)).toBeGreaterThan(0)
   })
@@ -396,13 +396,13 @@ describe('Agents', () => {
     renderPage()
     await screen.findByText('just-now')
 
-    // 空字段占位 '-':主机名/IP/位置/系统/版本/启动时间/开放服务/标签/最后连接
-    //（13 列中除 ID/类型/能力/状态/操作外全部走占位）
+    // empty fields show placeholder '-': hostname/IP/location/system/version/start time/open services/tags/last connection
+    // (of 13 columns, everything except ID/type/capabilities/status/action uses the placeholder)
     const emptyRow = rowOf('ag-e')
     expect(within(emptyRow).getAllByText('-')).toHaveLength(9)
-    // 未知 status 回退 offline 配置文案
+    // unknown status falls back to offline config text
     expect(within(emptyRow).getByText('离线')).toBeInTheDocument()
-    // capabilities 为 undefined：能力列无 Tag；virtType/virtRole 缺省类型列走「未知」
+    // capabilities undefined: capabilities column has no Tag; virtType/virtRole missing takes type column "unknown"
     expect(within(emptyRow).queryByText('remote-services')).not.toBeInTheDocument()
     expect(within(emptyRow).getByText('未知')).toBeInTheDocument()
 
@@ -410,14 +410,14 @@ describe('Agents', () => {
     expect(within(rowOf('ag-m')).getByText('30 分钟前')).toBeInTheDocument()
     expect(within(rowOf('ag-h')).getByText('5 小时前')).toBeInTheDocument()
 
-    // >3 capabilities 渲染 +N 溢出 Tag；virtRole host 显示物理机
+    // >3 capabilities renders +N overflow Tag; virtRole host displays physical machine
     const capRow = rowOf('ag-c')
     expect(within(capRow).getByText('+2')).toBeInTheDocument()
     expect(within(capRow).getByText('物理机')).toBeInTheDocument()
   })
 
   it('过期 agent 默认隐藏 + 阈值可见 + 显示切换（D-2026-10-08-3）', async () => {
-    // 心跳远超阈值（5 分钟）的离线行 + 心跳新鲜的在线行
+    // offline row whose heartbeat far exceeds the threshold (5 minutes) + online row with fresh heartbeat
     apiMock.getAgents.mockResolvedValue([
       { ...agents[0], lastSeen: Date.now() / 1000 },
       { ...agents[1], lastSeen: Date.now() / 1000 - 3600 },
@@ -425,17 +425,17 @@ describe('Agents', () => {
     apiMock.getStatus.mockResolvedValue({ agentExpireMinutes: 5 })
     renderPage()
 
-    // 阈值配置可见 + 过期行默认不展示
+    // threshold config visible + expired row hidden by default
     await screen.findByText('过期阈值：5 分钟')
     expect(screen.queryByText('db-01')).not.toBeInTheDocument()
     expect(screen.getByText(/已隐藏 1 台过期 agent/)).toBeInTheDocument()
 
-    // 切「显示」→ 过期行回来，行内仍标「离线」
+    // toggle "show" -> expired rows return, still marked "offline" inline
     fireEvent.click(screen.getByRole('button', { name: '显示' }))
     expect(await screen.findByText('db-01')).toBeInTheDocument()
     expect(within(rowOf('ag-2')).getByText('离线')).toBeInTheDocument()
 
-    // 切回「隐藏」
+    // toggle back to "hide"
     fireEvent.click(screen.getByRole('button', { name: '隐藏' }))
     await waitFor(() => expect(screen.queryByText('db-01')).not.toBeInTheDocument())
   })

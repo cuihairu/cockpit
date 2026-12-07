@@ -2,8 +2,8 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { useRemoteModals } from './useRemoteModals'
 
-// useRemoteModals：协议分流开关——RDP/VNC/SSH 走 GuacamoleModal（三协议统一
-// 第三方栈，docs/remote-access-integration-design.md D3），telnet 走 TerminalModal
+// useRemoteModals: protocol routing switch - RDP/VNC/SSH go to GuacamoleModal (one third-party
+// stack for the three protocols, docs/remote-access-integration-design.md D3), telnet goes to TerminalModal
 
 describe('useRemoteModals', () => {
   it('rdp 分流 Guacamole，标题带 RDP 前缀', () => {

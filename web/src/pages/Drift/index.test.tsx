@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Drift from './index'
 import type { Agent } from '@/types'
 
-// Drift：巡检开关换算、能力过滤与未选拦截、四态清单与 none 过滤、
-// 差异 Modal 双视图与失败分支、登记/以当前为准回查、CMDB 四态与展开对照、RBAC
+// Drift: scan toggle conversion, capability filter and no-selection guard, four-state checklist with none filter,
+// diff Modal dual views and failure branch, register/use-current-as-baseline recheck, CMDB four states with expand comparison, RBAC
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -36,7 +36,7 @@ const agents = [
   mkAgent('ag-plain', 'plain', ['files']),
 ]
 
-// 四态 + none（应被过滤）+ 五类 kind 全覆盖
+// four states + none (should be filtered) + full coverage of the five kinds
 const checkItems = [
   { kind: 'nginx', name: 'blog.example.com', status: 'ok', baseline_sha: 'aaaa1111bbbb', current_sha: 'aaaa1111bbbb' },
   { kind: 'cron', name: 'cleanup', status: 'drifted', baseline_sha: 'cccc2222dddd', current_sha: 'eeee3333ffff' },
@@ -103,8 +103,8 @@ describe('Drift', () => {
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(apiMock.putDriftConfig).toHaveBeenCalledWith(900))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('已开启自动巡检'))
-    // 关闭开关 → 保存归零（invalidate 后配置仍 300s，编辑态 on=false 生效）。
-    // 按钮进过 loading 后 aria-label="loading" 的图标常驻，名字带前缀 → 不锚定 ^
+    // toggle off -> saves as zero (after invalidate the config is still 300s, the edit-state on=false takes effect).
+    // after the button has been through loading the aria-label="loading" icon persists and the name gets a prefix -> do not anchor with ^
     fireEvent.click(document.querySelector('.ant-switch')!)
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(apiMock.putDriftConfig).toHaveBeenCalledWith(0))
@@ -113,10 +113,10 @@ describe('Drift', () => {
 
   it('未选服务器拦截、检查失败透错、无能力 agent 不入候选', async () => {
     renderPage()
-    apiMock.checkDrift.mockRejectedValue(new Error('boom')) // 在 renderPage 默认值之后覆盖
+    apiMock.checkDrift.mockRejectedValue(new Error('boom')) // overrides the renderPage default afterwards
     fireEvent.click(screen.getByRole('button', { name: /检\s*查/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('请选择服务器'))
-    // 候选只含 drift 能力主机（node-02/plain 不出现）——下拉开着时断言再选中
+    // candidates only include drift-capable hosts (node-02/plain absent) - assert while the dropdown is open, then select
     fireEvent.mouseDown(screen.getByText('选择服务器').closest('.ant-select')!.querySelector('.ant-select-selector')!)
     expect((await screen.findByText('edge-01', { selector: '.ant-select-item-option-content' }))).toBeInTheDocument()
     expect(document.querySelectorAll('.ant-select-item-option-content')).toHaveLength(1)
@@ -136,9 +136,9 @@ describe('Drift', () => {
     expect(within(rowOf('my-stack')).getByText('已丢失')).toBeInTheDocument()
     expect(within(rowOf('api.example.com')).getByText('未登记')).toBeInTheDocument()
     expect(within(rowOf('bad.example.com')).getByText('读取失败')).toBeInTheDocument()
-    // none 条目不产生行
+    // none entries produce no row
     expect(screen.queryByText('empty-seg')).not.toBeInTheDocument()
-    // sha 截 8 位
+    // sha truncated to 8 chars
     expect(within(rowOf('my-stack')).getByText('12345678')).toBeInTheDocument()
   })
 
@@ -152,7 +152,7 @@ describe('Drift', () => {
   })
 
   it('差异 Modal：对照视图增删行、切换统一视图与截断提示', async () => {
-    // truncated 由前端 lineDiff 按行数自算（>1000 行），mock 数据需真超限
+    // truncated is computed by the frontend lineDiff from line count (>1000 lines), mock data must genuinely exceed it
     const pad = Array.from({ length: 1001 }, (_, i) => `line-${i}`)
     apiMock.driftDiff.mockResolvedValue({
       expected: ['server {', '  listen 80;', ...pad, '}'].join('\n'),
@@ -166,12 +166,12 @@ describe('Drift', () => {
     expect(await screen.findByText('定时任务 · cleanup', { selector: '.ant-modal-title' })).toBeInTheDocument()
     await waitFor(() => expect(apiMock.driftDiff).toHaveBeenCalledWith('ag-1', 'cron', 'cleanup'))
     expect(await screen.findByText(/内容过长，仅对比前 1000 行/)).toBeInTheDocument()
-    // 对照视图：删行(-)与增行(+)并存
+    // comparison view: removed lines (-) and added lines (+) coexist
     await waitFor(() => expect(document.querySelectorAll('.ant-modal .ant-table-tbody').length).toBe(0))
     const modalText = document.querySelector('.ant-modal')!.textContent ?? ''
     expect(modalText).toContain('listen 80;')
     expect(modalText).toContain('listen 443;')
-    // 切统一视图（Segmented 文本可点）
+    // switch to the unified view (Segmented text is clickable)
     fireEvent.click(screen.getByText('统一'))
     await waitFor(() => expect(document.querySelector('.ant-modal')!.textContent).toContain('listen 443;'))
   })
@@ -192,7 +192,7 @@ describe('Drift', () => {
     renderPage()
     await runCheckOn()
     await screen.findByText('发现 3 项漂移/异常，请核对是否为本人操作')
-    // 未登记 → 登记
+    // unregistered -> register
     fireEvent.click(within(rowOf('api.example.com')).getByRole('button', { name: /登\s*记/ }))
     expect(await screen.findByText('将当前内容登记为基线？')).toBeInTheDocument()
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
@@ -200,7 +200,7 @@ describe('Drift', () => {
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith(
       '已登记：api.example.com，之后的漂移检测以当前内容为标准'))
     await waitFor(() => expect(apiMock.checkDrift).toHaveBeenCalledTimes(2))
-    // 已漂移 → 以当前为准
+    // drifted -> use current as baseline
     fireEvent.click(within(rowOf('cleanup')).getByRole('button', { name: /以当前为准/ }))
     expect(await screen.findByText('以当前磁盘内容为新基线？')).toBeInTheDocument()
   })
@@ -213,7 +213,7 @@ describe('Drift', () => {
     expect(await screen.findByText('发现 3 项漂移/异常，请核对是否为本人操作')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /登\s*记/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /以当前为准/ })).not.toBeInTheDocument()
-    // 差异查看保留
+    // diff viewing is kept
     expect(within(rowOf('cleanup')).getByRole('button', { name: /差\s*异/ })).toBeInTheDocument()
   })
 
@@ -225,29 +225,29 @@ describe('Drift', () => {
     expect(screen.getByText('不一致 1')).toBeInTheDocument()
     expect(screen.getByText('未注册 1')).toBeInTheDocument()
     expect(screen.getByText('未声明 1')).toBeInTheDocument()
-    // 四态行与声明/实报呈现；unregistered 无实报 → Facts 兜底 -
+    // four-state rows with declared/actual rendering; unregistered has no actual -> Facts fall back to -
     const r3 = rowOf('ag-3')
     expect(within(r3).getByText('未注册')).toBeInTheDocument()
     expect(within(r3).getAllByText('-').length).toBeGreaterThanOrEqual(1)
-    // mismatch 行展开字段级对照
+    // the mismatch row expands into a field-level comparison
     const r2 = rowOf('ag-2')
     expect(within(r2).getByText('不一致')).toBeInTheDocument()
     fireEvent.click(r2.querySelector('.ant-table-row-expand-icon')!)
     expect(await screen.findByText('主机名')).toBeInTheDocument()
-    // node-b/10.0.0.9 同时出现在行内实报 Facts 与展开的字段对照表
+    // node-b/10.0.0.9 appear both in the row's actual Facts and in the expanded field comparison table
     expect(screen.getAllByText('node-b')).toHaveLength(2)
     expect(screen.getAllByText('10.0.0.9')).toHaveLength(2)
   })
 
   it('CMDB 全一致/空声明/接口失败三分支', async () => {
-    // 全一致
+    // all consistent
     apiMock.getInventoryConsistency.mockResolvedValueOnce({
       summary: { total: 2, ok: 2, mismatch: 0, unregistered: 0, undeclared: 0 }, agents: [] })
     const { unmount: unmount1 } = renderPage()
     fireEvent.click(screen.getByRole('tab', { name: 'CMDB 一致性' }))
     expect(await screen.findByText('声明与实报全部一致')).toBeInTheDocument()
     unmount1()
-    // 空声明
+    // empty declaration
     apiMock.getInventoryConsistency.mockResolvedValueOnce({
       summary: { total: 0, ok: 0, mismatch: 0, unregistered: 0, undeclared: 0 }, agents: [] })
     const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -255,7 +255,7 @@ describe('Drift', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'CMDB 一致性' }))
     expect(await screen.findByText(/inventory 未声明任何 agent/)).toBeInTheDocument()
     unmount2()
-    // 接口失败
+    // API failure
     apiMock.getInventoryConsistency.mockRejectedValue(new Error('boom'))
     const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={qc3}><Drift /></QueryClientProvider>)
@@ -264,13 +264,13 @@ describe('Drift', () => {
   })
 
   it('巡检间隔越界拦截：<1 分钟与 >1440 分钟（派生值直传校验）', async () => {
-    // scan_interval_seconds 10 → 换算 0 分钟（< 1）
+    // scan_interval_seconds 10 -> converts to 0 minutes (< 1)
     apiMock.getAgents.mockResolvedValue(agents)
     apiMock.getDriftConfig.mockResolvedValue({ scan_interval_seconds: 10 })
     apiMock.putDriftConfig.mockResolvedValue({})
     apiMock.getInventoryConsistency.mockResolvedValue(report)
     mount()
-    // 等巡检配置落地（scanOn 派生为真渲染出间隔输入）再保存
+    // wait for the scan config to land (scanOn derives true and renders the interval input) before saving
     await screen.findByRole('spinbutton')
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('间隔需在 1～1440 分钟之间'))
@@ -283,11 +283,11 @@ describe('Drift', () => {
     apiMock.putDriftConfig.mockResolvedValue({})
     apiMock.getInventoryConsistency.mockResolvedValue(report)
     mount()
-    // 等巡检配置落地（scanOn 派生为真渲染出间隔输入）再保存
+    // wait for the scan config to land (scanOn derives true and renders the interval input) before saving
     await screen.findByRole('spinbutton')
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('间隔需在 1～1440 分钟之间'))
-    // 清空 InputNumber：onChange(null) → minutes 回落 1，保存成功（?? 右分支）
+    // clear the InputNumber: onChange(null) -> minutes falls back to 1, save succeeds (?? right branch)
     fireEvent.change(document.querySelector<HTMLInputElement>('.ant-input-number-input')!, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(apiMock.putDriftConfig).toHaveBeenCalledWith(60))
@@ -300,7 +300,7 @@ describe('Drift', () => {
     apiMock.putDriftConfig.mockRejectedValue(new Error('cfg down'))
     apiMock.getInventoryConsistency.mockResolvedValue(report)
     mount()
-    // 等配置加载完（Switch loading 解除）再开开关：关闭态不渲染间隔输入
+    // wait for the config to finish loading (Switch loading cleared) before toggling on: the off state renders no interval input
     await waitFor(() => expect(document.querySelector('.ant-switch-loading')).toBeNull())
     fireEvent.click(document.querySelector('.ant-switch')!)
     expect(await screen.findByDisplayValue('30')).toBeInTheDocument()
@@ -334,13 +334,13 @@ describe('Drift', () => {
     mount()
     await runCheckOn()
     await screen.findByText('发现 1 项漂移/异常，请核对是否为本人操作')
-    // 未知 status → STATUS_META 缺省 null，状态列不渲染 Tag（类型列仍有 kind Tag）
+    // unknown status -> STATUS_META defaults to null, the status column renders no Tag (the type column still has the kind Tag)
     const oddRow = rowOf('odd.example.com')
     expect(oddRow.querySelectorAll('td')[2].querySelector('.ant-tag')).toBeNull()
-    // 打开差异后点 footer「关闭」（onClose → setDiffTarget(null)→ open=false 进入离场）
+    // after opening the diff click the footer "close" (onClose -> setDiffTarget(null) -> open=false enters leave)
     fireEvent.click(within(rowOf('cleanup')).getByRole('button', { name: /差\s*异/ }))
     await screen.findByText('定时任务 · cleanup', { selector: '.ant-modal-title' })
-    // 等 diff 加载完（footer 关闭按钮 loading 解除）
+    // wait for the diff to finish loading (footer close button loading cleared)
     await screen.findByText('对照')
     const modal = document.querySelector('.ant-modal') as HTMLElement
     fireEvent.click(within(modal).getByRole('button', { name: /^关\s*闭$/ }))
@@ -351,7 +351,7 @@ describe('Drift', () => {
     apiMock.getAgents.mockResolvedValue([
       { id: 'ag-no', hostname: 'no-caps', status: 'online' } as unknown as Agent,
       { id: 'ag-empty', hostname: 'empty-caps', status: 'online', capabilities: [] } as unknown as Agent,
-      // 具备 drift 能力但无 hostname → label 回退 agent id
+      // has drift capability but no hostname -> label falls back to the agent id
       { id: 'ag-noname', status: 'online', capabilities: [{ type: 'drift' }] } as unknown as Agent,
     ])
     apiMock.getDriftConfig.mockResolvedValue({ scan_interval_seconds: 0 })

@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Firewall from './index'
 import type { Agent, FirewallChain, FirewallStatus, FirewallTable } from '@/types'
 
-// Firewall（防火墙观测）：三态渲染（无 capability 空态 / available=false 说明态 /
-// 正常总览+规则明细）、truncated Alert、默认策略徽标、cockpit 规则标注
+// Firewall (observability): three render states (no-capability empty state / available=false explainer /
+// normal overview + rule detail), truncated Alert, default policy badges, cockpit rule tagging
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -61,7 +61,7 @@ const renderPage = (statusImpl?: (id: string) => Promise<FirewallStatus>, agents
   )
 }
 
-// 总览行是异步拉取后渲染：先等行出现再做同步断言
+// overview rows render after async fetch: wait for the row before doing sync assertions
 const panelHeader = (name: string) =>
   Array.from(document.querySelectorAll('.ant-collapse-header')).find(
     (h) => h.textContent === name) as HTMLElement
@@ -73,15 +73,15 @@ describe('Firewall', () => {
 
   it('正常态：总览行（后端/版本/规则数/默认策略徽标），truncated=false 无告警', async () => {
     renderPage()
-    // 总览行出现（异步查询完成后）；web-01 同时在总览行与面板头
+    // overview row appears (after the async query resolves); web-01 shows in both overview row and panel header
     expect(await screen.findByText('nftables')).toBeInTheDocument()
     expect((await screen.findAllByText('web-01')).length).toBeGreaterThan(0)
     expect(screen.getByText('nft 1.0.9')).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument() // 规则总数
+    expect(screen.getByText('2')).toBeInTheDocument() // total rule count
     expect(screen.getByText('input accept')).toBeInTheDocument()
     expect(screen.getByText('forward drop')).toBeInTheDocument()
     expect(screen.getByText('正常')).toBeInTheDocument()
-    // truncated=false 不出页顶告警
+    // truncated=false renders no page-top alert
     expect(screen.queryByText(/规则集过大/)).toBeNull()
   })
 
@@ -111,9 +111,9 @@ describe('Firewall', () => {
     )
     expect(await screen.findByText('iptables')).toBeInTheDocument()
     expect(screen.getByText('nf_tables')).toBeInTheDocument()
-    expect(screen.getByText('input accept')).toBeInTheDocument() // 大写归一
+    expect(screen.getByText('input accept')).toBeInTheDocument() // upper case normalized
     expect(screen.getByText('部分读取')).toBeInTheDocument()
-    // 展开面板：error 说明 + 规则明细
+    // expand panel: error explainer + rule detail
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText('-p tcp -m tcp --dport 9000 -j ACCEPT')).toBeInTheDocument()
     expect(await screen.findByText('ip6tables: exit 4')).toBeInTheDocument()
@@ -130,12 +130,12 @@ describe('Firewall', () => {
         error: 'iptables-save: Permission denied (you must be root)',
       }),
     )
-    // 总览行状态列（异步出现）
+    // overview row status column (appears async)
     expect(await screen.findByText(/不可读/)).toBeInTheDocument()
-    // 面板说明态
+    // panel explainer state
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText(/防火墙规则集不可读（iptables）/)).toBeInTheDocument()
-    // Permission denied 同时出现在总览状态列与面板说明（两处）
+    // Permission denied shows in both the overview status column and the panel explainer (two places)
     expect((await screen.findAllByText(/Permission denied/)).length).toBeGreaterThan(0)
   })
 
@@ -174,7 +174,7 @@ describe('Firewall', () => {
 
   it('cockpit 名下规则带标注', async () => {
     renderPage()
-    // 等面板头渲染出来再展开
+    // wait for the panel header to render before expanding
     expect((await screen.findAllByText('web-01')).length).toBeGreaterThan(0)
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText('cockpit')).toBeInTheDocument()
@@ -182,8 +182,8 @@ describe('Firewall', () => {
   })
 
   it('策略去重（跨表同名基础链取首个）/计数列/非常规策略/无基础链占位', async () => {
-    // ag-a：inet/ip 两表都有 input——去重只显首个；output queue 走默认徽标；
-    // 规则带 counters 验证「包/字节」列
+    // ag-a: inet/ip tables both have input -- dedup shows only the first; output queue uses the default badge;
+    // rules carry counters to verify the packets/bytes column
     const dedupStatus = (): FirewallStatus => ({
       available: true,
       backend: 'nftables',
@@ -206,7 +206,7 @@ describe('Firewall', () => {
       ],
       truncated: false,
     })
-    // ag-b：只有自定义链（prerouting 无策略）→ 默认策略列占位 —
+    // ag-b: only custom chains (prerouting has no policy) -> default policy column placeholder —
     const noBaseStatus: FirewallStatus = {
       available: true,
       backend: 'nftables',
@@ -218,12 +218,12 @@ describe('Firewall', () => {
       mkAgent('ag-1', 'web-01'),
       mkAgent('ag-2', 'db-01'),
     ])
-    // 总览先行：去重 / 非常规策略 / 无基础链占位
+    // overview first: dedup / unusual policy / no-base-chain placeholder
     expect(await screen.findByText('input accept')).toBeInTheDocument()
-    expect(screen.getAllByText('input accept')).toHaveLength(1) // ip/filter input drop 被去重
+    expect(screen.getAllByText('input accept')).toHaveLength(1) // ip/filter input drop deduped away
     expect(screen.getByText('output queue')).toBeInTheDocument()
-    expect(screen.getAllByText('—').length).toBeGreaterThan(0) // ag-2 无基础链占位
-    // 计数列在面板内：展开 ag-1
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0) // ag-2 no base chain placeholder
+    // counters column is inside the panel: expand ag-1
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText('5 / 10')).toBeInTheDocument()
   })
@@ -242,12 +242,12 @@ describe('Firewall', () => {
             }),
       [mkAgent('ag-1', 'web-01'), mkAgent('ag-2', 'db-01')],
     )
-    // 等面板头渲染出来再展开
+    // wait for the panel header to render before expanding
     expect((await screen.findAllByText('web-01')).length).toBeGreaterThan(0)
-    // 面板查询失败 → 单主机提示
+    // panel query failed -> per-host message
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText('该主机防火墙状态获取失败')).toBeInTheDocument()
-    // available=false 且无 backend/error → 通用回退说明
+    // available=false and no backend/error -> generic fallback explainer
     fireEvent.click(panelHeader('db-01'))
     expect(await screen.findByText('防火墙规则集不可读')).toBeInTheDocument()
     expect(
@@ -256,7 +256,7 @@ describe('Firewall', () => {
   })
 
   it('空规则集/缺 chains/rules 字段回退/空规则文本占位/离线与无主机名 agent', async () => {
-    // ag-1：available 但 tables 空 → 面板空态；含缺 chains 的表、缺 rules 的链、空 text 规则
+    // ag-1: available but tables empty -> panel empty state; includes a table missing chains, a chain missing rules, an empty text rule
     const sparse: FirewallStatus = {
       available: true,
       backend: 'iptables',
@@ -271,7 +271,7 @@ describe('Firewall', () => {
       ],
       truncated: false,
     }
-    // ag-2：离线（capability 在也不进清单）；ag-3：无 hostname（回退 id 展示）
+    // ag-2: offline (capability present but still excluded); ag-3: no hostname (falls back to id display)
     const offlineAgent = { ...mkAgent('ag-2', 'gone-01'), status: 'offline' } as Agent
     const noHostAgent = { ...mkAgent('ag-3', ''), status: 'online' } as Agent
     renderPage(
@@ -279,17 +279,17 @@ describe('Firewall', () => {
         Promise.resolve(id === 'ag-1' ? sparse : { ...nftStatus, tables: [] }),
       [mkAgent('ag-1', 'web-01'), offlineAgent, noHostAgent],
     )
-    // 离线 agent 不入面板与总览
+    // offline agent excluded from panel and overview
     expect(await screen.findByText('nftables')).toBeInTheDocument()
     expect(screen.queryByText('gone-01')).toBeNull()
-    // 无 hostname 的 agent 回退用 id
+    // agent without hostname falls back to id
     expect(screen.getAllByText('ag-3').length).toBeGreaterThan(0)
-    // 展开面板：空链占位与空规则文本占位
+    // expand panel: empty chain placeholder and empty rule text placeholder
     fireEvent.click(panelHeader('web-01'))
-    expect(await screen.findByText('0 条规则')).toBeInTheDocument() // rules 缺省 → 0
+    expect(await screen.findByText('0 条规则')).toBeInTheDocument() // rules missing -> 0
     expect(await screen.findByText('（无表达式）')).toBeInTheDocument()
     expect(screen.getAllByText('空链').length).toBeGreaterThan(0)
-    // 空规则集面板（tables 空 → Empty 引导）
+    // empty ruleset panel (tables empty -> Empty prompt)
     fireEvent.click(panelHeader('ag-3'))
     expect(await screen.findByText('规则集为空（未配置任何规则）')).toBeInTheDocument()
   })

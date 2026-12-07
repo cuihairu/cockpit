@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Proxy from './index'
 import type { Agent } from '@/types'
 
-// Proxy：agent 下拉标签与禁用 / nginx 与 traefik 两分支（Descriptions/Alert/extra）/
-// 站点表与配置预览 / 新建校验与编辑保存 / 删除
+// Proxy: agent select labels and disabling / nginx and traefik two branches (Descriptions/Alert/extra) /
+// site table and config preview / create validation and edit save / delete
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -67,7 +67,7 @@ const rowOf = (cell: string) =>
   Array.from(document.querySelectorAll<HTMLTableRowElement>('tr.ant-table-row')).find((tr) =>
     tr.textContent?.includes(cell)) as HTMLTableRowElement
 
-// 选网关主机（卡片 extra 的 Select，DOM 里第一个）
+// pick the gateway host (the card extra Select, first in the DOM)
 const pickAgent = async (label: string) => {
   fireEvent.mouseDown(document.querySelector('.ant-select-selector')!)
   const opt = await waitFor(() => {
@@ -120,9 +120,9 @@ describe('Proxy', () => {
     expect(screen.getByText('Nginx')).toBeInTheDocument()
     expect(screen.getByText('1.24.0')).toBeInTheDocument()
     expect(screen.getByText('/etc/nginx/conf.d')).toBeInTheDocument()
-    expect(screen.getByText('nginx -s reload')).toBeInTheDocument() // reloadMode=signal 默认文案
+    expect(screen.getByText('nginx -s reload')).toBeInTheDocument() // reloadMode=signal default text
     expect(screen.getByText(/应用前先 nginx -t 校验/)).toBeInTheDocument()
-    // 站点行：域名 Tag、HTTPS Tag、WebSocket 支持
+    // site row: domain Tag, HTTPS Tag, WebSocket support
     expect(screen.getByText('blog.example.com')).toBeInTheDocument()
     expect(screen.getByText('HTTPS')).toBeInTheDocument()
     expect(screen.getByText('支持')).toBeInTheDocument()
@@ -132,7 +132,7 @@ describe('Proxy', () => {
 
   it('traefik 分支：热加载文案、YAML 自检 Alert 与高级指令禁用', async () => {
     renderPage()
-    // renderPage 内部已 mock nginx 状态，此处覆盖为 traefik（调用发生在选主机之后）
+    // renderPage already mocks the nginx status; override it to traefik here (the call happens after picking the host)
     apiMock.getProxyStatus.mockResolvedValue({
       backend: 'traefik', installed: true, version: 'v3.1', confDir: '/etc/traefik/dynamic', siteCount: 1, reloadMode: 'hot',
     })
@@ -143,7 +143,7 @@ describe('Proxy', () => {
     expect(await screen.findByText('Traefik')).toBeInTheDocument()
     expect(screen.getByText('热加载（file provider）')).toBeInTheDocument()
     expect(screen.getByText(/经 YAML 自检，失败不落盘/)).toBeInTheDocument()
-    // 新建弹窗：extra TextArea 禁用
+    // create modal: extra TextArea disabled
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /新建站点/ }))
     })
@@ -229,16 +229,16 @@ describe('Proxy', () => {
       fireEvent.click(screen.getByRole('button', { name: /新建站点/ }))
     })
     await modalOk()
-    // 必填
+    // required fields
     expect(await screen.findByText('请输入站点名称')).toBeInTheDocument()
-    // 名称格式 + 上游格式
+    // name format + upstream format
     fireEvent.change(screen.getByPlaceholderText('如 blog'), { target: { value: 'Bad Name' } })
     fireEvent.change(screen.getByPlaceholderText('127.0.0.1:3000'), { target: { value: 'http://x' } })
     await modalOk()
     expect(await screen.findByText('小写字母/数字开头，可用 - 和 _，最长 64 字符')).toBeInTheDocument()
     expect(screen.getByText('形如 127.0.0.1:3000')).toBeInTheDocument()
-    // 切 https 再 submit：证书/私钥必填错误出现（message 需校验触发）
-    // Radio 的 HTTPS 与表格列 Tag 撞名，按结构定位第二个 radio 按钮
+    // switch to https then submit: cert/private key required errors appear (message needs validation to trigger)
+    // the Radio HTTPS collides with the table column Tag name, locate the second radio button structurally
     fireEvent.click(document.querySelectorAll('.ant-radio-button-wrapper')[1])
     expect(await screen.findByText('证书路径')).toBeInTheDocument()
     await modalOk()
@@ -260,10 +260,10 @@ describe('Proxy', () => {
     })
     await screen.findByText('编辑站点 api')
     await modalOk()
-    // apply 失败：Modal 保持打开且错误摘要展示
+    // apply failure: Modal stays open and the error summary is shown
     expect(await screen.findByText(/nginx: \[emerg\] invalid host/)).toBeInTheDocument()
     fireEvent.click(document.querySelector('.ant-modal-close')!)
-    // 删除：Popconfirm 确认文案含后端名
+    // delete: Popconfirm confirm text includes the backend name
     await act(async () => {
       fireEvent.click(within(rowOf('blog')).getByRole('button', { name: /删\s*除/ }))
     })
@@ -288,9 +288,9 @@ describe('Proxy', () => {
       fireEvent.click(within(rowOf('blog')).getByRole('button', { name: /配\s*置/ }))
     })
     expect(await screen.findByText('配置预览：blog')).toBeInTheDocument()
-    // footer 的关闭按钮（而非右上角 X）
+    // the footer close button (not the top-right X)
     fireEvent.click(screen.getByRole('button', { name: /关\s*闭/ }))
-    // 删除失败
+    // delete failure
     await act(async () => {
       fireEvent.click(within(rowOf('blog')).getByRole('button', { name: /删\s*除/ }))
     })
@@ -321,9 +321,9 @@ describe('Proxy', () => {
         (o) => o.textContent?.startsWith(label))?.textContent ?? ''
     expect(optText('no-ver')).toBe('no-ver（Nginx）')
     expect(optText('tf-ver')).toBe('tf-ver（Traefik）')
-    // hostname 缺省 → 用 id 展示
+    // hostname missing -> shown as the id
     expect(optText('ag-noid')).toBe('ag-noid（Nginx）')
-    // capabilities 缺省 → 禁用并提示未检测
+    // capabilities missing -> disabled with a not-detected hint
     expect(optText('nocaps')).toBe('nocaps（未检测到 Nginx/Traefik）')
   })
 
@@ -339,7 +339,7 @@ describe('Proxy', () => {
       await pickAgent('gw-nginx')
     })
     expect(await screen.findByText('systemctl')).toBeInTheDocument()
-    // version 空 → 「已安装」
+    // empty version -> "installed"
     expect(screen.getByText('已安装')).toBeInTheDocument()
     expect(screen.getByText('暂无站点，点击「新建站点」下发第一个配置')).toBeInTheDocument()
   })
@@ -358,7 +358,7 @@ describe('Proxy', () => {
   })
 
   it('域名格式校验：非法域名提交被拒', async () => {
-    // 直接编辑带非法域名的站点（tags 输入在 jsdom 下不产生 tag），回填后提交触发 validator
+    // edit a site with an invalid domain directly (tags input produces no tag in jsdom), submit after refill triggers the validator
     apiMock.applyProxySite.mockResolvedValue({})
     renderPage({
       sites: {

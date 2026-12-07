@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// axios 全 mock：工厂内建实例，测试经 axios.create() 取回同一引用
-// （api.ts 模块加载即 new ApiService()，拦截器 use 只在此时发生一次）
+// axios fully mocked: the factory builds the instance, tests retrieve the same reference via axios.create()
+// (api.ts constructs new ApiService() at module load, interceptor use happens only at that moment)
 vi.mock('axios', () => {
   const instance = {
     get: vi.fn().mockResolvedValue({}),
@@ -30,13 +30,13 @@ const mockInstance = axios.create() as unknown as {
   }
 }
 
-// jsdom 的 location 不可直接赋 href，整体替换为可写对象
+// jsdom location does not allow assigning href directly, replace the whole object with a writable one
 const locationStub = { href: '' }
 vi.stubGlobal('location', locationStub)
 
 describe('ApiService 全方法驱动（URL/method/参数序列化不抛错）', () => {
   beforeEach(() => {
-    // 只清四个动词（拦截器 use 记录仅模块加载时产生，不能 clearAll）
+    // clear only the four verbs (interceptor use records are produced only at module load, cannot clearAll)
     for (const m of [mockInstance.get, mockInstance.post, mockInstance.put, mockInstance.delete]) {
       m.mockClear()
       m.mockResolvedValue({})
@@ -247,7 +247,7 @@ describe('ApiService 全方法驱动（URL/method/参数序列化不抛错）', 
     await (api as never as Record<string, (...args: unknown[]) => Promise<unknown>>).oobRedirectRemove({ agentId: 'x', oob: 'o', name: 'n', confirmName: 'n' })
     await (api as never as Record<string, (...args: unknown[]) => Promise<unknown>>).oobRedirectList('x', 'o')
     await (api as never as Record<string, (...args: unknown[]) => Promise<unknown>>).oobRedirectSweep({ agentId: 'x', oob: 'o', confirmOob: 'o' })
-    // 全部方法都被驱动过（每个至少一次 client 调用）
+    // every method was driven (each with at least one client call)
     const total = mockInstance.get.mock.calls.length + mockInstance.post.mock.calls.length
       + mockInstance.put.mock.calls.length + mockInstance.delete.mock.calls.length
     expect(total).toBeGreaterThanOrEqual(179)
@@ -376,8 +376,8 @@ describe('ApiService 关键路径断言', () => {
 })
 
 describe('ApiService 拦截器', () => {
-  // 模块加载时的 use 记录在 vitest mock 环境下不可靠（ESM interop），
-  // 重新构造一次 ApiService 换上 spy 稳定捕获 handler
+  // use records from module load are unreliable under the vitest mock environment (ESM interop),
+  // construct ApiService once more to swap in spies that capture the handlers stably
   const captureHandlers = () => {
     const reqUse = vi.fn()
     const resUse = vi.fn()
@@ -651,7 +651,7 @@ describe('ApiService 拦截器边界', () => {
   it('getRecordingBlob：recordings cast 接口走 blob responseType', async () => {
     const fakeBlob = new Blob(['guac'])
     mockInstance.get.mockResolvedValueOnce({ data: fakeBlob })
-    // 模块内 response 拦截器在运行时解包 data；axios mock 不经拦截器，返回整包
+    // the in-module response interceptor unwraps data at runtime; the axios mock bypasses interceptors and returns the whole envelope
     const out = (await api.getRecordingBlob('s 1')) as unknown as { data: Blob }
     expect(out.data).toBe(fakeBlob)
     expect(mockInstance.get).toHaveBeenCalledWith('/recordings/s%201/cast', {

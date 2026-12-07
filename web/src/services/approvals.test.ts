@@ -14,15 +14,15 @@ vi.mock('axios', () => {
 
 import axios from 'axios'
 
-// jsdom 的 location 不可直接赋 href，整体替换为可写对象
+// jsdom's location cannot be assigned href directly, replace it wholesale with a writable object
 const locationStub = { href: '' }
 vi.stubGlobal('location', locationStub)
 import { approveApproval, listApprovals, rejectApproval } from './approvals'
 
 const mockInstance = axios.create() as unknown as Record<'get' | 'post', ReturnType<typeof vi.fn>>
 
-// 模块加载期的 interceptors.use 记录在 vitest mock 环境下不可靠；
-// resetModules 重放模块注册可稳定拿到 handler
+// interceptors.use calls recorded at module load are unreliable under the vitest mock environment;
+// resetModules replays the module registration so the handler can be captured stably
 async function captureInterceptors() {
   vi.resetModules()
   await import('./approvals')
@@ -50,10 +50,10 @@ describe('approvals 服务', () => {
     mockInstance.get.mockResolvedValue({ approvals: [{ id: 'ap1', status: 'pending' }] })
     await expect(listApprovals()).resolves.toEqual([{ id: 'ap1', status: 'pending' }])
     expect(mockInstance.get).toHaveBeenCalledWith('', { params: undefined })
-    // 空数据也回退空数组
+    // empty data also falls back to an empty array
     mockInstance.get.mockResolvedValue({})
     await expect(listApprovals()).resolves.toEqual([])
-    // 状态过滤透传
+    // status filter passed through
     await listApprovals('pending')
     expect(mockInstance.get).toHaveBeenCalledWith('', { params: { status: 'pending' } })
   })

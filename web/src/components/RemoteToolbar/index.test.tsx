@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import RemoteToolbar from './index'
 
-// RemoteToolbar：远程会话工具栏——状态徽标/分辨率/粘贴/全屏/额外动作/断开
+// RemoteToolbar: remote session toolbar - status badge/resolution/paste/fullscreen/extra actions/disconnect
 
 const base = {
   onToggleFullscreen: vi.fn(),
@@ -15,7 +15,7 @@ describe('RemoteToolbar', () => {
     expect(screen.getByText('已断开')).toBeInTheDocument()
     expect(screen.queryByText('分辨率')).toBeNull()
     const buttons = container.querySelectorAll('button')
-    // 仅 extraActions 无、全部操作按钮都不渲染；断开按钮禁用
+    // no extraActions given, so no action buttons render at all; the disconnect button is disabled
     expect(buttons.length).toBe(1)
     expect(buttons[0].disabled).toBe(true)
   })
@@ -65,19 +65,19 @@ describe('RemoteToolbar', () => {
     const { container, rerender } = render(
       <RemoteToolbar {...base} state="connected" isFullscreen={false} onClipboardPaste={onClipboardPaste} />,
     )
-    // 无 onResolutionChange 时按钮序：粘贴 / 全屏 / 断开
+    // without onResolutionChange the button order is: paste / fullscreen / disconnect
     const withPaste = container.querySelectorAll('button')
     expect(withPaste.length).toBe(3)
     fireEvent.click(withPaste[0])
     expect(onClipboardPaste).toHaveBeenCalledTimes(1)
 
     rerender(<RemoteToolbar {...base} state="connected" isFullscreen={false} />)
-    expect(container.querySelectorAll('button').length).toBe(2) // 全屏 / 断开
+    expect(container.querySelectorAll('button').length).toBe(2) // fullscreen / disconnect
   })
 
   it('全屏按钮回调 onToggleFullscreen（connected 才有）', () => {
     render(<RemoteToolbar {...base} state="connected" isFullscreen={false} />)
-    // 工具栏按钮：分辨率 / 粘贴(无) / 全屏 / 断开
+    // toolbar buttons: resolution / paste (absent) / fullscreen / disconnect
     const buttons = document.querySelectorAll('button')
     fireEvent.click(buttons[buttons.length - 2])
     expect(base.onToggleFullscreen).toHaveBeenCalledTimes(1)

@@ -5,8 +5,8 @@ import { message } from 'antd'
 import LogSearch from './index'
 import type { Agent } from '@/types'
 
-// LogSearch：跨机日志检索——空源拦截 / 参数组装（agents 子集语义）/
-// skipped 告警 / 成功截断失败三分支 / Enter 提交
+// LogSearch: cross-host log search -- empty source blocking / param assembly (agents subset semantics) /
+// skipped warning / success/truncated/failed three branches / Enter submit
 
 const apiMock = vi.hoisted(() => ({ getAgents: vi.fn(), searchLogs: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -81,16 +81,16 @@ describe('LogSearch', () => {
       fireEvent.click(screen.getByRole('button', { name: /检索/ }))
     })
     await waitFor(() => expect(apiMock.searchLogs).toHaveBeenCalled())
-    // 2/3 台返回，行数 = 2 + 1（截断的 x 也计入）
+    // 2/3 hosts returned, line count = 2 + 1 (the truncated x counts too)
     expect(screen.getByText('2/3 台返回，共 3 行')).toBeInTheDocument()
     expect(screen.getByText('2 台主机已跳过')).toBeInTheDocument()
     expect(screen.getByText(/ag-4：离线/)).toBeInTheDocument()
-    expect(screen.getByText(/ag-5：weird-reason/)).toBeInTheDocument() // 未知 reason 原样透出
-    // 成功卡：行数 Tag；截断卡：橙 Tag；失败卡：error 文本
+    expect(screen.getByText(/ag-5：weird-reason/)).toBeInTheDocument() // unknown reason surfaced as-is
+    // success card: lines Tag; truncated card: orange Tag; failed card: error text
     expect(screen.getByText('2 行')).toBeInTheDocument()
     expect(screen.getByText('已截断（超 1MB）')).toBeInTheDocument()
     expect(screen.getByText('连接超时')).toBeInTheDocument()
-    // GrepLine 桩逐行透传（含空行过滤前的原样 split）
+    // GrepLine stub passes lines through one by one (raw split before empty-line filtering)
     expect(grepLines.lines).toEqual(expect.arrayContaining(['line-a', 'line-b']))
   })
 
@@ -159,12 +159,12 @@ describe('LogSearch', () => {
   it('类型 Segmented 切换与 tail 数值调整', async () => {
     renderPage()
     expect(await screen.findByText('日志检索')).toBeInTheDocument()
-    // Segmented onChange：systemd → docker → systemd
+    // Segmented onChange: systemd -> docker -> systemd
     fireEvent.click(screen.getByText('docker'))
     expect(document.querySelector('.ant-segmented-item-selected')?.textContent).toBe('docker')
     fireEvent.click(screen.getByText('systemd'))
     expect(document.querySelector('.ant-segmented-item-selected')?.textContent).toBe('systemd')
-    // InputNumber onChange：调整 tail 行数
+    // InputNumber onChange: adjust the tail line count
     const tail = screen.getByRole('spinbutton')
     fireEvent.change(tail, { target: { value: '50' } })
     expect((tail as HTMLInputElement).value).toBe('50')
@@ -174,7 +174,7 @@ describe('LogSearch', () => {
     renderPage()
     await screen.findByText('日志检索')
     const tail = screen.getByRole('spinbutton')
-    // jsdom 下 InputNumber 须 focus → change → blur 序列 onChange 才触发
+    // in jsdom InputNumber needs the focus -> change -> blur sequence for onChange to fire
     await act(async () => {
       fireEvent.focus(tail)
       fireEvent.change(tail, { target: { value: '50' } })
@@ -186,7 +186,7 @@ describe('LogSearch', () => {
     })
     await waitFor(() =>
       expect(apiMock.searchLogs).toHaveBeenCalledWith(expect.objectContaining({ tail: 50 })))
-    // 清空输入 → onChange(null) → ?? 200 兜底
+    // clearing the input -> onChange(null) -> ?? 200 fallback
     await act(async () => {
       fireEvent.focus(tail)
       fireEvent.change(tail, { target: { value: '' } })
@@ -202,21 +202,21 @@ describe('LogSearch', () => {
   it('防御分支：capabilities 缺失过滤、hostname 空、ok 行无 lines、失败行无 error', async () => {
     apiMock.getAgents.mockResolvedValue([
       mkAgent('ag-1', 'web-01', true),
-      // capabilities 缺失 → || [] 兜底后无 logs 能力，被过滤
+      // missing capabilities -> || [] fallback leaves no logs capability, filtered out
       { id: 'ag-7', hostname: 'db-07', ip: '1.2.3.6', capabilities: undefined, status: 'online', lastSeen: '0' } as unknown as Agent,
-      // hostname 空 → 下拉 label 回退 id
+      // empty hostname -> dropdown label falls back to id
       { id: 'ag-9', hostname: '', ip: '1.2.3.7', capabilities: [{ type: 'logs' }], status: 'online', lastSeen: '0' } as unknown as Agent,
     ])
     apiMock.searchLogs.mockResolvedValue({
       results: [
-        { agentId: 'ag-9', hostname: '', ok: true }, // 无 lines → ?? '' 兜底
-        { agentId: 'ag-8', hostname: 'app-01', ok: false }, // 无 error → '未知错误'
+        { agentId: 'ag-9', hostname: '', ok: true }, // no lines -> ?? '' fallback
+        { agentId: 'ag-8', hostname: 'app-01', ok: false }, // no error -> 'unknown error'
       ],
       skipped: [],
     })
     renderPage()
     await screen.findByText('日志检索')
-    // 主机下拉：无 logs 能力被过滤（capabilities || [] 不炸）；hostname 空显示 id
+    // host dropdown: no logs capability filtered out (capabilities || [] does not crash); empty hostname shows id
     fireEvent.mouseDown(screen.getByText('全部主机').closest('.ant-select')!.querySelector('.ant-select-selector')!)
     await waitFor(() =>
       expect(Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent)).toEqual(['web-01', 'ag-9']))
@@ -224,10 +224,10 @@ describe('LogSearch', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /检索/ }))
     })
-    // ok 行无 lines → ?? '' → '0 行'（非截断分支）；汇总行共 0 行
+    // ok row without lines -> ?? '' -> '0 lines' (non-truncated branch); summary row totals 0 lines
     expect(await screen.findByText('0 行')).toBeInTheDocument()
     expect(screen.getByText('1/2 台返回，共 0 行')).toBeInTheDocument()
-    // 失败行无 error → '未知错误'
+    // failed row without error -> 'unknown error'
     expect(screen.getByText('未知错误')).toBeInTheDocument()
   })
 })

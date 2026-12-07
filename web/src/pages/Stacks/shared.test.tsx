@@ -15,9 +15,9 @@ import {
   taskActionLabel,
 } from './shared'
 
-// Stacks/shared：extractApiError 全分支、时间戳/配色/模板常量、compose 上传读取守卫
+// Stacks/shared: extractApiError full branches, timestamp/color/template constants, compose upload read guard
 
-// 模拟 axios 错误（axios.isAxiosError 依据 isAxiosError 标志）
+// fake axios error (axios.isAxiosError keys off the isAxiosError flag)
 const axiosErr = (data?: unknown, message = 'Request failed') =>
   Object.assign(new Error(message), {
     isAxiosError: true,
@@ -122,7 +122,7 @@ describe('Stacks/shared', () => {
   })
 
   describe('readComposeFile', () => {
-    // 只实现 ComposeFileLike 结构，避免依赖 jsdom File.text() 的支持度
+    // implement only the ComposeFileLike shape, avoiding reliance on jsdom's File.text() support level
     const mkFile = (name: string, content: string, size = content.length): ComposeFileLike => ({
       name,
       size,

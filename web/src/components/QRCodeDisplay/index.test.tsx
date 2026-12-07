@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import QRCodeDisplay from './index'
 
-// QRCodeDisplay：canvas 二维码渲染——成功隐藏 loading / 失败显示错误
+// QRCodeDisplay: canvas QR code rendering - success hides loading / failure shows an error
 
 const toCanvas = vi.hoisted(() => vi.fn())
 vi.mock('qrcode', () => ({ default: { toCanvas } }))

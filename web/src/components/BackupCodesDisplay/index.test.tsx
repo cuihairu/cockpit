@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { message } from 'antd'
 import BackupCodesDisplay from './index'
 
-// BackupCodesDisplay：恢复码展示——默认模糊/显隐切换/单码复制状态/全部复制
+// BackupCodesDisplay: recovery codes display -- default blur/show-hide toggle/per-code copy status/copy all
 
 const writeText = vi.fn().mockResolvedValue(undefined)
 Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
@@ -12,7 +12,7 @@ describe('BackupCodesDisplay', () => {
   beforeEach(() => {
     writeText.mockClear()
     vi.useFakeTimers()
-    // 恢复全局 clipboard mock（若前例覆盖，防跨用例污染）。
+    // restore the global clipboard mock (in case a previous test replaced it, prevents cross-test pollution).
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   })
   afterEach(() => {

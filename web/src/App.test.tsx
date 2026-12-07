@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// App：应用壳——登录守卫 / MainLayout 布局 / RBAC 菜单裁剪与路由守卫 /
-// 用户下拉 / 旧路径重定向 / 文档外链。
-// AppShell 自带 BrowserRouter，故用 history.pushState 定初始路径（不外裹 Router）。
+// App: app shell -- login guard / MainLayout layout / RBAC menu pruning and route guard /
+// user dropdown / legacy path redirect / docs external link.
+// AppShell carries its own BrowserRouter, so history.pushState sets the initial path (no outer Router).
 
 const userMock = vi.hoisted(() => ({
   token: 'tk' as string | null,
@@ -26,13 +26,13 @@ vi.mock('./pages/Login', () => ({
   default: () => <div data-testid="page-login">Login</div>,
 }))
 
-// 25 个 lazy 页面统一 mock 成轻量占位（App.tsx 用相对路径 ./pages/X）
+// 25 lazy pages uniformly mocked as lightweight stubs (App.tsx uses relative paths ./pages/X)
 const pageStub = (name: string) => ({ default: () => <div data-testid={`page-${name}`}>{name}</div> })
 vi.mock('./pages/Dashboard', () => pageStub('Dashboard'))
 vi.mock('./pages/Resources', () => pageStub('Resources'))
-// 资源页拆分（3e6adea/ad27dac）后 /resources/{compute,domains,...} 落独立
-// 子页而非 ./pages/Resources——六个子页同样必须打桩，否则真实组件加载会
-// 打到未 mock 的 axios（jsdom Network Error），断言超时
+// after resource page split (3e6adea/ad27dac) /resources/{compute,domains,...} land in standalone
+// subpages instead of ./pages/Resources -- the six subpages must also be stubbed, otherwise real component loading
+// hits unmocked axios (jsdom Network Error) and assertions time out
 vi.mock('./pages/Resources/ComputePage', () => pageStub('Resources-Compute'))
 vi.mock('./pages/Resources/ServicesPage', () => pageStub('Resources-Services'))
 vi.mock('./pages/Resources/DomainsPage', () => pageStub('Resources-Domains'))
@@ -52,7 +52,7 @@ vi.mock('./pages/Disk', () => pageStub('Disk'))
 vi.mock('./pages/Nas', () => pageStub('Nas'))
 vi.mock('./pages/Oob', () => pageStub('Oob'))
 vi.mock('./pages/Drift', () => pageStub('Drift'))
-// 主机独立页上线后 /agents 不再重定向 workbench，同款打桩防真实组件加载
+// after the standalone Agents page shipped /agents no longer redirects to workbench, same stub prevents real component loading
 vi.mock('./pages/Agents', () => pageStub('Agents'))
 vi.mock('./pages/DNS', () => pageStub('DNS'))
 vi.mock('./pages/Domains', () => pageStub('Domains'))
@@ -80,9 +80,9 @@ const renderAt = async (path: string) => {
 
 const path = () => window.location.pathname
 
-// 全局 setup 的 matchMedia 恒 matches:false → Grid.useBreakpoint 全 false →
-// ProLayout 落 screen-md 移动布局（header 搜索/文档/用户下拉不渲染）。
-// 本文件覆盖为桌面断点，让 header 右侧区可测。
+// global setup's matchMedia always matches:false -> Grid.useBreakpoint all false ->
+// ProLayout falls into screen-md mobile layout (header search/docs/user dropdown not rendered).
+// This file overrides to desktop breakpoints so the header right zone is testable.
 const stubMatchMedia = (query: string) => ({
   matches: /min-width:\s*(\d+)px/.test(query)
     ? Number(/min-width:\s*(\d+)px/.exec(query)![1]) <= 1200
@@ -138,7 +138,7 @@ describe('App', () => {
   it('permissionsReady=false → 加载占位不出菜单', async () => {
     userMock.permissionsReady = false
     await renderAt('/')
-    // antd Spin 在 jsdom 下无 role="progressbar"，按 class 断言
+    // antd Spin has no role="progressbar" under jsdom, assert by class
     expect(document.querySelector('.ant-spin')).toBeTruthy()
     expect(screen.queryByTestId('page-Dashboard')).not.toBeInTheDocument()
   })
@@ -179,13 +179,13 @@ describe('App', () => {
   })
 
   it('菜单渲染回归：权限就绪后侧栏导航项存在且数量正确（防「菜单全空也能过」）', async () => {
-    // 线上回归自证：负断言（queryByText(...).not.toBe）在菜单全空时同样通过，
-    // 必须补正向计数断言。ADMIN_PERMS = inventory:read + docker:read +
-    // users:admin + roles:admin（AND 语义，见 utils/perm.ts）下应剩 9 项：
-    // 总览（无 perm）、资源管理（compute/domains/certificates 均 inventory:read）、
-    // 主机（inventory:read）、工作台（inventory:read）、容器管理（docker:read）、
-    // 系统监控（inventory:read）、带外兜底（inventory:read）、设置（无 perm）、
-    // 访问控制（users:admin+roles:admin）
+    // regression self-proof: negative assertions (queryByText(...).not.toBe) also pass when the menu is entirely empty,
+    // so a positive count assertion is required. Under ADMIN_PERMS = inventory:read + docker:read +
+    // users:admin + roles:admin (AND semantics, see utils/perm.ts) exactly 9 items should remain:
+    // Overview (no perm), Resources (compute/domains/certificates all inventory:read),
+    // Agents (inventory:read), Workbench (inventory:read), Docker (docker:read),
+    // Monitor (inventory:read), Oob fallback (inventory:read), Settings (no perm),
+    // Access control (users:admin+roles:admin)
     await renderAt('/')
     expect(await screen.findByTestId('page-Dashboard')).toBeInTheDocument()
     const labels = Array.from(
@@ -213,7 +213,7 @@ describe('App', () => {
     await renderAt('/')
     expect(await screen.findByTestId('page-Dashboard')).toBeInTheDocument()
 
-    // antd Dropdown 默认 trigger 为 hover
+    // antd Dropdown default trigger is hover
     fireEvent.mouseEnter(screen.getByText('admin'))
     fireEvent.click(await screen.findByText('个人中心'))
     await waitFor(() => expect(path()).toBe('/profile'))
@@ -240,7 +240,7 @@ describe('App', () => {
     await renderAt('/')
     expect(await screen.findByTestId('page-Dashboard')).toBeInTheDocument()
     fireEvent.mouseEnter(screen.getByText('admin'))
-    // Dropdown 菜单项 role=menuitem（避免命中 ProLayout 侧栏同名「设置」）
+    // Dropdown menu item role=menuitem (avoids matching the same-named "Settings" in the ProLayout sidebar)
     const item = await screen.findByRole('menuitem', { name: /设置/ })
     fireEvent.click(item)
     await waitFor(() => expect(path()).toBe('/settings'))
@@ -249,14 +249,14 @@ describe('App', () => {
   it('面包屑在子路径渲染（itemRender first 分支）', async () => {
     const { container } = await renderAt('/docker')
     expect(await screen.findByTestId('page-Docker')).toBeInTheDocument()
-    // ProLayout 面包屑：breadcrumbRender 注入「首页」项，itemRender 首项渲染为 link
+    // ProLayout breadcrumb: breadcrumbRender injects a "Home" item, itemRender renders the first item as a link
     const home = container.querySelector('.ant-breadcrumb a, a[href="/"]')
     if (home) {
       fireEvent.click(home)
       await waitFor(() => expect(path()).toBe('/'))
     } else {
-      // jsdom + ProLayout 在 screen-md 布局下面包屑不渲染为 link——
-      // 至少断言面包屑容器或首页文本出现（itemRender 被调用）
+      // jsdom + ProLayout in screen-md layout do not render the breadcrumb as a link --
+      // at least assert the breadcrumb container or home text appears (itemRender was called)
       expect(
         container.querySelector('.ant-breadcrumb') || screen.queryByText('首页'),
       ).toBeTruthy()
@@ -268,15 +268,15 @@ describe('App', () => {
     expect(await screen.findByTestId('page-Dashboard')).toBeInTheDocument()
     fireEvent.mouseEnter(screen.getByText('admin'))
     fireEvent.click(await screen.findByText('退出登录'))
-    // handleLogout：logout() 后 window.location.href='/login'（jsdom 导航未实现，
-    // 只断言 logout 被调，避免 delete window.location 污染后续用例）
+    // handleLogout: after logout() window.location.href='/login' (jsdom navigation not implemented,
+    // only assert logout was called, avoiding delete window.location polluting later cases)
     await waitFor(() => expect(userMock.logout).toHaveBeenCalled())
   })
 
   it('侧栏菜单点「容器管理」跳对应路由（menuItemRender）', async () => {
     await renderAt('/')
     expect(await screen.findByTestId('page-Dashboard')).toBeInTheDocument()
-    // 点菜单项触发 menuItemRender 的 onClick（preventDefault + navigate）
+    // clicking the menu item triggers menuItemRender's onClick (preventDefault + navigate)
     fireEvent.click(screen.getByText('容器管理'))
     await waitFor(() => expect(path()).toBe('/docker'))
     expect(await screen.findByTestId('page-Docker')).toBeInTheDocument()
@@ -286,7 +286,7 @@ describe('App', () => {
     settingsMock.resolvedTheme = 'dark'
     await renderAt('/')
     expect(await screen.findByTestId('page-Dashboard')).toBeInTheDocument()
-    // 深色下用户名单 inline color 为 #fff
+    // under dark theme the username span has inline color #fff
     const name = screen.getByText('admin')
     expect(name).toHaveStyle({ color: '#fff' })
   })

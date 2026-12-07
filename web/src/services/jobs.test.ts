@@ -14,15 +14,15 @@ vi.mock('axios', () => {
 
 import axios from 'axios'
 
-// jsdom 的 location 不可直接赋 href，整体替换为可写对象
+// jsdom location does not allow assigning href directly, replace it wholesale with a writable object
 const locationStub = { href: '' }
 vi.stubGlobal('location', locationStub)
 import { cancelJob, createJob, createJobWithApproval, getJob, listJobs } from './jobs'
 
 const mockInstance = axios.create() as unknown as Record<'get' | 'post', ReturnType<typeof vi.fn>>
 
-// 模块加载期的 interceptors.use 记录在 vitest mock 环境下不可靠；
-// resetModules 重放模块注册可稳定拿到 handler
+// interceptors.use recorded at module load time is unreliable under the vitest mock environment;
+// resetModules replays the module registration so the handler can be captured reliably
 async function captureInterceptors() {
   vi.resetModules()
   await import('./jobs')
@@ -50,10 +50,10 @@ describe('jobs 服务', () => {
     mockInstance.get.mockResolvedValue({ jobs: [{ id: 'j1', status: 'success' }] })
     await expect(listJobs()).resolves.toEqual([{ id: 'j1', status: 'success' }])
     expect(mockInstance.get).toHaveBeenCalledWith('', { params: undefined })
-    // 空数据也回退空数组
+    // empty payload also falls back to an empty array
     mockInstance.get.mockResolvedValue({})
     await expect(listJobs()).resolves.toEqual([])
-    // 状态过滤透传
+    // status filter passes through
     await listJobs({ status: 'cancelled' })
     expect(mockInstance.get).toHaveBeenCalledWith('', { params: { status: 'cancelled' } })
   })

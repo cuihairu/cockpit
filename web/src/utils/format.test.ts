@@ -44,26 +44,26 @@ describe('format', () => {
     expect(formatOfflineDuration(now - 2 * 3600)).toBe('2 小时')
     expect(formatOfflineDuration(now - 25 * 3600)).toBe('1 天')
     expect(formatOfflineDuration(now - 3 * 86400)).toBe('3 天')
-    // 未来值（时钟漂移）与缺失值
+    // Future value (clock drift) and missing values
     expect(formatOfflineDuration(now + 60)).toBe('1 分钟')
     expect(formatOfflineDuration(undefined)).toBe('')
     expect(formatOfflineDuration(0)).toBe('')
   })
 
   it('parseOfflineThreshold 自由口径：留空全清、英文/中文单位换算分钟、裸数字无效', () => {
-    // 留空/纯空白 = 全部离线
+    // Empty / whitespace only = all offline
     expect(parseOfflineThreshold('')).toEqual({ kind: 'all' })
     expect(parseOfflineThreshold('   ')).toEqual({ kind: 'all' })
-    // 英文单位（大小写不敏感、允许空格）
+    // English units (case insensitive, spaces allowed)
     expect(parseOfflineThreshold('30m')).toEqual({ kind: 'minutes', minutes: 30 })
     expect(parseOfflineThreshold('2H')).toEqual({ kind: 'minutes', minutes: 120 })
     expect(parseOfflineThreshold('7d')).toEqual({ kind: 'minutes', minutes: 10080 })
     expect(parseOfflineThreshold('90 m')).toEqual({ kind: 'minutes', minutes: 90 })
-    // 中文单位
+    // Chinese units
     expect(parseOfflineThreshold('30分钟')).toEqual({ kind: 'minutes', minutes: 30 })
     expect(parseOfflineThreshold('2小时')).toEqual({ kind: 'minutes', minutes: 120 })
     expect(parseOfflineThreshold('7天')).toEqual({ kind: 'minutes', minutes: 10080 })
-    // 裸数字（歧义：分/时不明）、带未知单位、小数/负数 → invalid
+    // Bare number (ambiguous: minutes vs hours unclear), unknown unit, decimal/negative -> invalid
     expect(parseOfflineThreshold('2')).toEqual({ kind: 'invalid' })
     expect(parseOfflineThreshold('2w')).toEqual({ kind: 'invalid' })
     expect(parseOfflineThreshold('1.5h')).toEqual({ kind: 'invalid' })

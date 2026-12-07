@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Oob from './index'
 import type { Agent, OobRedirectRule } from '@/types'
 
-// Oob（带外兜底转发编排，片C）：空态 / 列表渲染（cockpit 标注、过期标注、
-// 摘要防御取值）/ 三个双确认动作（新建 confirm_label、拆除 confirm_name、
-// 清扫 confirm_oob）——确认字段不一致必须拦截，一致才下发。
+// Oob (out-of-band fallback forwarding orchestrator, part C): empty state / list rendering (cockpit badge, expired badge,
+// summary defensive fallback) / three double-confirm actions (create confirm_label, remove confirm_name,
+// sweep confirm_oob) -- mismatched confirm fields must be blocked, only matching ones are dispatched.
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -30,8 +30,8 @@ const mkAgent = (id: string, hostname = `host-${id}`, oob = true): Agent =>
     capabilities: oob ? [{ type: 'oob' }] : [{ type: 'files' }],
   }) as unknown as Agent
 
-// 四条规则覆盖：过期 cockpit（number 端口）/ 未来 cockpit（string 端口）/
-// 用户自建（仅 dest_ip）/ 全空（摘要走 '—' 兜底）
+// four rules cover: expired cockpit (number port) / future cockpit (string port) /
+// user-built (only dest_ip) / all empty (summary falls back to '—')
 const RULES: OobRedirectRule[] = [
   { name: 'cockpit_ipmi_1790000000', proto: 'tcp', src: 'wan', dest: 'lan', dest_ip: '192.168.1.10', dest_port: 16992 },
   { name: 'cockpit_kvm_2000000000', proto: 'udp', src: 'lan', dest: 'lan', dest_ip: '10.0.0.5', dest_port: '5900' },
@@ -53,7 +53,7 @@ const renderPage = (agents?: Agent[], listImpl?: () => Promise<{ redirects: OobR
   return { ...view, qc }
 }
 
-// 输入 vault 条目名触发列表加载（默认选中首个 oob 主机）
+// typing a vault entry name triggers list loading (defaults to the first oob agent)
 const typeOob = async (v = 'r2s') => {
   const input = await screen.findByPlaceholderText('vault 条目名（oob/<name>）')
   fireEvent.change(input, { target: { value: v } })
@@ -72,31 +72,31 @@ describe('Oob', () => {
 
   it('无 oob 主机：空态且不拉列表；offline/无 capabilities 的 agent 不误选', async () => {
     renderPage([
-      mkAgent('a1', 'fw-host', false), // 有 capability 但非 oob
-      { id: 'a2', status: 'offline', ip: '', lastSeen: '0', capabilities: [{ type: 'oob' }] } as unknown as Agent, // oob 但 offline
-      { id: 'a3', status: 'online' } as unknown as Agent, // 无 capabilities（?? [] 右支）
+      mkAgent('a1', 'fw-host', false), // has capability but not oob
+      { id: 'a2', status: 'offline', ip: '', lastSeen: '0', capabilities: [{ type: 'oob' }] } as unknown as Agent, // oob but offline
+      { id: 'a3', status: 'online' } as unknown as Agent, // no capabilities (right side of ?? [])
     ])
     expect(await screen.findByText(/暂无带 oob capability/)).toBeInTheDocument()
     expect(apiMock.oobRedirectList).not.toHaveBeenCalled()
   })
 
   it('选择主机+输入条目：列表渲染，cockpit/过期标注与摘要防御取值', async () => {
-    // 第二台主机 hostname 为空 → Select 选项 label 走 id 兜底（hostname || id 右支）
+    // second agent has empty hostname -> Select option label falls back to id (right side of hostname || id)
     renderPage([mkAgent('ag-1', 'router'), mkAgent('ag-2', '')])
     await typeOob()
     expect(await screen.findByText('cockpit_ipmi_1790000000')).toBeInTheDocument()
     expect(screen.getByText('cockpit_kvm_2000000000')).toBeInTheDocument()
     expect(screen.getByText('user_forward')).toBeInTheDocument()
     expect(screen.getByText('bare_rule')).toBeInTheDocument()
-    // cockpit 标注 ×2；已过期 ×1（1790000000 < now）
+    // cockpit badge x2; expired x1 (1790000000 < now)
     expect(screen.getAllByText('cockpit').length).toBe(2)
     expect(screen.getByText('已过期')).toBeInTheDocument()
-    // 摘要：number 端口 / string 端口 / 仅 dest_ip / 全空 → —
+    // summary: number port / string port / only dest_ip / all empty -> —
     expect(screen.getByText('tcp wan →lan 192.168.1.10:16992')).toBeInTheDocument()
     expect(screen.getByText('udp lan →lan 10.0.0.5:5900')).toBeInTheDocument()
     expect(screen.getByText('10.0.0.9')).toBeInTheDocument()
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1)
-    // 过期提示
+    // expiry hint
     expect(screen.getByText(/1 条已过期/)).toBeInTheDocument()
   })
 
@@ -121,12 +121,12 @@ describe('Oob', () => {
     fireEvent.change(screen.getByPlaceholderText('lan'), { target: { value: 'lan' } })
     fireEvent.change(screen.getByPlaceholderText('192.168.1.10'), { target: { value: '192.168.1.10' } })
     fireEvent.change(screen.getByPlaceholderText('16992'), { target: { value: '16992' } })
-    // 确认不一致 → 校验错误、不下发
+    // mismatch -> validation error, nothing dispatched
     fireEvent.change(screen.getByPlaceholderText('ipmi'), { target: { value: 'wrong' } })
     fireEvent.click(screen.getByRole('button', { name: /下\s*发/ }))
     expect(await screen.findByText('输入与规则标签不一致')).toBeInTheDocument()
     expect(apiMock.oobRedirectApply).not.toHaveBeenCalled()
-    // 一致 + 可选源字段
+    // match + optional source fields
     const src = screen.getAllByPlaceholderText('留空 = 任意')
     fireEvent.change(src[0], { target: { value: '10.0.0.2' } })
     fireEvent.change(src[1], { target: { value: '12345' } })
@@ -144,7 +144,7 @@ describe('Oob', () => {
         }),
       })),
     )
-    // 成功后 invalidate 触发列表重拉（初始 1 次 + 成功后 >=2 次）
+    // after success invalidate triggers a list refetch (1 initial + >=2 after success)
     await waitFor(() => expect(apiMock.oobRedirectList.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 
@@ -180,7 +180,7 @@ describe('Oob', () => {
     fireEvent.change(screen.getByPlaceholderText('x'), { target: { value: 'x' } })
     fireEvent.click(screen.getByRole('button', { name: /下\s*发/ }))
     await waitFor(() => expect(apiMock.oobRedirectApply).toHaveBeenCalled())
-    // 失败不关弹窗（onError 不置 createOpen(false)）
+    // failure keeps the dialog open (onError does not set createOpen(false))
     expect(screen.getByPlaceholderText('留空 = 按 proto/目标推导')).toBeInTheDocument()
   })
 
@@ -218,9 +218,9 @@ describe('Oob', () => {
     fireEvent.change(inp, { target: { value: 'r2s' } })
     fireEvent.click(screen.getByRole('button', { name: /确认清扫/ }))
     await waitFor(() => expect(apiMock.oobRedirectSweep).toHaveBeenCalled())
-    // 成功后 invalidate 触发列表重拉（初始 1 次 + 首次成功后 >=2 次）
+    // after success invalidate triggers a list refetch (1 initial + >=2 after first success)
     await waitFor(() => expect(apiMock.oobRedirectList.mock.calls.length).toBeGreaterThanOrEqual(2))
-    // 再次清扫（mock 队列第二个结果 removed=[...]）
+    // sweep again (the mock queue's second result removed=[...])
     fireEvent.click(screen.getByRole('button', { name: /清扫过期/ }))
     const inp2 = await screen.findByPlaceholderText('r2s')
     fireEvent.change(inp2, { target: { value: 'r2s' } })
@@ -263,17 +263,17 @@ describe('Oob', () => {
     renderPage([mkAgent('ag-1')])
     await typeOob()
     await screen.findByText('cockpit_ipmi_1790000000')
-    // 新建弹窗取消
+    // cancel the create dialog
     fireEvent.click(screen.getByRole('button', { name: /新建规则/ }))
     await screen.findByText(/新建转发规则/)
     fireEvent.click(await screen.findByRole('button', { name: /取\s*消/ }))
-    // 拆除弹窗取消
+    // cancel the remove dialog
     fireEvent.click(screen.getAllByRole('button', { name: /拆\s*除/ })[0])
     fireEvent.click((await screen.findAllByRole('button', { name: /取\s*消/ })).pop()!)
-    // 清扫弹窗取消
+    // cancel the sweep dialog
     fireEvent.click(screen.getByRole('button', { name: /清扫过期/ }))
     fireEvent.click((await screen.findAllByRole('button', { name: /取\s*消/ })).pop()!)
-    // 取消不触发任何写动作
+    // cancel triggers no write action
     expect(apiMock.oobRedirectApply).not.toHaveBeenCalled()
     expect(apiMock.oobRedirectRemove).not.toHaveBeenCalled()
     expect(apiMock.oobRedirectSweep).not.toHaveBeenCalled()
@@ -293,7 +293,7 @@ describe('Oob', () => {
     renderPage([mkAgent('ag-1')])
     await typeOob()
     await screen.findByText('user_forward')
-    // 仅 2 条 cockpit 规则有拆除按钮；user_forward / bare_rule 无。
+    // only the 2 cockpit rules have a remove button; user_forward / bare_rule do not.
     expect(screen.getAllByRole('button', { name: /拆\s*除/ })).toHaveLength(2)
   })
 
@@ -303,18 +303,18 @@ describe('Oob', () => {
     const { qc } = renderPage([online, selected])
     await typeOob()
     await screen.findByText('cockpit_ipmi_1790000000')
-    // 显式选择 ag-2（在线）。
+    // explicitly select ag-2 (online).
     const select = screen.getByRole('combobox')
     fireEvent.mouseDown(select)
     fireEvent.click(await screen.findByText('old'))
     await waitFor(() => expect(apiMock.oobRedirectList.mock.calls.length).toBeGreaterThanOrEqual(2))
-    // ag-2 掉线：agents 重取后 oobAgents 只剩 ag-1，effectiveAgentId 回退。
+    // ag-2 goes offline: after refetching agents oobAgents only has ag-1 left, effectiveAgentId falls back.
     apiMock.getAgents.mockResolvedValue([online, { ...selected, status: 'offline' } as unknown as Agent])
     await qc.invalidateQueries({ queryKey: ['agents'] })
     await waitFor(() => expect(apiMock.oobRedirectList.mock.calls.length).toBeGreaterThanOrEqual(3))
     const calls = apiMock.oobRedirectList.mock.calls
-    expect(calls.some((c) => c[0] === 'ag-2')).toBe(true) // ag-2 在线时确实被选中过
-    expect(calls.filter((_, i) => i >= 2).every((c) => c[0] === 'ag-1')).toBe(true) // 掉线后回退
+    expect(calls.some((c) => c[0] === 'ag-2')).toBe(true) // ag-2 was indeed selected while online
+    expect(calls.filter((_, i) => i >= 2).every((c) => c[0] === 'ag-1')).toBe(true) // fallback after going offline
   })
 
   it('新建：label 可留空，confirm 留空即一致（后端按 proto/目标推导）', async () => {

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Monitor from './index'
 
-// Monitor：Agent 下拉（默认首个）+ SystemInfoCard/MetricsChart 数据透传 + 刷新
+// Monitor: agent dropdown (defaults to the first) + SystemInfoCard/MetricsChart data pass-through + refresh
 
 const metricsMock = vi.hoisted(() => ({
   getSystemSnapshots: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock('@/services/metrics', () => ({
 vi.mock('@/contexts/useSettingsContext', () => ({
   useSettingsContext: () => ({ settings: { refreshInterval: 30 } }),
 }))
-// pro-components 与图表/信息卡较重，mock 成透传桩
+// pro-components and the chart/info card are heavy, so mock them as pass-through stubs
 vi.mock('@ant-design/pro-components', () => ({
   PageContainer: ({ extra, children }: { extra?: React.ReactNode; children?: React.ReactNode }) => (
     <div>
@@ -43,7 +43,7 @@ vi.mock('@/components/MetricsChart', () => ({
     <div data-testid="chart">{title}:{data?.length}</div>
   ),
 }))
-// Grid.useBreakpoint 由测试控制（覆盖窄屏/宽屏两套 Select 宽度分支）
+// Grid.useBreakpoint is driven by the test (covers the narrow/wide screen Select width branches)
 const breakpoint = vi.hoisted(() => ({ current: {} as Record<string, boolean> }))
 vi.mock('antd', async (importOriginal) => {
   const antd = await importOriginal<typeof import('antd')>()
@@ -79,7 +79,7 @@ const renderPage = () => {
 describe('Monitor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    breakpoint.current = {} // 默认窄屏（md 未命中）
+    breakpoint.current = {} // narrow screen by default (md not matched)
     metricsMock.getSystemSnapshots.mockReset()
     metricsMock.getSystemSnapshots.mockResolvedValue(snapshots)
     metricsMock.getSystemSnapshot.mockReset()

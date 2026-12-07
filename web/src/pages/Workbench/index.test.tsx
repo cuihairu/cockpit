@@ -5,9 +5,9 @@ import { message } from 'antd'
 import Workbench from './index'
 import type { Agent } from '@/types'
 
-// Workbench：Agent 选择与过滤 / openConnection 三协议分流 /
-// 无 agent 与无服务的 warning / Tab 面板挂载
-// （AgentSidebar/FileBrowser/LogsPanel/OverviewPanel/三 Modal 均有独立测试，mock 成桩）
+// Workbench: agent selection and filtering / openConnection three-protocol dispatch /
+// warning when no agent and no services / Tab panel mounting
+// (AgentSidebar/FileBrowser/LogsPanel/OverviewPanel/the three Modals have their own tests, mocked as stubs)
 
 const apiMock = vi.hoisted(() => ({ getAgents: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -149,12 +149,12 @@ describe('Workbench', () => {
   it('无 agent：卡片回退标题、协议入口随服务面为空而不渲染、内嵌面板 Empty', async () => {
     renderPage([])
     expect(await screen.findByText('工作台')).toBeInTheDocument()
-    // 无 agent ⟹ 服务面空 ⟹ SSH/RDP/VNC 按钮一个都不渲染（协议入口只展示
-    // 真正开放的服务），仅剩概览/文件/日志三个常驻 Tab
+    // no agent => empty service surface => none of the SSH/RDP/VNC buttons render (protocol entries only show
+    // actually open services), leaving only the three persistent Tabs: overview/files/logs
     expect(screen.queryByRole('button', { name: /SSH/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /RDP/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /VNC/ })).not.toBeInTheDocument()
-    // files/logs Tab 内嵌面板走 Empty 分支（Tabs 懒挂载，激活后才渲染）
+    // files/logs Tab embedded panels take the Empty branch (Tabs lazy-mount, rendered only after activation)
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /文\s*件/ }))
     })
@@ -163,7 +163,7 @@ describe('Workbench', () => {
 
   it('默认选中首个 Agent：概览渲染；切文件/日志 Tab 挂载对应面板', async () => {
     renderPage()
-    expect(await screen.findByText('web-01')).toBeInTheDocument() // Card 标题
+    expect(await screen.findByText('web-01')).toBeInTheDocument() // Card title
     expect(screen.getByTestId('overview')).toHaveTextContent('ag-1')
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /文\s*件/ }))
@@ -200,9 +200,9 @@ describe('Workbench', () => {
       'guac:ssh:SSH - web-01',
       'guac:vnc:VNC - web-01',
     ]))
-    // ag-1 服务面只有 ssh/vnc：RDP 按钮被协议入口过滤掉，根本不可点，
-    // 更不会开 guac modal（「未检测到可用 RDP 服务」的点后告警已由
-    // visibleProtocolTabs 前置过滤取代，openConnection 内同名告警只留作防御）
+    // ag-1 service surface only has ssh/vnc: the RDP button is filtered out by protocol entries, not clickable at all,
+    // so it can never open a guac modal either (the click-time "no available RDP service" warning was replaced by
+    // the visibleProtocolTabs pre-filter; the same warning inside openConnection remains as defense only)
     expect(screen.queryByRole('button', { name: /RDP/ })).not.toBeInTheDocument()
     expect(opened.titles.filter((t) => t.startsWith('guac:rdp:'))).toEqual([])
   })
@@ -229,7 +229,7 @@ describe('Workbench', () => {
     const before = apiMock.getAgents.mock.calls.length
     fireEvent.click(screen.getByText('refresh-agents'))
     await waitFor(() => expect(apiMock.getAgents.mock.calls.length).toBeGreaterThan(before))
-    // 直接点 Tabs 栏（onChange → setTab）
+    // click the Tabs bar directly (onChange -> setTab)
     fireEvent.click(screen.getByRole('tab', { name: '日志' }))
     expect(document.querySelector('.ant-tabs-tab-active')?.textContent).toContain('日志')
   })
@@ -245,16 +245,16 @@ describe('Workbench', () => {
       },
     ] as unknown as Agent[])
     await screen.findByText('web-01')
-    // 按 id 命中（大小写归一）
+    // matched by id (case normalized)
     fireEvent.change(screen.getByLabelText('sidebar-query'), { target: { value: 'SPECIAL' } })
     expect(screen.getByTestId('sidebar-count')).toHaveTextContent('1')
-    // 按 ip 命中
+    // matched by ip
     fireEvent.change(screen.getByLabelText('sidebar-query'), { target: { value: '10.0.0' } })
     expect(screen.getByTestId('sidebar-count')).toHaveTextContent('1')
-    // 按 region 命中
+    // matched by region
     fireEvent.change(screen.getByLabelText('sidebar-query'), { target: { value: 'cn-bj' } })
     expect(screen.getByTestId('sidebar-count')).toHaveTextContent('1')
-    // 无命中
+    // no match
     fireEvent.change(screen.getByLabelText('sidebar-query'), { target: { value: 'zzz' } })
     expect(screen.getByTestId('sidebar-count')).toHaveTextContent('0')
   })
@@ -263,7 +263,7 @@ describe('Workbench', () => {
     renderPage([
       {
         id: 'ag-1',
-        hostname: '', // 空 hostname → 标题/会话名回落 id
+        hostname: '', // empty hostname -> title/session name falls back to id
         ip: '10.0.0.1',
         region: 'cn-bj',
         status: 'online',
@@ -277,12 +277,12 @@ describe('Workbench', () => {
               vnc: { host: '10.0.0.1', port: 5900, name: 'VNC', running: true },
             },
           },
-          // 未知/历史 capability 对入口无影响（web 不做 capability 前置拦截）
+          // unknown/legacy capability has no effect on entries (web does no capability pre-blocking)
           { type: 'rdp-client' },
         ],
       },
     ] as unknown as Agent[])
-    // 空 hostname 回退 agent id 作卡片标题
+    // empty hostname falls back to agent id as the card title
     await waitFor(() =>
       expect(document.querySelector('.ant-card-head-title')?.textContent).toContain('ag-1'))
     await screen.findByTestId('overview')
@@ -293,15 +293,15 @@ describe('Workbench', () => {
     expect(opened.titles).toEqual(expect.arrayContaining(['guac:rdp:RDP - ag-1']))
     fireEvent.click(screen.getByText('close-guac'))
     await waitFor(() => expect(screen.queryByTestId('guac-modal')).toBeNull())
-    // RDP Tab 面板的连接按钮（ConnectionPanel onConnect → openConnection('rdp')）
+    // connect button of the RDP Tab panel (ConnectionPanel onConnect -> openConnection('rdp'))
     await act(async () => {
       fireEvent.click(screen.getByTestId('panel-rdp'))
     })
     await screen.findByTestId('guac-modal')
     fireEvent.click(screen.getByText('close-guac'))
     await waitFor(() => expect(screen.queryByTestId('guac-modal')).toBeNull())
-    // SSH/VNC 面板连接按钮（切 Tab 后挂载）：SSH 主入口走 Guacamole，
-    // 兜底入口（经 Agent）走 TerminalModal
+    // SSH/VNC panel connect buttons (mounted after switching Tabs): the SSH main entry goes through Guacamole,
+    // the fallback entry (via Agent) goes through TerminalModal
     fireEvent.click(screen.getByRole('tab', { name: 'SSH' }))
     await act(async () => {
       fireEvent.click(await screen.findByTestId('panel-ssh'))
@@ -343,16 +343,16 @@ describe('Workbench', () => {
               rdp: { host: '10.0.0.1', port: 3389, name: 'RDP', running: true },
             },
           },
-          // agent 不带特殊 capability 也不影响入口：连接能力在 guacd 侧
+          // agent lacking a special capability does not affect the entry either: connect capability lives on the guacd side
         ],
       },
     ] as unknown as Agent[])
-    // 等 agent 列表就绪（否则 selectedAgent 为空，走「请先选择服务器」分支）
+    // wait for the agent list to be ready (otherwise selectedAgent is empty and the "select a server first" branch runs)
     await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('ag-stub'))
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /RDP/ }))
     })
-    // Guacamole 路径：协议由 guacd 终结，agent 侧构建形态不再前置拦截
+    // Guacamole path: the protocol is terminated by guacd, so the agent-side shape check no longer pre-blocks
     expect(msgWarning).not.toHaveBeenCalled()
     await screen.findByTestId('guac-modal')
   })

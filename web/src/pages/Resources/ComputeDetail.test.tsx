@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 import ComputeDetail from './ComputeDetail'
 import type { ComputeInstance } from '@/types'
 
-// ComputeDetail：计算实例展开行的详情卡。内存 <1024MB 走 MB 显示、
-// >=1024 走 GB；type/status 三态配色；labels 空则不渲染标签行；
-// createdAt/updatedAt 缺省时不渲染对应项。
+// ComputeDetail: detail card for the compute instance expandable row. Memory <1024MB renders in MB,
+// >=1024 renders in GB; type/status three-state coloring; empty labels skips the label row;
+// missing createdAt/updatedAt skips the corresponding items.
 
 const base = {
   id: 'c1',
@@ -41,7 +41,7 @@ describe('ComputeDetail', () => {
     expect(screen.getByText('8 GB')).toBeInTheDocument()
     expect(screen.getByText('100 GB')).toBeInTheDocument()
     expect(screen.getByText('10.0.0.1')).toBeInTheDocument()
-    // 标签行渲染（Object.entries map）
+    // label row renders (Object.entries map)
     expect(screen.getByText(/env:/)).toBeInTheDocument()
     expect(screen.getByText(/tier:/)).toBeInTheDocument()
     expect(screen.getByText('创建时间')).toBeInTheDocument()
@@ -77,11 +77,11 @@ describe('ComputeDetail', () => {
       diskGb: 0,
       ipv4: '',
     })
-    // labels 空 → 无「标签」项
+    // labels empty -> no "labels" item
     expect(screen.queryByText('标签')).not.toBeInTheDocument()
     expect(screen.queryByText('创建时间')).not.toBeInTheDocument()
     expect(screen.queryByText('更新时间')).not.toBeInTheDocument()
-    // 多个字段兜底为 —，region/zone -/-
+    // multiple fields fall back to —, region/zone -/-
     expect(document.body.textContent).toContain('—')
     const body = document.body.textContent || ''
     expect(body.includes('-/-') || body.includes('—/—') || body.includes('- / -')).toBeTruthy()

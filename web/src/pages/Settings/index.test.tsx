@@ -5,9 +5,9 @@ import { message } from 'antd'
 import Settings from './index'
 import type { UserInfo } from '@/types'
 
-// Settings：Tab 级 RBAC 裁剪、通用设置双表单回填与保存、TOTP 状态与禁用流程
-// （含验证码过滤/位数拦截）、getCurrentUser 失败降级 localStorage、
-// 拨测表单回填校验与保存、通知渠道四态（空/全成功/部分失败/503）、系统信息
+// Settings: per-Tab RBAC trimming, general settings dual form refill and save, TOTP status and disable flow
+// (incl. code filtering/length interception), getCurrentUser failure falls back to localStorage,
+// probe form refill validation and save, notification channel four states (empty/all success/partial failure/503), system info
 
 const apiMock = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
@@ -80,19 +80,19 @@ const renderPage = (user: UserInfo | 'reject' = mkUser(), notifOverride?: unknow
   )
 }
 
-// Form label 关联的可能是 input 本身或容器
+// the Form label may be bound to the input itself or a container
 const fieldEl = (label: string, tag = 'input') => {
   const el = screen.getByLabelText(label)
   return (el.matches(tag) ? el : el.querySelector(tag)!) as HTMLInputElement
 }
 
-// antd Tabs 懒渲染：安全面板内容须激活后可见
+// antd Tabs render lazily: security panel content is visible only after activation
 const openSecurity = async () => {
   fireEvent.click(screen.getByRole('tab', { name: '安全设置' }))
   await screen.findByText('关于二次验证')
 }
 
-// 拨测表单 layout=inline 且嵌套 noStyle，label 未关联控件，按 Form.Item label 容器取
+// probe form uses layout=inline with nested noStyle, label is not bound to the control, locate via the Form.Item label container
 const probeField = (label: string) =>
   Array.from(document.querySelectorAll('.ant-form-item'))
     .find((f) => f.querySelector('label')?.textContent === label)!
@@ -100,9 +100,9 @@ const probeField = (label: string) =>
 
 describe('Settings', () => {
   beforeEach(() => {
-    // reset 而非 clear：clearAllMocks 不清 once 队列与持久实现，上一用例
-    // 未消费的 mockResolvedValueOnce/mockRejectedValueOnce 会抢在下一用例的
-    // mockResolvedValue 之前生效（once 优先级更高），造成跨用例串台
+    // reset instead of clear: clearAllMocks does not clear once queues and persistent implementations, unconsumed
+    // mockResolvedValueOnce/mockRejectedValueOnce from the previous test would take effect before the next test's
+    // mockResolvedValue (once has higher priority), causing cross-test bleed
     vi.resetAllMocks()
     admin = true
     localStorage.clear()
@@ -118,7 +118,7 @@ describe('Settings', () => {
     expect((fieldEl('站点名称') as HTMLInputElement).value).toBe('Cockpit')
     expect(fieldEl('数据刷新间隔 (秒)').value).toBe('30')
     fireEvent.change(fieldEl('站点名称'), { target: { value: 'My Panel' } })
-    // icon 拼进 accessible name，且 antd 对两字按钮插空格
+    // icon is concatenated into the accessible name, and antd inserts a space in two-character buttons
     fireEvent.click(screen.getByRole('button', { name: /保\s*存设置$/ }))
     await waitFor(() => expect(apiMock.saveSettings).toHaveBeenCalledWith({
       siteName: 'My Panel', refreshInterval: 30, enableNotifications: true }))
@@ -131,12 +131,12 @@ describe('Settings', () => {
     renderPage()
     expect(await screen.findByText('站点名称')).toBeInTheDocument()
     fireEvent.click(screen.getByText('显示设置'))
-    // 主题 Select：mouseDown 须打在 .ant-select-selector（option 文本在 -content 子元素）
+    // theme Select: mouseDown must land on .ant-select-selector (option text lives in the -content child)
     fireEvent.mouseDown(screen.getByLabelText('主题').closest('.ant-select')!.querySelector('.ant-select-selector')!)
     fireEvent.click(await screen.findByText('深色', { selector: '.ant-select-item-option-content' }))
     expect(screen.getByText('深色', { selector: '.ant-select-selection-item' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /保\s*存设置$/ }))
-    // 普通 Error 无 response.data.error → fallback 文案
+    // plain Error has no response.data.error -> fallback message
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('保存设置失败'))
     fireEvent.click(screen.getByRole('button', { name: /保\s*存设置$/ }))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('设置已保存'))
@@ -147,7 +147,7 @@ describe('Settings', () => {
     expect(await screen.findByText('站点名称')).toBeInTheDocument()
     fireEvent.click(screen.getByText('显示设置'))
     await screen.findByRole('radiogroup', { name: '主题皮肤' })
-    // 四套皮肤都有卡片，默认皮肤选中
+    // all four skins have cards, the default skin is selected
     for (const name of ['默认 · 雾白', '深邃 · 夜航', '护眼 · 米纸', '石墨 · 曜岩']) {
       expect(screen.getByRole('radio', { name: `主题皮肤 ${name}` })).toBeInTheDocument()
     }
@@ -175,25 +175,25 @@ describe('Settings', () => {
     expect(screen.getByText(/启用时间:/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /禁用 TOTP/ }))
     expect(await screen.findByText('禁用后账户安全性会降低，确定要继续吗？')).toBeInTheDocument()
-    // Popconfirm 确认 → 打开验证码 Modal
+    // Popconfirm confirm -> opens the code Modal
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
-    // Popconfirm title 与 Modal title 同文案，按 Modal 标题限定
+    // Popconfirm title and Modal title share the same text, scope by the Modal title
     expect(await screen.findByText('禁用二次验证', { selector: '.ant-modal-title' })).toBeInTheDocument()
     const codeInput = screen.getByPlaceholderText('123456')
-    // 空码确认 → 拦截
+    // confirming with an empty code -> intercepted
     fireEvent.click(screen.getByRole('button', { name: /确认禁用/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('请输入 6 位验证码'))
-    // 非数字被过滤 + 位数不足
+    // non-digits are filtered + insufficient length
     fireEvent.change(codeInput, { target: { value: '12a4' } })
     expect(codeInput).toHaveValue('124')
     fireEvent.click(screen.getByRole('button', { name: /确认禁用/ }))
     await waitFor(() => expect(apiMock.disableTOTP).not.toHaveBeenCalled())
-    // 6 位 → 成功并关闭
+    // 6 digits -> success and close
     fireEvent.change(codeInput, { target: { value: '124567' } })
     fireEvent.click(screen.getByRole('button', { name: /确认禁用/ }))
     await waitFor(() => expect(apiMock.disableTOTP).toHaveBeenCalledWith('124567'))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('TOTP 已禁用'))
-    // 成功后 userInfo 更新：面板翻转为未启用态（行为断言，Modal 关闭动效在 jsdom 不可靠）
+    // after success userInfo updates: panel flips to the disabled state (behavior assertion, Modal close animation is unreliable in jsdom)
     await waitFor(() => expect(screen.getByText('TOTP 未启用')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /立即启用/ })).toBeInTheDocument()
   })
@@ -208,7 +208,7 @@ describe('Settings', () => {
     const codeInput = await screen.findByPlaceholderText('123456')
     fireEvent.change(codeInput, { target: { value: '000000' } })
     fireEvent.click(screen.getByRole('button', { name: /确认禁用/ }))
-    // 普通 Error → getApiErrorMessage fallback
+    // plain Error -> getApiErrorMessage fallback
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('操作失败'))
     expect(screen.getByText('请输入当前 TOTP 验证码以确认禁用：')).toBeInTheDocument()
   })
@@ -218,7 +218,7 @@ describe('Settings', () => {
     localStorage.setItem('role', 'admin')
     renderPage('reject')
     await openSecurity()
-    // 降级用户 totp_enabled:false → 未启用面板
+    // fallback user totp_enabled:false -> not-enabled panel
     expect(await screen.findByText('TOTP 未启用')).toBeInTheDocument()
   })
 
@@ -227,12 +227,12 @@ describe('Settings', () => {
     renderPage()
     fireEvent.click(screen.getByRole('tab', { name: '告警设置' }))
     await waitFor(() => expect(probeField('证书提醒').value).toBe('30'))
-    // 提醒天数 < 警告天数 → validator 拦截
+    // info days < warn days -> validator blocks
     fireEvent.change(probeField('证书提醒'), { target: { value: '7' } })
     fireEvent.click(screen.getByRole('button', { name: /保\s*存$/ }))
     expect(await screen.findByText('提醒天数需不小于警告天数')).toBeInTheDocument()
     expect(apiMock.saveProbeConfig).not.toHaveBeenCalled()
-    // 恢复提醒天数并改间隔后保存
+    // restore the info days, change the interval, then save
     fireEvent.change(probeField('证书提醒'), { target: { value: '30' } })
     fireEvent.change(probeField('探测间隔'), { target: { value: '120' } })
     fireEvent.click(screen.getByRole('button', { name: /保\s*存$/ }))
@@ -257,7 +257,7 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: /发送测试通知/ }))
     await waitFor(() => expect(apiMock.testNotification).toHaveBeenCalled())
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('测试通知已发送到全部渠道'))
-    // 结果 Descriptions：四条全「发送成功」
+    // result Descriptions: all four entries "sent successfully"
     expect(await waitFor(() => screen.getAllByText('发送成功').length)).toBe(4)
   })
 
@@ -278,11 +278,11 @@ describe('Settings', () => {
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('部分渠道发送失败，详见下方结果'))
     expect(await screen.findByText('dial timeout')).toBeInTheDocument()
     expect(screen.getByText('发送成功')).toBeInTheDocument()
-    // antd Button 的 innerLoading 由其内部 effect 单独清除，与父组件 testing=false
-    // 的提交不同步：结果表已渲染但 class 可能仍是 ant-btn-loading，此时点击被
-    // rc-button 静默吞掉（CPU 饥饿下 effect flush 滞后数秒，CI 2026-10-04 镜像
-    // 失败实证）。等 loading class 消失（= 可点击态）再点，同 Nas
-    // ant-switch-loading 等待惯例
+    // antd Button's innerLoading is cleared by its own internal effect, out of sync with the parent's testing=false
+    // submit: the result table is rendered but the class may still be ant-btn-loading, clicks at that point are
+    // silently swallowed by rc-button (under CPU starvation the effect flush lags by seconds, proven by CI 2026-10-04 image
+    // failures). Wait for the loading class to disappear (= clickable state) before clicking, same as the Nas
+    // ant-switch-loading wait convention
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /发送测试通知/ })).not.toHaveClass('ant-btn-loading'))
     fireEvent.click(screen.getByRole('button', { name: /发送测试通知/ }))
@@ -296,7 +296,7 @@ describe('Settings', () => {
         { channel: 'herald', target: 'https://h.example.com/x', ok: false, error: '' },
       ],
     })
-    // 渠道表只含未知渠道：Tag 颜色 default、文案回退原 channel 值
+    // channel table contains only unknown channels: Tag color default, text falls back to the raw channel value
     renderPage(mkUser(), {
       enabled: true,
       channels: [{ channel: 'pagerduty', target: 'https://hook.example/x' }],
@@ -306,9 +306,9 @@ describe('Settings', () => {
     expect(await screen.findByText('pagerduty')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /发送测试通知/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('部分渠道发送失败，详见下方结果'))
-    // 结果 label 同样回退原 channel 名（表 + 结果两处）
+    // result label likewise falls back to the raw channel name (both the table and the results)
     await waitFor(() => expect(screen.getAllByText('pagerduty').length).toBe(2))
-    // ok true → 发送成功；ok false 且 error 空串 → 兜底「发送失败」
+    // ok true -> "sent successfully"; ok false with an empty error string -> fallback "send failed"
     expect(screen.getByText('发送成功')).toBeInTheDocument()
     expect(screen.getByText('发送失败')).toBeInTheDocument()
   })
@@ -329,7 +329,7 @@ describe('Settings', () => {
     expect(screen.getByText('SQLite3')).toBeInTheDocument()
     fireEvent.click(screen.getByText('数据统计'))
     expect(screen.getByText('计算实例')).toBeInTheDocument()
-    // RBAC：通用/告警裁剪，安全/系统保留
+    // RBAC: general/alert tabs trimmed, security/system tabs kept
     admin = false
     view.unmount()
     renderPage()
@@ -348,7 +348,7 @@ describe('Settings', () => {
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
     const codeInput = await screen.findByPlaceholderText('123456')
     fireEvent.change(codeInput, { target: { value: '654321' } })
-    // 取消（不走动效断言，行为验证：重开输入框为空）；限定 Modal 内按钮（Popconfirm 也有取消）
+    // cancel (no animation assertion, behavior check: input is empty when reopened); scope to the button inside the Modal (Popconfirm also has a cancel)
     fireEvent.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: /取\s*消/ }))
     await waitFor(() => expect(apiMock.disableTOTP).not.toHaveBeenCalled())

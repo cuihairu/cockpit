@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message } from 'antd'
 import SetupTOTP from './index'
 
-// SetupTOTP：四步流程——挂载即拉 TOTP 数据自动到扫码步，
-// 「下一步」直进验证（曾误绑备份确认致流程死锁，已修），
-// 验证码清洗 + enableTOTP + 备份码确认解锁完成。
-// QR/备份码子组件已有独立测试，此处 mock 成轻量桩。
+// SetupTOTP: four-step flow -- mounts by fetching TOTP data and auto-advances to the QR step,
+// "next" goes straight to verification (a past bug bound the backup confirm first and deadlocked the flow, fixed),
+// code cleanup + enableTOTP + backup codes confirm unlock completion.
+// QR/backup-codes subcomponents have their own tests, mocked here as lightweight stubs.
 
 const apiMock = vi.hoisted(() => ({ generateTOTP: vi.fn(), enableTOTP: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))

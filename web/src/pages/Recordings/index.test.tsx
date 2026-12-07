@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Recordings from './index'
 import type { RecordingConfig, TerminalRecording } from '@/types'
 
-// Recordings：录制列表（时长/大小/协议格式化）+ 配置行（校验/保存）+
-// 回放器（cast 解析调度写 xterm、倍速重放）+ 下载/删除/补推
+// Recordings: recording list (duration/size/protocol formatting) + config row (validation/save) +
+// player (cast parsing scheduled into xterm, speed-multiplied replay) + download/delete/re-push
 
 const terminalMock = vi.hoisted(() => ({
   loadAddon: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock('@/hooks/usePerm', () => ({ usePerm: () => true }))
 const msgSuccess = vi.spyOn(message, 'success')
 const msgError = vi.spyOn(message, 'error')
 
-// header + 三个事件（相对秒小，真实 timer 10ms 内写完）
+// header + three events (small relative seconds, real timer writes within 10ms)
 const castText = [
   '{"version":2,"width":80,"height":24}',
   '[0.005, "o", "hello"]',
@@ -66,7 +66,7 @@ const mkRec = (over: Partial<TerminalRecording>): TerminalRecording =>
 const recordings = [
   mkRec({ sessionId: 'sess-1', durationMs: 35000, bytes: 500 }),
   mkRec({ sessionId: 'sess-2', protocol: 'telnet', durationMs: (90 * 60 + 5) * 1000, bytes: 3 * 1024 * 1024 }),
-  mkRec({ sessionId: 'sess-3', durationMs: 0, bytes: 2048 }), // 进行中：无回放
+  mkRec({ sessionId: 'sess-3', durationMs: 0, bytes: 2048 }), // in progress: no playback
 ]
 
 const renderPage = (
@@ -83,13 +83,13 @@ const renderPage = (
   )
 }
 
-// 表格无 sessionId 列，按行内唯一文本（时长/大小）定位
+// table has no sessionId column, locate by row-unique text (duration/size)
 const rowOf = (cell: string) =>
   Array.from(document.querySelectorAll<HTMLTableRowElement>('tr.ant-table-row')).find((tr) =>
     tr.textContent?.includes(cell)) as HTMLTableRowElement
 
-// 首开时 Modal 内容（termDiv）挂载晚于 sessionId effect 一帧，
-// 先关再开才建立终端并触发 play（与现有回放用例同构）
+// on first open the Modal content (termDiv) mounts one frame later than the sessionId effect,
+// close then reopen to build the terminal and trigger play (same shape as the existing playback tests)
 const openPlayer = async (rowText: string) => {
   const playBtn = () => rowOf(rowText).querySelectorAll('button')[0] as HTMLButtonElement
   await act(async () => {
@@ -122,12 +122,12 @@ describe('Recordings', () => {
   it('列表：时长/大小/协议格式化，进行中禁用回放', async () => {
     renderPage()
     expect(await screen.findByText('35s')).toBeInTheDocument()
-    expect(screen.getByText('1h30m')).toBeInTheDocument() // 小时档不带秒
+    expect(screen.getByText('1h30m')).toBeInTheDocument() // hour bucket omits seconds
     expect(screen.getByText('500 B')).toBeInTheDocument()
     expect(screen.getByText('2.0 KB')).toBeInTheDocument()
     expect(screen.getByText('3.0 MB')).toBeInTheDocument()
     expect(screen.getByText('telnet')).toBeInTheDocument()
-    // 进行中：时长列 Tag；回放按钮禁用
+    // in progress: Tag in the duration column; play button disabled
     expect(screen.getByText('进行中')).toBeInTheDocument()
     const playing = rowOf('进行中').querySelectorAll('button')[0] as HTMLButtonElement
     expect(playing).toBeDisabled()
@@ -139,14 +139,14 @@ describe('Recordings', () => {
     await screen.findByText('35s')
     const destInput = screen.getByPlaceholderText('gdrive:recordings')
     fireEvent.change(destInput, { target: { value: 'bad-format' } })
-    // status 类加在 allowClear 的 affix 包装上而非 input 本身
+    // the status class lands on the allowClear affix wrapper rather than the input itself
     expect(destInput.closest('.ant-input-affix-wrapper')).toHaveClass('ant-input-status-error')
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     })
     expect(msgError).toHaveBeenCalledWith('异地目标需为 remote:path 形态（如 gdrive:recordings）')
     expect(apiMock.putRecordingsConfig).not.toHaveBeenCalled()
-    // 改合法 + 关录制开关 → 保存派生值
+    // make it valid + toggle recording off -> save the derived values
     fireEvent.change(destInput, { target: { value: 'gdrive:recordings' } })
     fireEvent.click(screen.getByRole('switch'))
     await act(async () => {
@@ -180,8 +180,8 @@ describe('Recordings', () => {
       fireEvent.click(playBtn())
     })
     expect(await screen.findByText(/回放：admin@10\.0\.0\.1（ssh）/)).toBeInTheDocument()
-    // 首开时 Modal 内容（termDiv）挂载晚于 sessionId effect 的一帧——
-    // 按现有行为先关再开才建立终端（jsdom 与浏览器同构时序，改动留观）
+    // on first open the Modal content (termDiv) mounts one frame later than the sessionId effect -
+    // per current behavior close then reopen builds the terminal (jsdom matches the browser timing; revisit on change)
     await act(async () => {
       fireEvent.click(document.querySelector('.ant-modal-close')!)
     })
@@ -192,7 +192,7 @@ describe('Recordings', () => {
     await waitFor(() => expect(terminalMock.write).toHaveBeenCalledWith('hello'))
     expect(terminalMock.reset).toHaveBeenCalled()
     expect(terminalMock.open).toHaveBeenCalled()
-    // 倍速切 2x → 重放（cast 重拉）
+    // speed switch to 2x -> replay (cast refetched)
     const calls = apiMock.getRecordingCast.mock.calls.length
     await act(async () => {
       fireEvent.click(screen.getByText('2x'))
@@ -202,7 +202,7 @@ describe('Recordings', () => {
   })
 
   it('倍速切换：旧代迟到 cast 不得清掉新代 timers（W2 回归）', async () => {
-    // 第一次播放（speed=1）的 cast 延迟返回；切 2x 触发第二次（快速返回）。
+    // the first playback (speed=1) cast returns late; switching to 2x triggers the second (fast return).
     let resolveSlow: (v: string) => void
     const slowCast = new Promise<string>((resolve) => { resolveSlow = resolve })
     let slowUsed = false
@@ -217,7 +217,7 @@ describe('Recordings', () => {
     renderPage()
     await screen.findByText('35s')
     const playBtn = () => rowOf('35s').querySelectorAll('button')[0] as HTMLButtonElement
-    // 先关再开建立终端（与现有用例同构）
+    // close then reopen to build the terminal (same shape as the existing tests)
     await act(async () => {
       fireEvent.click(playBtn())
     })
@@ -227,18 +227,18 @@ describe('Recordings', () => {
     await act(async () => {
       fireEvent.click(playBtn())
     })
-    // 切 2x：触发第二次 getRecordingCast（快速返回并排新代 timers）。
+    // switch to 2x: triggers the second getRecordingCast (fast return, schedules the new generation timers).
     await act(async () => {
       fireEvent.click(screen.getByText('2x'))
     })
-    // 切 2x 已触发重放（第二次 getRecordingCast）。旧代迟到不得清掉新代。
+    // switching to 2x has already triggered the replay (second getRecordingCast). A late old generation must not clear the new one.
     await waitFor(() => expect(apiMock.getRecordingCast.mock.calls.length).toBeGreaterThan(1))
-    // 慢速旧代 cast 迟到返回：不得清掉新代 timers / 写入旧代乱序。
+    // the slow old generation cast returns late: it must not clear the new generation timers / write out of order.
     await act(async () => {
       resolveSlow!(castText)
       await new Promise((r) => setTimeout(r, 0))
     })
-    // 新代 2x 播放正常写入。
+    // the new generation plays at 2x and writes normally.
     await waitFor(() => expect(terminalMock.write).toHaveBeenCalledWith('hello'))
   })
 
@@ -370,7 +370,7 @@ describe('Recordings', () => {
         retention_days: 30,
         remote_dest: '',
       }))
-    // 清空 → onChange(null) → v ?? 7
+    // cleared -> onChange(null) -> v ?? 7
     fireEvent.change(spin, { target: { value: '' } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
@@ -397,9 +397,9 @@ describe('Recordings', () => {
   it('guac 格式回放：取二进制内容挂 GuacPlayer', async () => {
     apiMock.getRecordingBlob.mockResolvedValue(new Blob(['guac-stream'], { type: 'text/plain' }))
     renderPage(undefined, [mkRec({ sessionId: 'g-1', format: 'guac', durationMs: 5000, bytes: 11 })])
-    // 表格无 sessionId 列，按时长单元格定位（与既有用例同构）
+    // table has no sessionId column, locate by the duration cell (same shape as the existing tests)
     expect(await screen.findByText('5s')).toBeInTheDocument()
-    // 先关再开建立弹窗（与 cast 回放用例同构）
+    // close then reopen to build the modal (same shape as the cast playback tests)
     await act(async () => {
       fireEvent.click(rowOf('5s').querySelectorAll('button')[0] as HTMLButtonElement)
     })
@@ -412,7 +412,7 @@ describe('Recordings', () => {
     expect(apiMock.getRecordingBlob).toHaveBeenCalledWith('g-1')
     expect(await screen.findByTestId('guac-player-stub')).toHaveTextContent('blob:11')
     expect(screen.getByText(/会话录制回放（Guacamole）/)).toBeInTheDocument()
-    // 关闭：effect cleanup（cancelled 置位）+ GuacPlaybackModal 退出
+    // close: effect cleanup (cancelled set) + GuacPlaybackModal exit
     await closePlayer()
     expect(screen.queryByTestId('guac-player-stub')).not.toBeInTheDocument()
   })
@@ -436,7 +436,7 @@ describe('Recordings', () => {
     await act(async () => {
       fireEvent.click(document.querySelector('.ant-modal-close')!)
     })
-    // 关闭后 promise 才 resolve：cancelled 已置位，不触发关闭后的 setState
+    // the promise resolves only after close: cancelled is already set, no setState after close
     await act(async () => {
       resolveBlob(new Blob(['late']))
     })

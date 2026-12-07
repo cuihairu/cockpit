@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { permAll, permCovers } from './perm'
 
-// 权限判定复刻后端隐含规则（rbac-design.md 笔 6）：write ⊇ read、
-// admin ⊇ write；AND 语义；畸形权限点一律 false（fail-closed）。
+// perm checks mirror the backend's implied rules (rbac-design.md note 6): write is a superset of read,
+// admin is a superset of write; AND semantics; malformed perm points are always false (fail-closed).
 
 describe('permCovers', () => {
   it('精确匹配', () => {

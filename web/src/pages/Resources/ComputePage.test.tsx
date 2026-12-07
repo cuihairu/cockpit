@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ComputePage from './ComputePage'
 import type { ComputeInstance } from '@/types'
 
-// ComputePage：子页拆分（3e6adea）后的计算实例独立页——表渲染 + 展开行
-// （ComputeDetail）与配置列/操作列的类型分支。四行 fixture 刻意覆盖
-// columns 配置列的 if 链四条路径与操作列 vm/container/baremetal 三态。
+// ComputePage: the standalone compute instance page after the subpage split (3e6adea) - table rendering + expanded row
+// (ComputeDetail) and the config column/action column type branches. The four-row fixture deliberately covers
+// the four paths of the config column if chain and the vm/container/baremetal states of the action column.
 
 const apiMock = vi.hoisted(() => ({
   getComputeInstances: vi.fn(),
@@ -24,28 +24,28 @@ vi.mock('@/contexts/useSettingsContext', () => ({
 }))
 
 const rows = [
-  // 满字段 vm：配置列三段全出（|| 左侧全真）、操作列命中 vm 分支
+  // full-field vm: all three config column segments render (|| left side all true), action column hits the vm branch
   {
     id: 'c1', name: 'full-vm', type: 'vm', agentId: 'ag-1', region: 'cn', zone: 'a',
     status: 'running', cpuCores: 4, memoryMb: 8192, diskGb: 100, ipv4: '10.0.0.1',
   },
-  // container 只有内存：cpu/disk 走 || 0 右侧，!cpu 真而 !mem 假（链第二段断）
+  // container with only memory: cpu/disk fall to the || 0 right side, !cpu true while !mem false (chain breaks at the second segment)
   {
     id: 'c2', name: 'thin-container', type: 'container', agentId: '', region: '', zone: '',
     status: 'stopped', memoryMb: 512, ipv4: '',
   },
-  // vm 只有磁盘：链走满三段在 !disk 断（— 不出、磁盘段出）
+  // vm with only disk: the chain runs through three segments and breaks at !disk (— not shown, disk segment shown)
   {
     id: 'c3', name: 'disk-only', type: 'vm', agentId: '', status: 'running', diskGb: 8, ipv4: '',
   },
-  // baremetal 全缺省：链全真出「—」；操作列走 else（无动作按钮）
+  // baremetal all defaults: all chain entries true render "—"; action column takes the else branch (no action button)
   {
     id: 'c4', name: 'bare', type: 'baremetal', agentId: '', status: 'error', ipv4: '',
   },
 ] as unknown as ComputeInstance[]
 
 const renderPage = (data: ComputeInstance[] = rows) => {
-  // useResources 六查询并发：即使本页只消费计算实例，其余五个也必须可解析
+  // useResources runs six queries concurrently: even though this page only consumes compute instances, the other five must also resolve
   apiMock.getComputeInstances.mockResolvedValue({ data })
   apiMock.getDomains.mockResolvedValue({ data: [] })
   apiMock.getCertificates.mockResolvedValue({ data: [] })
@@ -90,12 +90,12 @@ describe('ComputePage', () => {
     expect(within(r3).getByText('8 GB')).toBeInTheDocument()
 
     const r4 = await rowOf('bare')
-    // 全缺省 → 配置列出「—」；baremetal 走操作列 else 分支（云主机占位按钮）
+    // all defaults -> config column shows "—"; baremetal takes the action column else branch (cloud instance placeholder button)
     expect(within(r4).getByText('—')).toBeInTheDocument()
-    // 行内还有展开图标按钮（antd 渲染为 <button>），动作按钮取操作列单元格
+    // there is also an expand icon button in the row (antd renders it as <button>); the action button comes from the action column cell
     const actionBtn = (row: HTMLElement) => row.querySelector('td:last-child button') as HTMLElement
     expect(actionBtn(r4)).toBeDisabled()
-    // vm/container 行的动作按钮渲染（Tooltip 包装的禁用电源按钮）
+    // action buttons render for vm/container rows (Tooltip-wrapped disabled power button)
     expect(actionBtn(r1)).toBeDisabled()
     expect(actionBtn(r2)).toBeDisabled()
   })
@@ -104,7 +104,7 @@ describe('ComputePage', () => {
     renderPage()
     await rowOf('full-vm')
     fireEvent.click(document.querySelector('.ant-table-row-expand-icon') as HTMLElement)
-    // 展开行内容出实例 ID（表格行 key 不渲染文本，ID 唯一来自详情卡）
+    // the expanded row content shows the instance ID (table row keys render no text; the ID comes only from the detail card)
     await waitFor(() => expect(screen.getByText('c1')).toBeInTheDocument())
   })
 

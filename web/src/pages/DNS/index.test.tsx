@@ -6,9 +6,9 @@ import DNS from './index'
 import { parseImportFile } from './ImportModal'
 import type { Agent } from '@/types'
 
-// DNS：未配置引导按 provider 分流、记录管理（zone/类型过滤/CF 代理列/新建
-// 编辑 proxied 联动/删除）、台账写联动（登记/移除/孤儿清理/RBAC）、
-// DDNS（状态三态/巡检开关/新建编辑 pattern/检查三分支/RBAC 只读降级）
+// DNS: unconfigured onboarding branches by provider, record management (zone/type filter/CF proxied column/create
+// edit proxied linkage/delete), CMDB write linkage (register/remove/orphan cleanup/RBAC),
+// DDNS (status tri-state/scan toggle/create-edit pattern/check three branches/RBAC read-only downgrade)
 
 const apiMock = vi.hoisted(() => ({
   getDNSStatus: vi.fn(),
@@ -32,7 +32,7 @@ const apiMock = vi.hoisted(() => ({
 }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
 
-// dns:write 与 ddns:write 分别控记录管理操作列与 DDNS 面板
+// dns:write and ddns:write gate the record-management action column and the DDNS panel respectively
 const perms = vi.hoisted(() => ({ dns: true, ddns: true }))
 vi.mock('@/hooks/usePerm', () => ({ usePerm: (p: string) => (p === 'dns:write' ? perms.dns : p === 'ddns:write' ? perms.ddns : true) }))
 
@@ -69,8 +69,8 @@ const ddnsConfigs = [
 
 const renderPage = (provider = 'cloudflare', orphans: { id: string; domain: string; zone_id: string }[] = []) => {
   apiMock.getDNSStatus.mockResolvedValue({ configured: true, provider })
-  // mock 整个 API 方法：mock 值 = 方法返回值（内部已解构 resp.data），
-  // 非 {data} 包装——拦截器 unwrap 后 API 方法再解构一层（P0 响应结构一致性）
+  // mock the whole API method: mocked value = method return value (resp.data already destructured inside),
+  // not a {data} wrapper - after the interceptor unwrap the API method destructures one more layer (P0 response shape consistency)
   apiMock.getDNSZones.mockResolvedValue({ zones, orphans })
   apiMock.getDNSRecords.mockResolvedValue(records)
   apiMock.getDDNSConfigs.mockResolvedValue(ddnsConfigs)
@@ -84,7 +84,7 @@ const renderPage = (provider = 'cloudflare', orphans: { id: string; domain: stri
   )
 }
 
-// rc-select：mouseDown 打 .ant-select-selector，option 文本在 -content 子元素
+// rc-select: mouseDown hits .ant-select-selector, option text lives in the -content child
 const openSelect = (ph: string) => {
   const sel = screen.getByText(ph).closest('.ant-select')!.querySelector('.ant-select-selector')!
   fireEvent.mouseDown(sel)
@@ -94,8 +94,8 @@ const recRow = (cell: string) =>
   Array.from(document.querySelectorAll<HTMLTableRowElement>('.ant-card tr.ant-table-row'))
     .find((tr) => tr.textContent?.includes(cell)) as HTMLTableRowElement
 
-// 工具栏「导入」：可访问名带 icon 前缀（upload导入），footer 又有「导入 N 条」
-// ——按纯文本（去 nbsp）精确匹配定位
+// Toolbar import button: accessible name carries an icon prefix (upload + the import label), footer also has "import N records"
+// - locate by exact plain-text match (nbsp stripped)
 const openImportModal = () => {
   const el = Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
     .find((b) => (b.textContent ?? '').replace(/\u00a0/g, '') === '导入')
@@ -104,12 +104,12 @@ const openImportModal = () => {
 }
 
 const chooseZone = async (label: string) => {
-  // zone Select 是页面第一个 Select；选中后 placeholder 消失，按容器定位
+  // the zone Select is the first Select on the page; placeholder disappears after selection, locate via container
   fireEvent.mouseDown(document.querySelector('.ant-select')!.querySelector('.ant-select-selector')!)
-  // 未登记 zone 的 option label 带「（未登记 CMDB）」后缀，用子串正则
+  // options of unregistered zones carry a "(not registered in CMDB)" suffix on the label, use a substring regex
   fireEvent.click(await screen.findByText(new RegExp(label), { selector: '.ant-select-item-option-content' }))
   await screen.findByText(`${label} 的 DNS 记录`)
-  // 记录表数据异步渲染，等首行
+  // record table renders asynchronously, wait for the first row
   await screen.findByText('www')
 }
 
@@ -164,7 +164,7 @@ describe('DNS', () => {
     expect(within(recRow('www')).getByText('已代理')).toBeInTheDocument()
     expect(within(recRow('_acme')).getByText('auto')).toBeInTheDocument()
     expect(within(recRow('_acme')).queryByText('300')).not.toBeInTheDocument()
-    // 未登记 CMDB 的 zone 警告
+    // warning for zones not registered in CMDB
     await chooseZone('unmanaged.io')
     expect(await screen.findByText('该域名未登记在「资源 → 域名」，探测与证书管理不会覆盖它')).toBeInTheDocument()
     expect(screen.getByText('unmanaged.io（未登记 CMDB）', { selector: '.ant-select-selection-item' })).toBeInTheDocument()
@@ -226,14 +226,14 @@ describe('DNS', () => {
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
     await waitFor(() => expect(apiMock.unregisterDNSZoneCMDB).toHaveBeenCalledWith('zg'))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('已移除登记'))
-    // 不带 zone 信息的孤儿不出现清理按钮（两条孤儿只有一条可清）
+    // orphans without zone info get no cleanup button (only one of the two orphans is clearable)
     expect(document.querySelectorAll('.ant-alert button').length).toBe(1)
   })
 
   it('记录管理：类型过滤与刷新接线', async () => {
     renderPage()
     await chooseZone('example.com')
-    // placeholder「类型」与表头撞名，限定 placeholder 元素定位
+    // the placeholder "type" collides with the table header, restrict to the placeholder element
     fireEvent.mouseDown(screen.getByText('类型', { selector: '.ant-select-selection-placeholder' }).closest('.ant-select')!.querySelector('.ant-select-selector')!)
     fireEvent.click(await screen.findByText('AAAA', { selector: '.ant-select-item-option-content' }))
     await waitFor(() => expect(apiMock.getDNSRecords).toHaveBeenCalledWith('z1', 'AAAA', 1))
@@ -242,7 +242,7 @@ describe('DNS', () => {
   })
 
   it('批量导出：未选 zone 禁用，选中后下载并提示条数', async () => {
-    // jsdom 无 createObjectURL（Acme 下载同款 stub）
+    // jsdom lacks createObjectURL (same stub as the Acme download)
     Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:mock'), configurable: true })
     apiMock.exportDNSRecords.mockResolvedValue({
       zone_id: 'z1', provider: 'cloudflare', count: 2,
@@ -268,7 +268,7 @@ describe('DNS', () => {
   })
 
   it('批量导入：解析预览 → 确认导入 → 结果摘要含 failed 明细 → 完成重置', async () => {
-    // 首次导入失败可重试；二次成功带 failed 明细；三次 failed 空走默认色 Tag
+    // first import fails and can retry; second succeeds with failed details; third has empty failed and hits the default-color Tag
     apiMock.importDNSRecords
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce({
@@ -296,27 +296,27 @@ describe('DNS', () => {
     ]
     await upload(JSON.stringify({ zone_id: 'z1', provider: 'cloudflare', count: 3, records: entries }))
     expect(await screen.findByText('已解析 3 条记录（zone-records.json）')).toBeInTheDocument()
-    // 首次导入上游失败：兜底文案，等 loading/禁用窗口过去后可重试
+    // first import fails upstream: fallback message, retryable after the loading/disabled window passes
     fireEvent.click(screen.getByRole('button', { name: /导\s*入\s*3\s*条/ }))
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('导入失败'))
-    // 高负载下 mutation 错误态回落渲染可能超默认 1s（vitest.config flake 先例），放宽
+    // under high load the mutation error-state re-render can exceed the default 1s (vitest.config flake precedent), widened
     await waitFor(
       () => expect(screen.getByRole('button', { name: /导\s*入\s*3\s*条/ })).toBeEnabled(),
       { timeout: 15000 },
     )
     fireEvent.click(screen.getByRole('button', { name: /导\s*入\s*3\s*条/ }))
     await waitFor(() => expect(apiMock.importDNSRecords).toHaveBeenCalledTimes(2))
-    // 四分类结果摘要 + failed 明细
+    // four-category result summary + failed details
     expect(await screen.findByText(/#2 b\.example\.com: record exists/)).toBeInTheDocument()
     expect(screen.getByText('新建 1')).toBeInTheDocument()
     expect(screen.getByText('更新 1')).toBeInTheDocument()
     expect(screen.getByText('失败 1')).toBeInTheDocument()
-    // 完成 → 关闭并重置；重开无解析残留
+    // finish -> closes and resets; reopening shows no leftover parse state
     fireEvent.click(screen.getByRole('button', { name: /完\s*成/ }))
     openImportModal()
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('批量导入记录 · example.com'))
     expect(screen.queryByText(/已解析/)).not.toBeInTheDocument()
-    // failed 空：失败 Tag 走默认色分支
+    // empty failed: the failure Tag takes the default-color branch
     await upload('{"records":[{"type":"A","name":"x","content":"1.1.1.1","ttl":300}]}')
     expect(await screen.findByText('已解析 1 条记录（zone-records.json）')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /导\s*入\s*1\s*条/ }))
@@ -337,19 +337,19 @@ describe('DNS', () => {
         fireEvent.change(input)
       })
     }
-    // 缺 records 数组
+    // missing records array
     await upload('{"foo": 1}')
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('文件缺少 records 数组（应使用「导出」产物或同构 JSON）'))
-    // 坏 JSON
+    // bad JSON
     await upload('not-json{')
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('不是合法的 JSON 文件'))
-    // records 数组为空
+    // empty records array
     await upload('{"records":[]}')
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('records 数组为空'))
-    // 确认按钮保持禁用（未解析成功）
+    // confirm button stays disabled (no successful parse)
     expect(screen.getByRole('button', { name: '导入 0 条' })).toBeDisabled()
     expect(apiMock.importDNSRecords).not.toHaveBeenCalled()
-    // 右上 X 与 footer「关闭」都走 onClose+reset：重开后无解析残留
+    // top-right X and footer "close" both go through onClose+reset: no leftover parse state after reopening
     fireEvent.click(document.querySelector('.ant-modal-close')!)
     openImportModal()
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('批量导入记录 · example.com'))
@@ -366,7 +366,7 @@ describe('DNS', () => {
     await expect(parseImportFile(mk('a.txt', 8, '{}'))).rejects.toThrow('仅支持 .json 文件')
     await expect(parseImportFile(mk('a.json', 2 * 1024 * 1024, '{}'))).rejects.toThrow('文件超过 1MB 上限')
     await expect(parseImportFile(mk('a.json', 4, ' \n '))).rejects.toThrow('文件内容为空')
-    // 对象条目保留（逐条内容校验由 server 兜底）
+    // object entries are kept (per-entry content validation is enforced by the server)
     await expect(parseImportFile(mk('ok.json', 4, '{"records":[{}]}'))).resolves.toHaveLength(1)
   })
 
@@ -380,7 +380,7 @@ describe('DNS', () => {
     expect(await screen.findByText('记录名不能为空')).toBeInTheDocument()
     expect(await screen.findByText('内容不能为空')).toBeInTheDocument()
     expect(apiMock.createDNSRecord).not.toHaveBeenCalled()
-    // 填写 A 记录并开橙云
+    // fill in an A record and enable the orange cloud
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: ' home ' } })
     fireEvent.change(screen.getByLabelText('内容'), { target: { value: ' 5.6.7.8 ' } })
     fireEvent.click(screen.getByLabelText('Cloudflare 代理（橙云）').closest('.ant-form-item')!.querySelector('.ant-switch')!)
@@ -396,7 +396,7 @@ describe('DNS', () => {
     await chooseZone('example.com')
     fireEvent.click(screen.getByRole('button', { name: /新建记录/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('新建 DNS 记录'))
-    // 当前选中值「A」与表格 Tag 撞名，直接取 Modal 内第一个 Select（类型）
+    // the selected value "A" collides with the table Tag, grab the first Select inside the Modal (type) directly
     fireEvent.mouseDown(document.querySelector('.ant-modal .ant-select')!.querySelector('.ant-select-selector')!)
     fireEvent.click(await screen.findByText('TXT', { selector: '.ant-select-item-option-content' }))
     const sw = screen.getByLabelText('Cloudflare 代理（橙云）').closest('.ant-form-item')!.querySelector('.ant-switch')!
@@ -414,7 +414,7 @@ describe('DNS', () => {
     await chooseZone('example.com')
     fireEvent.click(within(recRow('_acme')).getByRole('button', { name: /编\s*辑/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('编辑记录 _acme'))
-    // TTL=1 归一化为 auto（空）；类型 Select 禁用
+    // TTL=1 normalizes to auto (empty); the type Select is disabled
     expect((screen.getByLabelText('TTL（秒，留空 = auto）') as HTMLInputElement).value).toBe('')
     expect(screen.getByLabelText('类型').closest('.ant-select')!.className).toContain('disabled')
     fireEvent.change(screen.getByLabelText('内容'), { target: { value: 'v=spf2' } })
@@ -445,7 +445,7 @@ describe('DNS', () => {
     expect(within(r2).getByText('失败')).toBeInTheDocument()
     expect(within(r2).getAllByText('—').length).toBeGreaterThanOrEqual(1)
     expect(within(recRow('old.example.com')).getByText('未检查')).toBeInTheDocument()
-    // 绑定主机列解析 hostname（ag-9 无对应 agent → 原样显示）
+    // bound-host column resolves the hostname (ag-9 has no matching agent -> shown as-is)
     expect(within(recRow('home.example.com')).getByText('edge-01')).toBeInTheDocument()
     expect(within(recRow('old.example.com')).getByText('ag-9')).toBeInTheDocument()
     expect(screen.getByText(/部分 DDNS 配置最近一次检查失败/)).toBeInTheDocument()
@@ -460,13 +460,13 @@ describe('DNS', () => {
     renderPage()
     fireEvent.click(screen.getByRole('tab', { name: 'DDNS' }))
     expect(await screen.findByText('home.example.com')).toBeInTheDocument()
-    // 改间隔 10 分钟 → 600 秒
+    // change the interval to 10 minutes -> 600 seconds
     const minutes = document.querySelector('.ant-input-number-input') as HTMLInputElement
     fireEvent.change(minutes, { target: { value: '10' } })
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
     await waitFor(() => expect(apiMock.putDDNSScanConfig).toHaveBeenCalledWith(600))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('已开启自动巡检'))
-    // 立即检查：更新 / 无变化 / 失败
+    // check now: updated / no change / failed
     const checkBtn = (cell: string) =>
       recRow(cell).querySelector('button .anticon-check-circle')?.closest('button') as HTMLButtonElement
     fireEvent.click(checkBtn('home.example.com'))
@@ -485,12 +485,12 @@ describe('DNS', () => {
     expect(await screen.findByText('home.example.com')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /新建 DDNS/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('新建 DDNS 配置'))
-    // 非完整域名 → pattern 拦截
+    // incomplete domain -> rejected by the pattern rule
     fireEvent.change(screen.getByLabelText('记录名'), { target: { value: 'home' } })
     fireEvent.click(document.querySelector('.ant-modal .ant-btn-primary')!)
     expect(await screen.findByText('填写完整记录名，如 home.example.com')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('记录名'), { target: { value: 'dyn.example.com' } })
-    // agent 下拉：离线标注（online 排序在前由源码 sort 保证）
+    // agent dropdown: offline annotation (online-first ordering is guaranteed by the source sort)
     await openSelect('选择探测公网 IP 的主机')
     const opts = Array.from(document.querySelectorAll('.ant-select-item-option-content')).map((o) => o.textContent)
     expect(opts.join()).toContain('off-02（离线）')
@@ -502,7 +502,7 @@ describe('DNS', () => {
       agentId: 'ag-1', zoneId: 'z1', zoneName: 'example.com',
       recordName: 'dyn.example.com', type: 'A', enabled: true }))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('已创建'))
-    // 编辑回填 → 更新（切换 enabled）
+    // edit backfill -> update (toggling enabled)
     const editBtn = recRow('v6.example.com').querySelector('button .anticon-edit')?.closest('button') as HTMLButtonElement
     fireEvent.click(editBtn)
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('编辑 DDNS 配置'))
@@ -519,7 +519,7 @@ describe('DNS', () => {
     renderPage()
     await chooseZone('example.com')
     expect(screen.queryByRole('button', { name: /新建记录/ })).not.toBeInTheDocument()
-    // 台账登记/移除/批量导入同样受 dns:write 管辖（导出是读操作不隐藏）
+    // CMDB register/remove/bulk import are also gated by dns:write (export is a read op and stays visible)
     expect(screen.queryByRole('button', { name: /登记台账/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /移除登记/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /导\s*入/ })).not.toBeInTheDocument()
@@ -543,10 +543,10 @@ describe('DNS', () => {
     fireEvent.click(document.querySelector('.ant-modal .ant-btn-primary')!)
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('操作失败'))
     expect(msgSuccess).not.toHaveBeenCalledWith('记录已创建')
-    // 取消（限定 Modal 内按钮）→ Modal 关闭
-    // 默认 locale 下取消按钮文案为 Cancel，按 footer 非 primary 按钮定位
+    // cancel (restricted to the button inside the Modal) -> Modal closes
+    // under the default locale the cancel button text is Cancel, locate via the non-primary footer button
     fireEvent.click(document.querySelector('.ant-modal-footer .ant-btn:not(.ant-btn-primary)')!)
-    // jsdom 无过渡动画不做 DOM 消失断言；行为验证：重开新建表单已重置（destroyOnClose）
+    // jsdom has no transition animation so no DOM-disappearance assertion; behavior check: reopening the create form shows it was reset (destroyOnClose)
     fireEvent.click(screen.getByRole('button', { name: /新建记录/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('新建 DNS 记录'))
     expect(screen.getByLabelText('名称')).toHaveValue('')

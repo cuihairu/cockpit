@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message } from 'antd'
 import LogsPanel, { GrepLine, lineTone } from './LogsPanel'
 
-// LogsPanel：远程日志查询面板——源派生/查询/着色高亮/NDJSON 尾随状态机
+// LogsPanel: remote log query panel -- source derivation/query/highlight/NDJSON follow state machine
 
 const apiMock = vi.hoisted(() => ({
   getLogsStatus: vi.fn(),
@@ -46,7 +46,7 @@ const ndjson = (frames: object[]) => {
 const followResp = (frames: object[]) =>
   ({ ok: true, status: 200, body: ndjson(frames) }) as unknown as Response
 
-// 单 chunk 推送完整 NDJSON 文本（含空行/坏帧时才走 continue 分支）
+// single chunk pushes the complete NDJSON text (the continue branch is taken only when a chunk contains blank lines/bad frames)
 const oneChunk = (text: string) =>
   ({
     ok: true,
@@ -59,9 +59,9 @@ const oneChunk = (text: string) =>
     }),
   }) as unknown as Response
 
-// 按钮 disabled 后 React/antd 层都不派发 onClick（getListener 与 antd 守卫），
-// 沿 fiber 上溯取 LogsPanel 传给 Button 的原始 handler（0 参闭包）直调，
-// 覆盖 startFollow 的 !source 防御分支
+// once the button is disabled neither the React/antd layer dispatches onClick (getListener and the antd guard),
+// so walk up the fiber to the original handler (zero-arg closure) LogsPanel passed to Button and call it directly,
+// covering the !source defensive branch of startFollow
 const callButtonOnClick = (el: HTMLElement) => {
   const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'))
   if (!key) throw new Error('未找到 react fiber')
@@ -126,7 +126,7 @@ describe('LogsPanel', () => {
     ready({ journalctl: false })
     render(wrap(<LogsPanel agentId="ag1" />))
     expect(await screen.findByText('该主机没有 journalctl（非 systemd 或未安装）')).toBeInTheDocument()
-    // docker 容器选项可用（未被禁用），systemd 项禁用
+    // docker container option is available (not disabled), systemd item disabled
     const dockerItem = screen.getByText('docker 容器').closest('.ant-segmented-item')!
     const systemdItem = screen.getByText('systemd 服务').closest('.ant-segmented-item')!
     expect(systemdItem.className).toContain('ant-segmented-item-disabled')
@@ -144,7 +144,7 @@ describe('LogsPanel', () => {
     })
     expect(screen.getByText(/共 3 行/)).toBeInTheDocument()
     expect(screen.getByText('输出过大已截断，建议缩小行数或时间范围')).toBeInTheDocument()
-    // ERROR 行着色
+    // ERROR line coloring
     const bad = screen.getByText('ERROR bad')
     expect(bad.style.color).toBe('rgb(255, 107, 107)')
   })
@@ -205,10 +205,10 @@ describe('LogsPanel', () => {
     render(wrap(<LogsPanel agentId="ag1" />))
     await screen.findByText('nginx.service')
     fireEvent.click(followButton())
-    // getApiErrorMessage 对非 axios 错误回退默认文案（普通 Error.message 被丢弃）
+    // getApiErrorMessage falls back to the default text for non-axios errors (plain Error.message is dropped)
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('实时尾随失败'))
 
-    // 流正常结束但无 eof 帧 → disconnected
+    // stream ends normally but no eof frame -> disconnected
     apiMock.followLogs.mockResolvedValue(followResp([{ data: 'a\n' }]))
     fireEvent.click(followButton())
     await screen.findByText('a')
@@ -216,7 +216,7 @@ describe('LogsPanel', () => {
   })
 
   it('点「停止尾随」abort 流；尾随中查询按钮禁用', async () => {
-    // 永不结束的流（pull 挂起不 close），保证 following 持续
+    // never-ending stream (pull hangs without close), keeping following active
     apiMock.followLogs.mockImplementation(() =>
       Promise.resolve({
         ok: true, status: 200,
@@ -260,7 +260,7 @@ describe('LogsPanel', () => {
     fireEvent.click(screen.getByText('查 询').closest('button')!)
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('请选择日志源'))
     expect(apiMock.queryLogs).not.toHaveBeenCalled()
-    // 尾随按钮 disabled={!source}，点击到不了 handler——直调 props.onClick 覆盖防御分支
+    // follow button has disabled={!source}, clicks never reach the handler -- call props.onClick directly to cover the defensive branch
     const btn = followButton()
     expect((btn as HTMLButtonElement).disabled).toBe(true)
     callButtonOnClick(btn)
@@ -324,7 +324,7 @@ describe('LogsPanel', () => {
   })
 
   it('尾随帧解析：空行/坏 JSON/无 data 跳过；eof 缺省 reason 显示已停止', async () => {
-    // 单 chunk 内含空行与坏帧（分 chunk 时空行会进残 buf，走不到 continue 分支）
+    // a single chunk contains a blank line and a bad frame (across chunks a blank line lands in the residual buf and never reaches the continue branch)
     apiMock.followLogs.mockResolvedValue(oneChunk(
       '  \nnot-json\n{}\n' + JSON.stringify({ data: 'x\n' }) + '\n' + JSON.stringify({ eof: true }) + '\n',
     ))
@@ -336,9 +336,9 @@ describe('LogsPanel', () => {
   })
 
   it('半帧跨 chunk：无尾换行的残帧留 buf，待下一块补全后再解析', async () => {
-    // 既有用例的 chunk 都以 "\n" 结尾（整帧，split 尾部空串被 pop 回 buf）；
-    // 本例 chunk1 无尾换行 → 半帧留在 buf，chunk2 补全后才解析出一行。
-    // 拼接结果等价 JSON.stringify({ data: 'half-line\n' }) + '\n'
+    // existing cases end every chunk with "\n" (whole frame, trailing empty string from split is popped back to buf);
+    // here chunk1 has no trailing newline -> a half frame stays in buf and only parses into a line once chunk2 completes it.
+    // concatenated result is equivalent to JSON.stringify({ data: 'half-line\n' }) + '\n'
     const enc = new TextEncoder()
     const chunks = [enc.encode('{"data":"half-line'), enc.encode('\\n"}\n')]
     let i = 0
@@ -354,7 +354,7 @@ describe('LogsPanel', () => {
     render(wrap(<LogsPanel agentId="ag1" />))
     await screen.findByText('nginx.service')
     fireEvent.click(followButton())
-    // 半帧补全后正确渲染为一行；流无 eof 结束 → disconnected
+    // after the half frame is completed it renders as one line; stream ends without eof -> disconnected
     expect(await screen.findByText('half-line')).toBeInTheDocument()
     expect(await screen.findByText('连接中断')).toBeInTheDocument()
   })
@@ -403,7 +403,7 @@ describe('LogsPanel', () => {
   })
 })
 
-// 按钮文本与空态提示文案重叠，按可访问名定位按钮
+// button text overlaps the empty-state hint text, so locate the button by accessible name
 function followButton() {
   return screen.getByRole('button', { name: /实时尾随|停止尾随/ })
 }

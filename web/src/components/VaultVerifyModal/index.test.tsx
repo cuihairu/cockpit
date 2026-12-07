@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { message as antdMessage } from 'antd'
 import VaultVerifyModal from './index'
 
-// VaultVerifyModal：凭据保险箱二次验证弹窗。登录密码或 TOTP 动态码二选一，
-// 通过后回调 onVerified（token 由 services/remote 内部记录，组件不碰）。
-// 三个分支：成功、服务端错误文案回显、非字符串错误体兜底。
+// VaultVerifyModal: credential vault second-verification modal. Login password or TOTP code, either one,
+// on success calls onVerified (the token is recorded inside services/remote; the component never touches it).
+// Three branches: success, server error text echoed back, non-string error body fallback.
 
 const verifyVault = vi.hoisted(() => vi.fn())
 vi.mock('@/services/remote', () => ({ verifyVault }))
@@ -43,7 +43,7 @@ describe('VaultVerifyModal', () => {
     await waitFor(() => expect(props.onVerified).toHaveBeenCalledTimes(1))
     expect(verifyVault).toHaveBeenCalledWith({ password: 'pw', totpCode: undefined })
     expect(msgSuccess).toHaveBeenCalledWith('验证通过')
-    // resetFields：再提交时密码框已空
+    // resetFields: the password field is empty on the next submit
     await waitFor(() => {
       expect((screen.getAllByPlaceholderText('登录密码')[0] as HTMLInputElement).value).toBe('')
     })
@@ -89,7 +89,7 @@ describe('VaultVerifyModal', () => {
   })
 })
 
-// 第二个 Modal 需独立容器（antd Modal 挂 body，重复挂载会命中两处同名按钮）
+// the second Modal needs its own container (antd Modal mounts on body; remounting would hit two same-named buttons)
 function cleanupSecond() {
   document.querySelectorAll('.ant-modal-wrap').forEach((el) => el.remove())
 }

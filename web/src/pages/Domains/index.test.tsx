@@ -5,8 +5,8 @@ import { message } from 'antd'
 import DomainsPage from './index'
 import type { Agent, DomainBinding } from '@/types'
 
-// Domains：绑定列表（自动化 Tag/apply 状态）+ 登记/编辑表单校验与保存 /
-// apply 三分支与步骤弹窗 + 漂移检查 Tag 分支 + 片段弹窗
+// Domains: binding list (automation Tag/apply status) + registration/edit form validation and saving /
+// apply three branches and steps modal + drift check Tag branches + snippet modal
 
 const apiMock = vi.hoisted(() => ({
   getDomainBindings: vi.fn(),
@@ -102,9 +102,9 @@ describe('Domains', () => {
     expect(within(r1).getByText('反代')).toBeInTheDocument()
     expect(within(r1).getByText('证书')).toBeInTheDocument()
     expect(within(r1).getByText('从未')).toBeInTheDocument()
-    // Agent 列映射主机名而非 id
+    // Agent column maps hostname instead of id
     expect(within(r1).getByText('web-01')).toBeInTheDocument()
-    // 停用绑定：停用 Tag + 成功时间；失败绑定：失败 Tag
+    // Disabled binding: disabled Tag + success time; failed binding: failed Tag
     const r2 = rowOf('api.example.com')
     expect(within(r2).getByText('停用')).toBeInTheDocument()
     expect(within(r2).getByText(/成功·/)).toBeInTheDocument()
@@ -121,13 +121,13 @@ describe('Domains', () => {
       fireEvent.click(screen.getByRole('button', { name: /登记绑定/ }))
     })
     await modalOk()
-    // 域名/Agent/目标必填（required 无 message → antd 默认英文，锚定错误结构）
+    // domain/agent/target are required (required has no message -> antd default English, anchor on the error structure)
     await waitFor(() =>
       expect(document.querySelectorAll('.ant-form-item-explain-error').length).toBeGreaterThanOrEqual(2))
-    // 目标格式：非法 → host:port 提示
+    // target format: invalid -> host:port hint
     fireEvent.change(screen.getByPlaceholderText('blog.example.com'), { target: { value: 'blog.example.com' } })
     fireEvent.change(screen.getByPlaceholderText('127.0.0.1:8080 或 docker://web'), { target: { value: 'not valid' } })
-    // Modal 内的 Agent Select（卡片 extra 的片段下拉在 DOM 更前）
+    // Agent Select inside the Modal (the card extra snippet select sits earlier in the DOM)
     fireEvent.mouseDown(document.querySelector('.ant-modal .ant-select-selector')!)
     const opt = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
@@ -138,7 +138,7 @@ describe('Domains', () => {
     fireEvent.click(opt)
     await modalOk()
     expect(await screen.findByText('host:port 或 docker://服务名[:端口]')).toBeInTheDocument()
-    // 改合法 docker 形态 → 保存
+    // Switch to a valid docker form -> save
     fireEvent.change(screen.getByPlaceholderText('127.0.0.1:8080 或 docker://web'), { target: { value: 'docker://web:8080' } })
     await modalOk()
     await waitFor(() =>
@@ -176,7 +176,7 @@ describe('Domains', () => {
     expect(msgSuccess).toHaveBeenCalledWith('联动完成')
     expect(await screen.findByText('apply 步骤明细')).toBeInTheDocument()
     expect(screen.getByText('dns')).toBeInTheDocument()
-    // 部分失败：失败步骤带 error、warning 提示
+    // Partial failure: failed steps carry error, warning message
     apiMock.applyDomainBinding.mockResolvedValue({
       status: 'partial',
       steps: [{ name: 'cert', ok: false, error: 'ca 超时' }, { name: 'dns', ok: true }],
@@ -237,11 +237,11 @@ describe('Domains', () => {
     const r2 = rowOf('api.example.com')
     expect(within(r2).getByText('DNS·异常')).toBeInTheDocument()
     expect(within(r2).getByText('证书·缺失')).toBeInTheDocument()
-    // ok 分支无后缀：api 行自动化列也有「反代」Tag，按 success 色锚定漂移 Tag
+    // ok branch has no suffix: the api row automation column also has a reverse-proxy Tag, anchor the drift Tag by the success color
     expect(within(r2).getByText(
       (_, el) => el?.classList.contains('ant-tag-success') === true && el.textContent === '反代',
     )).toBeInTheDocument()
-    // 未包含在检查结果里的行保持「未检查」
+    // Rows not included in the check result keep "unchecked"
     expect(within(rowOf('down.example.com')).getByText('未检查')).toBeInTheDocument()
   })
 
@@ -251,7 +251,7 @@ describe('Domains', () => {
     Object.assign(navigator, { clipboard: { writeText } })
     renderPage()
     await screen.findByText('blog.example.com')
-    // 顶部片段下拉（卡片 extra 里）
+    // Top snippet select (inside the card extra)
     fireEvent.mouseDown(screen.getAllByText('选择 agent 生成配置片段')[0].closest('.ant-select')!.querySelector('.ant-select-selector')!)
     const opt = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
@@ -266,7 +266,7 @@ describe('Domains', () => {
     })
     expect(writeText).toHaveBeenCalledWith('# snippet for web-01')
     expect(msgSuccess).toHaveBeenCalledWith('已复制')
-    // 删除：Popconfirm 确认
+    // Delete: Popconfirm confirm
     fireEvent.click(document.querySelector('.ant-modal-close')!)
     await act(async () => {
       fireEvent.click(within(rowOf('blog.example.com')).getByRole('button', { name: /删\s*除/ }))
@@ -287,7 +287,7 @@ describe('Domains', () => {
       fireEvent.click(screen.getByRole('button', { name: /漂移检查/ }))
     })
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('漂移检查失败'))
-    // 保存失败：合法表单提交但接口拒绝
+    // Save failure: valid form submits but the API rejects
     apiMock.saveDomainBinding.mockRejectedValue(new Error('save fail'))
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /登记绑定/ }))
@@ -318,19 +318,19 @@ describe('Domains', () => {
       fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
     })
     await waitFor(() => expect(msgError).toHaveBeenCalledWith('删除失败'))
-    // 登记 Modal 取消 → 关闭
+    // Registration Modal cancel -> close
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /登记绑定/ }))
     })
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toContain('登记绑定'))
     fireEvent.click(document.querySelector('.ant-modal-footer .ant-btn:not(.ant-btn-primary)')!)
-    // jsdom 无过渡动画不做 DOM 消失断言；行为验证：重开登记表单已重置（destroyOnClose）
+    // jsdom has no transition animations, no DOM-disappearance assertion; behavioral check: reopening the registration form is reset (destroyOnClose)
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /登记绑定/ }))
     })
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toContain('登记绑定'))
     expect(screen.getByPlaceholderText('blog.example.com')).toHaveValue('')
-    // 刷新按钮 → 绑定查询重新拉取
+    // Reload button -> binding query refetches
     const before = apiMock.getDomainBindings.mock.calls.length
     const reloadBtn = document.querySelector('.ant-card-head button .anticon-reload')!.closest('button')!
     await act(async () => {
@@ -346,8 +346,8 @@ describe('Domains', () => {
         {
           domain: 'blog.example.com',
           enabled: true,
-          dns: { checked: true, ok: false, status: 'weird' }, // 未知名 → 兜底
-          proxy: { checked: true, ok: false }, // 无 status → ?? '' 再兜底
+          dns: { checked: true, ok: false, status: 'weird' }, // unknown name -> fallback
+          proxy: { checked: true, ok: false }, // no status -> ?? '' then fallback
           cert: { checked: true, ok: true },
         },
       ],
@@ -387,23 +387,23 @@ describe('Domains', () => {
       </QueryClientProvider>,
     )
     await screen.findByText('empty.example.com')
-    // hostname 空 → Agent 列回退显示 id
+    // hostname empty -> Agent column falls back to showing the id
     expect(within(rowOf('empty.example.com')).getByText('ag-2')).toBeInTheDocument()
-    // agentId 不在 agent 列表 → 原样显示 id
+    // agentId not in the agent list -> show the id as-is
     expect(within(rowOf('ghost.example.com')).getByText('ag-ghost')).toBeInTheDocument()
-    // 失败行 lastError 为空串 → tooltip 兜底「失败」
+    // failed row's lastError is an empty string -> tooltip falls back to "failed"
     fireEvent.mouseEnter(within(rowOf('ghost.example.com')).getByText(/失败·/))
     fireEvent.mouseMove(within(rowOf('ghost.example.com')).getByText(/失败·/))
     expect(await screen.findByText('失败')).toBeInTheDocument()
     fireEvent.mouseLeave(document.body)
-    // 登记 Modal 内 Agent 下拉 option：hostname 空回退 id（下拉 portal 在 body，须非作用域查询）
+    // Agent dropdown options in the registration Modal: empty hostname falls back to id (dropdown portal is on body, needs an unscoped query)
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /登记绑定/ }))
     })
     fireEvent.mouseDown(document.querySelector('.ant-modal .ant-select-selector')!)
     await waitFor(() =>
       expect(Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent)).toEqual(['web-01', 'ag-2']))
-    // 卡片 extra 片段下拉 option：同样回退 id
+    // Card extra snippet dropdown options: same id fallback
     fireEvent.mouseDown(screen.getAllByText('选择 agent 生成配置片段')[0].closest('.ant-select')!.querySelector('.ant-select-selector')!)
     await waitFor(() =>
       expect(Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent)).toContain('ag-2'))
@@ -433,7 +433,7 @@ describe('Domains', () => {
   })
 
   it('防御分支：apply 无 steps 字段兜底空数组；片段为 null 复制空串', async () => {
-    apiMock.applyDomainBinding.mockResolvedValue({ status: 'ok' }) // 无 steps 字段
+    apiMock.applyDomainBinding.mockResolvedValue({ status: 'ok' }) // no steps field
     apiMock.getAgentDomainsSnippet.mockResolvedValue(null)
     const writeText = vi.fn(() => Promise.resolve())
     Object.assign(navigator, { clipboard: { writeText } })
@@ -442,9 +442,9 @@ describe('Domains', () => {
     await act(async () => {
       fireEvent.click(within(rowOf('blog.example.com')).getByRole('button', { name: /Apply/ }))
     })
-    // steps ?? [] → 空数组 → 「未启用任何 auto 联动开关」
+    // steps ?? [] -> empty array -> "no auto toggles enabled"
     expect(await screen.findByText('未启用任何 auto 联动开关')).toBeInTheDocument()
-    // 片段弹窗：snippet 为 null → 复制空串兜底
+    // Snippet modal: snippet is null -> copy an empty string as fallback
     fireEvent.mouseDown(screen.getAllByText('选择 agent 生成配置片段')[0].closest('.ant-select')!.querySelector('.ant-select-selector')!)
     const opt = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import TerminalBlock from './TerminalBlock'
 
-// TerminalBlock：加载中 / 内容 / 空态默认与自定义文案、默认与自定义 props
+// TerminalBlock: loading / content / empty-state default and custom copy, default and custom props
 
 describe('TerminalBlock', () => {
   it('默认 props：渲染内容', () => {

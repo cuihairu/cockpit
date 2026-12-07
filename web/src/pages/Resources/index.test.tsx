@@ -5,7 +5,7 @@ import Resources, { activeKeyFallback } from './index'
 import type { Certificate, ComputeInstance, Domain, Gateway, Service, Storage } from '@/types'
 import { computeColumns } from './columns'
 
-// Resources：六类资源并发拉取、tab 计数开关、各表列渲染与空值兜底、刷新
+// Resources: six resource types fetched concurrently, tab count toggle, per-table column rendering and null fallbacks, refresh
 
 const apiMock = vi.hoisted(() => ({
   getComputeInstances: vi.fn(),
@@ -17,7 +17,7 @@ const apiMock = vi.hoisted(() => ({
 }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
 
-// 探活单元格已有独立测试，这里只验接线参数
+// The probe cell has its own dedicated tests; here we only verify the wiring props
 vi.mock('@/components/HeartbeatBar/ProbeHeartbeatCell', () => ({
   ProbeHeartbeatCell: ({ resourceType, resourceId }: { resourceType: string; resourceId: string }) => (
     <div data-testid="probe-cell">{`${resourceType}:${resourceId}`}</div>
@@ -41,7 +41,7 @@ const domains = [
 
 const certificates = [
   { id: 'x1', domain: 'a.com', status: 'valid', issuer: "Let's Encrypt", autoRenew: true, expiresAt: '' },
-  // x2 覆盖反向分支：非空过期时间走格式化、autoRenew false 走「否/default」
+  // x2 covers the reverse branch: non-empty expiry goes through formatting, autoRenew false takes the "No/default" side
   { id: 'x2', domain: 'b.com', status: 'expiring', issuer: 'ZeroSSL', autoRenew: false, expiresAt: '2027-01-15' },
 ] as unknown as Certificate[]
 
@@ -58,14 +58,14 @@ const gateways = [
 const storages = [
   { id: 'st1', name: 'data', type: 'nfs', agentId: 'ag-1', path: '/data', totalGb: 100, usedGb: 40, status: 'online' },
   { id: 'st2', name: 'empty', type: '', agentId: '', path: '', totalGb: 0, usedGb: 0, status: '' },
-  // st3/st4 覆盖 `${used || 0}` 与 `${total || 0}` 的单侧兜底（双 0 走 '-' 提前返回）
+  // st3/st4 cover the one-sided fallback of `${used || 0}` and `${total || 0}` (both 0 takes the '-' early return)
   { id: 'st3', name: 'half', type: 'ssd', agentId: 'ag-1', path: '/mnt', totalGb: 50, usedGb: 0, status: 'online' },
   { id: 'st4', name: 'odd', type: 'cifs', agentId: '', path: '', totalGb: 0, usedGb: 40, status: '' },
 ] as unknown as Storage[]
 
 type ApiKey = keyof typeof apiMock
 
-// dataOverride 可替换单个 API 的 resolved 值（renderPage 内设置默认值，故经参数传入）
+// dataOverride replaces a single API's resolved value (defaults are set inside renderPage, hence passed via parameter)
 const renderPage = (dataOverride?: Partial<Record<ApiKey, unknown>>) => {
   const defaults: Record<ApiKey, unknown> = {
     getComputeInstances: { data: compute },
@@ -88,7 +88,7 @@ const renderPage = (dataOverride?: Partial<Record<ApiKey, unknown>>) => {
 
 const switchTab = async (label: string) => {
   fireEvent.click(screen.getByText(new RegExp(`^${label}`)))
-  // 等懒挂载的表格出现
+  // Wait for the lazily mounted table to appear
   await screen.findAllByText(/.*/, { selector: 'tr.ant-table-row' })
 }
 
@@ -112,7 +112,7 @@ describe('Resources', () => {
       expect(fn).toHaveBeenCalledTimes(1)
     }
     expect(screen.getByText('计算实例 (2)')).toBeInTheDocument()
-    // 类型/状态 Tag、配置三行、位置与 IP 兜底
+    // Type/status Tags, three spec rows, location and IP fallbacks
     expect(screen.getByText('VM')).toBeInTheDocument()
     expect(screen.getByText('CONTAINER')).toBeInTheDocument()
     const r1 = rowOf('web-vm')
@@ -151,9 +151,9 @@ describe('Resources', () => {
     expect(await screen.findByText('a.com')).toBeInTheDocument()
     expect(screen.getByText("Let's Encrypt")).toBeInTheDocument()
     expect(screen.getByText('valid')).toBeInTheDocument()
-    // 非空过期时间 → toLocaleDateString（时区相关，用同一运行时表达式对期望值）
+    // Non-empty expiry -> toLocaleDateString (timezone dependent, compare against the same runtime expression)
     expect(within(rowOf('b.com')).getByText(new Date('2027-01-15').toLocaleDateString())).toBeInTheDocument()
-    // autoRenew false → 「否」+ default 色
+    // autoRenew false -> "No" + default color
     expect(within(rowOf('b.com')).getByText('否')).toBeInTheDocument()
   })
 
@@ -180,17 +180,17 @@ describe('Resources', () => {
     await switchTab('存储')
     expect(await screen.findByText('data')).toBeInTheDocument()
     expect(within(rowOf('data')).getByText('40 / 100 GB')).toBeInTheDocument()
-    // usedGb 为 0 → 「0 / 50 GB」；totalGb 为 0 → 「40 / 0 GB」（|| 0 单侧兜底）
+    // usedGb is 0 -> "0 / 50 GB"; totalGb is 0 -> "40 / 0 GB" (|| 0 one-sided fallback)
     expect(within(rowOf('half')).getByText('0 / 50 GB')).toBeInTheDocument()
     expect(within(rowOf('odd')).getByText('40 / 0 GB')).toBeInTheDocument()
-    // 双 0 → '-' 提前返回
+    // Both 0 -> '-' early return
     expect(within(rowOf('empty')).getAllByText('-').length).toBeGreaterThanOrEqual(2)
   })
 
   it('六个 API 返回 data 缺失：全部兜底空数组，页面空态不崩', async () => {
     renderPage({
       getComputeInstances: { data: null },
-      getDomains: {}, // data 为 undefined，同走 || [] 兜底
+      getDomains: {}, // data is undefined, same || [] fallback
       getCertificates: { data: null },
       getServices: {},
       getGateways: { data: null },

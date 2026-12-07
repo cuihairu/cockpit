@@ -16,7 +16,7 @@ vi.mock('axios', () => {
 
 import axios from 'axios'
 
-// jsdom 的 location 不可直接赋 href，整体替换为可写对象
+// jsdom location does not allow assigning href directly, replace the whole object with a writable one
 const locationStub = { href: '' }
 vi.stubGlobal('location', locationStub)
 import {
@@ -27,7 +27,7 @@ import {
 
 const mockGet = (axios.create() as unknown as { get: ReturnType<typeof vi.fn> }).get
 
-// 模块加载期的 interceptors.use 记录不可靠；resetModules 重放注册取 handler
+// interceptors.use records from module load are unreliable; replay registration via resetModules to capture the handlers
 async function captureInterceptors() {
   vi.resetModules()
   await import('./metrics')

@@ -184,9 +184,9 @@ describe('CloudInstancesPage', () => {
     expect(screen.getByRole('button', { name: /创\s*建/ })).toBeDisabled()
   })
 
-  // pollOperation 轮询（审核发现 :272）：action 受理后 setInterval 3000ms 轮询
-  // getCloudOperation 到终态。真实推进定时器（fake timers 会与 waitFor 的
-  // interval 轮询冲突，见 web-v8-branch-lock-and-artifact 注记）。
+  // pollOperation polling (found in review :272): after the action is accepted, setInterval polls
+  // getCloudOperation every 3000ms until terminal state. Real timers are advanced (fake timers
+  // conflict with waitFor's interval polling, see the web-v8-branch-lock-and-artifact note).
   it('polls operation to terminal state and notifies', async () => {
     apiMock.cloudInstanceAction.mockResolvedValue({ id: 'op-1', kind: 'start', vendor_request_id: 'r1', status: 'pending', updated_at: '' })
     apiMock.getCloudOperation.mockResolvedValue({ id: 'op-1', kind: 'start', vendor_request_id: 'r1', status: 'succeeded', updated_at: '' })
@@ -213,7 +213,7 @@ describe('CloudInstancesPage', () => {
     await waitFor(() => expect(apiMock.cloudInstanceAction).toHaveBeenCalledWith('cloud-1', 'start', 'inst-1'))
     await new Promise((r) => setTimeout(r, 3400))
     await waitFor(() => expect(apiMock.getCloudOperation).toHaveBeenCalledWith('cloud-1', 'op-1'))
-    // 轮询出错不打断、无终态提示；下一轮重试直到终态
+    // poll errors do not interrupt and there is no terminal-state notice; the next round retries until terminal state
     expect(message.success).not.toHaveBeenCalledWith('操作已完成')
   }, 20000)
 

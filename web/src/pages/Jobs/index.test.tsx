@@ -5,14 +5,14 @@ import { message } from 'antd'
 import type { Job } from '@/services/jobs'
 import JobsPage from './index'
 
-// Jobs：全机执行台账（15s 轮询列表）+ 创建即执行弹窗 + 终态详情弹窗
+// Jobs: fleet-wide execution ledger (15s polling list) + run-on-create modal + terminal-state detail modal
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
 }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
 
-// PermGuard → usePerm → useUser：admin 全权限（jobs:read/write 可见）
+// PermGuard -> usePerm -> useUser: admin full permissions (jobs:read/write visible)
 vi.mock('@/contexts/useUser', () => ({
   useUser: () => ({
     user: {
@@ -45,7 +45,7 @@ const msgSuccess = vi.spyOn(message, 'success')
 const agents = [
   { id: 'a1', hostname: 'web-1', status: 'online', capabilities: [] },
   { id: 'a2', hostname: 'db-1', status: 'offline', capabilities: [] },
-  // 无 hostname：盖 agentOptions 里 a.hostname || a.id 兜底分支
+  // no hostname: covers the a.hostname || a.id fallback branch in agentOptions
   { id: 'a3', status: 'online', capabilities: [] },
 ]
 
@@ -90,7 +90,7 @@ const renderPage = (list: Job[] = jobs) => {
 
 const modalOk = () => document.querySelector('.ant-modal-footer .ant-btn-primary') as HTMLButtonElement
 
-// antd Select：点开下拉后按文本点选 body 挂载的 option
+// antd Select: open the dropdown then click the body-mounted option by text
 const pickOption = async (trigger: HTMLElement, label: string) => {
   fireEvent.mouseDown(trigger.querySelector('.ant-select-selector') as Element)
   const opt = await waitFor(() => {
@@ -110,17 +110,17 @@ describe('Jobs', () => {
     jobsMock.cancelJob.mockResolvedValue({ ...jobs[0], status: 'cancelled' })
   })
   afterEach(() => {
-    document.body.innerHTML = '' // Modal/下拉弹层挂 body，跨用例清理
+    document.body.innerHTML = '' // Modal/dropdown layers mount on body, clean across cases
   })
 
   it('台账渲染：状态标签、命令、结果入口', async () => {
     renderPage()
     expect(await screen.findByText('Job 执行')).toBeInTheDocument()
     await screen.findByText('uptime')
-    // 成功/失败标签都在
+    // both the success/failure tags are present
     expect(screen.getByText('成功')).toBeInTheDocument()
     expect(screen.getByText('失败')).toBeInTheDocument()
-    // 离线 agent 的执行记录目标照常展示
+    // execution record targeting an offline agent still shows normally
     expect(screen.getAllByText('a1').length).toBeGreaterThan(0)
   })
 
@@ -134,7 +134,7 @@ describe('Jobs', () => {
     fireEvent.click(await screen.findByText('执行命令'))
     await screen.findByText('执行命令', { selector: '.ant-modal-title' })
 
-    // 目标下拉：离线 agent 禁用
+    // target dropdown: offline agent disabled
     const selects = document.querySelectorAll('.ant-modal .ant-select')
     await pickOption(selects[0] as HTMLElement, 'web-1')
 
@@ -215,16 +215,16 @@ describe('Jobs', () => {
         actor: 'cui',
         status: 'running',
         createdAt: '2026-10-04T12:02:00Z',
-        startedAt: '2026-10-04T12:02:00Z', // 有开始无结束 → 耗时 '-'（|| 右值侧）
+        startedAt: '2026-10-04T12:02:00Z', // started without finished -> duration '-' (right side of ||)
       },
     ])
     expect(await screen.findByText('执行中')).toBeInTheDocument()
-    // running 行结果列给出取消入口（M2c：running 可撤，不再回退 '-'）
+    // the result column of a running row offers the cancel entry (M2c: running can be cancelled, no longer falls back to '-')
     const cancelBtn = await screen.findByText('取消')
     expect(cancelBtn).toBeInTheDocument()
-    // 命令列（无 parameters → '-'）、耗时列各一个回退
+    // command column (no parameters -> '-') and duration column, one fallback each
     expect(screen.getAllByText('-').length).toBe(2)
-    // running 非终态无「查看」入口
+    // running is non-terminal so there is no "view" entry
     expect(screen.queryByText('查看')).not.toBeInTheDocument()
   })
 
@@ -254,7 +254,7 @@ describe('Jobs', () => {
     fireEvent.change(document.querySelector('.ant-modal textarea') as HTMLTextAreaElement, {
       target: { value: 'uptime' },
     })
-    // InputNumber 清空 → form 值为 undefined → if (raw.timeout_s) 假侧
+    // InputNumber cleared -> form value undefined -> falsy side of if (raw.timeout_s)
     fireEvent.change(
       document.querySelector('.ant-modal input[role="spinbutton"]') as HTMLInputElement,
       { target: { value: '' } },
@@ -271,7 +271,7 @@ describe('Jobs', () => {
 
   it('失败详情：error 段落渲染与无输出回退（（无输出））', async () => {
     renderPage()
-    fireEvent.click((await screen.findAllByText('查看'))[1]) // job-2：error + 无 output
+    fireEvent.click((await screen.findAllByText('查看'))[1]) // job-2: error + no output
     expect(await screen.findByText('agent rejected')).toBeInTheDocument()
     expect(screen.getByText('（无输出）')).toBeInTheDocument()
   })
@@ -286,13 +286,13 @@ describe('Jobs', () => {
         status: 'failed',
         parameters: { command: 'df' },
         createdAt: '2026-10-04T12:03:00Z',
-        startedAt: '2026-10-04T12:03:00.9Z', // 5ms 亚秒 → 耗时走 ms 分支
+        startedAt: '2026-10-04T12:03:00.9Z', // 5ms sub-second -> duration takes the ms branch
         finishedAt: '2026-10-04T12:03:00.905Z',
       },
     ])
     expect(await screen.findByText('5ms')).toBeInTheDocument()
     fireEvent.click(screen.getByText('查看'))
-    // 详情弹窗：exitCode undefined → 退出码回退 '-'
+    // detail modal: exitCode undefined -> exit code falls back to '-'
     await waitFor(() => expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(1))
     expect(screen.getByText('退出码')).toBeInTheDocument()
   })
@@ -341,20 +341,20 @@ describe('Jobs', () => {
 
   it('弹窗关闭：创建取消与详情关闭都能退出', async () => {
     renderPage()
-    // 详情弹窗：footer 关闭（onCancel 与 footer 分支）——先做，避免两个
-    // modal root 并存（antd 关闭动画在 jsdom 不完成）干扰文本查询
+    // detail modal: footer close (onCancel and footer branches) -- do this first to avoid two
+    // modal roots coexisting (antd close animation never finishes in jsdom) and disturbing text queries
     fireEvent.click((await screen.findAllByText('查看'))[0])
     await screen.findByText('load average: 0.10')
-    // antd 对双汉字按钮自动插空格（关 闭），用正则兜住
+    // antd auto-inserts a space in two-CJK-char buttons (close), so cover it with a regex
     fireEvent.click(screen.getByText(/关\s*闭/))
     expect(await screen.findByText('Job 执行')).toBeInTheDocument()
 
-    // 再次打开，走右上角 X（onCancel 分支）
+    // open again, via the top-right X (onCancel branch)
     fireEvent.click((await screen.findAllByText('查看'))[0])
     await screen.findByText('load average: 0.10')
     fireEvent.click(document.querySelector('.ant-modal-close') as HTMLButtonElement)
 
-    // 创建弹窗：取消（onCancel 分支）
+    // create modal: cancel (onCancel branch)
     fireEvent.click(await screen.findByText('执行命令'))
     await screen.findByText('执行命令', { selector: '.ant-modal-title' })
     const cancelBtn = document.querySelector(

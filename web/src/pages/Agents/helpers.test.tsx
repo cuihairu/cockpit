@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Agent } from '@/types'
 import { getVirtDisplay, getRemoteServices, virtTypeConfig, statusConfig, isAgentExpired } from './helpers'
 
-// helpers：虚拟化显示映射与远程服务提取（纯逻辑）
+// helpers: virtualization display mapping and remote service extraction (pure logic)
 
 const baseAgent = (over: Partial<Agent>): Agent =>
   ({

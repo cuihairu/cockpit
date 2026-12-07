@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message } from 'antd'
 import UsersPage from './index'
 
-// Users：列表（自己 Tag/角色 Select 禁改）+ 新建 + 改角色 + 重置密码 + 删除
-// （Modal onOk 走 form.submit()——校验 reject 是 antd 常态，兜底吞掉）
+// Users: list (self Tag / role Select uneditable) + create + change role + reset password + delete
+// (Modal onOk goes through form.submit() -- a validation reject is normal antd behavior, swallowed by the fallback)
 
 const apiMock = vi.hoisted(() => ({
   listUsers: vi.fn(),
@@ -47,7 +47,7 @@ const renderPage = () => {
   )
 }
 
-// 首列 textContent 含用户名（Space 裸文本被拆分，精确 getByText 不可靠）
+// first column textContent contains the username (Space bare text is split apart, exact getByText is unreliable)
 const rowOf = (name: string) =>
   Array.from(document.querySelectorAll<HTMLTableRowElement>('tr.ant-table-row')).find(
     (tr) => tr.cells[0]?.textContent?.includes(name)) as HTMLTableRowElement
@@ -58,7 +58,7 @@ const modalOk = () =>
 const popconfirmOk = () =>
   document.querySelector('.ant-popover .ant-btn-primary') as HTMLButtonElement
 
-// rc-select option 无 title 属性，按 .ant-select-item-option 文本匹配
+// rc-select options have no title attribute, so match by .ant-select-item-option text
 const pickOption = async (label: string) => {
   const opt = await waitFor(() => {
     const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
@@ -69,7 +69,7 @@ const pickOption = async (label: string) => {
   fireEvent.click(opt)
 }
 
-// 操作列：第 1 个是重置密码（icon-only 无 accessible name），第 2 个是删除
+// action column: the 1st is reset password (icon-only, no accessible name), the 2nd is delete
 const resetPwdBtn = (name: string) =>
   within(rowOf(name)).getAllByRole('button')[0] as HTMLButtonElement
 const selfDeleteBtn = (name: string) =>
@@ -92,13 +92,13 @@ describe('Users', () => {
     apiMock.deleteUser.mockResolvedValue({})
   })
   afterEach(() => {
-    document.body.innerHTML = '' // Modal/Popconfirm 挂 body 的弹层跨用例清理
+    document.body.innerHTML = '' // clears Modal/Popconfirm overlays attached to body between cases
   })
 
   it('列表渲染：自己标记、TOTP 状态、创建时间', async () => {
     renderPage()
     expect(await screen.findByText('用户管理')).toBeInTheDocument()
-    await screen.findByText('alice') // 数据行渲染完成
+    await screen.findByText('alice') // data row rendering finished
     const self = rowOf('admin')
     expect(within(self).getByText('自己')).toBeInTheDocument()
     expect(within(self).getByText('已启用')).toBeInTheDocument()
@@ -131,7 +131,7 @@ describe('Users', () => {
     fireEvent.click(screen.getByRole('button', { name: /新建用户/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal')).toBeInTheDocument())
     await act(async () => {
-      fireEvent.click(modalOk()) // 空提交
+      fireEvent.click(modalOk()) // empty submit
     })
     expect(await screen.findByText('请输入用户名')).toBeInTheDocument()
     const textboxes = await screen.findAllByRole('textbox')
@@ -237,7 +237,7 @@ describe('Users', () => {
     const before = apiMock.listUsers.mock.calls.length
     fireEvent.click(document.querySelector('.anticon-reload')!.closest('button')!)
     await waitFor(() => expect(apiMock.listUsers.mock.calls.length).toBeGreaterThan(before))
-    // 新建弹窗取消（footer Cancel；测试未包 ConfigProvider 为英文文案）
+    // cancel the create dialog (footer Cancel; the test does not wrap ConfigProvider so the copy is English)
     fireEvent.click(screen.getByRole('button', { name: /新建用户/ }))
     await waitFor(() => expect(screen.getByText('邮箱（可选）')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /^Cancel$/ }))
@@ -248,7 +248,7 @@ describe('Users', () => {
     await screen.findByText('alice')
     fireEvent.click(resetPwdBtn('alice'))
     expect(await screen.findByText('重置 alice 的密码')).toBeInTheDocument()
-    // jsdom 下关弹窗动画不结束、标题被冻结，无法断言关闭——点 X 覆盖 onCancel 即可
+    // under jsdom the close animation never ends and the title stays frozen, so closing cannot be asserted -- clicking X covers onCancel
     fireEvent.click(document.querySelector('.ant-modal-close')!)
   })
 })

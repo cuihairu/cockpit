@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Stacks from './index'
 import type { Agent, StackView } from '@/types'
 
-// Stacks：列表（服务比例/离线/目录告警）、新建（模板填充/名称校验/502 终端弹窗）、
-// 详情抽屉（动作下发+任务终态、compose 草稿保存、日志过滤、历史时间线）、RBAC
+// Stacks: list (service ratio/offline/directory alert), create (template fill/name validation/502 terminal modal),
+// detail drawer (action dispatch + task final state, compose draft save, log filter, history timeline), RBAC
 
 const apiMock = vi.hoisted(() => ({
   getStacks: vi.fn(),
@@ -70,7 +70,7 @@ const renderPage = (stackList = stacks) => {
       'ag-1111111111112': { dir: '/data/stacks', dirWritable: true },
     },
   })
-  // GitBar：默认已接入且干净（不产生告警噪音，专项用例在 GitBar.test.tsx）
+  // GitBar: connected and clean by default (no alert noise; dedicated cases live in GitBar.test.tsx)
   apiMock.getStackGit.mockResolvedValue({
     enabled: true, remote: 'https://git.example/ops/stacks.git', branch: 'main',
     head: 'abc1234', remoteHead: 'abc1234', ahead: 0, behind: 0,
@@ -82,7 +82,7 @@ const stackRow = (cell: string) =>
   Array.from(document.querySelectorAll<HTMLTableRowElement>('tr.ant-table-row'))
     .find((tr) => tr.textContent?.includes(cell)) as HTMLTableRowElement
 
-// 模拟后端 502（axios.isAxiosError 依据 isAxiosError 标志）
+// simulate a backend 502 (axios.isAxiosError relies on the isAxiosError flag)
 const axios502 = (data: string) =>
   Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status: 502, data } })
 
@@ -104,7 +104,7 @@ describe('Stacks', () => {
     expect(screen.getByText('部分 Agent 的 stacks 目录异常')).toBeInTheDocument()
     expect(screen.getByText(/permission denied/)).toBeInTheDocument()
     expect(screen.getByText('共 3 个 Stack')).toBeInTheDocument()
-    // 离线 Stack 的详情按钮禁用
+    // detail button disabled for an offline Stack
     const detailBtn = within(stackRow('kuma')).getByRole('button', { name: /详\s*情/ }) as HTMLButtonElement
     expect(detailBtn.disabled).toBe(true)
   })
@@ -117,7 +117,7 @@ describe('Stacks', () => {
   it('Git drift 提示：已接入且本地改动时展示告警（P2 ①）', async () => {
     apiMock.getAgents.mockResolvedValue(agents)
     apiMock.getStacks.mockResolvedValue({ stacks, agentInfo: {} })
-    // drift mock 必须先于挂载就位（renderPage 会覆盖为干净态默认值）
+    // the drift mock must be in place before mounting (renderPage would overwrite it with the clean default)
     apiMock.getStackGit.mockResolvedValue({
       enabled: true, remote: 'https://git.example/ops/stacks.git', branch: 'main',
       head: 'abc1234', remoteHead: 'def5678', ahead: 0, behind: 0,
@@ -134,22 +134,22 @@ describe('Stacks', () => {
     expect(await screen.findByText('blog')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /新建 Stack/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('新建 Stack'))
-    // 空提交 → 三条必填
+    // empty submit -> three required-field errors
     fireEvent.click(document.querySelector('.ant-modal .ant-btn-primary')!)
     expect(await screen.findByText('请选择 Agent')).toBeInTheDocument()
-    // antd 两条必填消息可分批挂载，同步断言在慢机上先于名称消息渲染执行即炸
+    // antd's two required-field messages may mount in batches; a sync assert on a slow machine runs before the name message renders and blows up
     expect(await screen.findByText('请输入 Stack 名称')).toBeInTheDocument()
-    // 名称 pattern
+    // name pattern
     fireEvent.change(screen.getByLabelText('Stack 名称'), { target: { value: 'Bad Name!' } })
     fireEvent.click(document.querySelector('.ant-modal .ant-btn-primary')!)
     expect(await screen.findByText(/仅支持小写字母、数字/)).toBeInTheDocument()
     expect(apiMock.saveStackCompose).not.toHaveBeenCalled()
-    // 选 agent + 模板填充 compose
-    // rc-select 监听在 .ant-select-selector 上（父容器事件不冒泡给子），mouseDown 须打 selector
+    // pick agent + template fills compose
+    // rc-select listens on .ant-select-selector (parent events do not bubble to the child), mouseDown must hit the selector
     const openSelect = (ph: string) =>
       fireEvent.mouseDown(screen.getByText(ph).closest('.ant-select')!.querySelector('.ant-select-selector')!)
     openSelect('选择在线的 Docker Agent')
-    // option 文本在 .ant-select-item-option-content 子元素内（getByText 只看直接文本子节点）
+    // option text lives inside .ant-select-item-option-content child elements (getByText only sees direct text child nodes)
     fireEvent.click(await screen.findByText(/node-01 \(ag-/, { selector: '.ant-select-item-option-content' }))
     openSelect('选择模板或粘贴已有 compose.yml')
     fireEvent.click(await screen.findByText('WordPress 博客', { selector: '.ant-select-item-option-content' }))
@@ -227,13 +227,13 @@ describe('Stacks', () => {
     expect(await screen.findByText('Stack 详情 — blog')).toBeInTheDocument()
     expect(screen.getByText('在线')).toBeInTheDocument()
     expect(screen.getByText('2/2 运行中')).toBeInTheDocument()
-    // 服务表：state Tag 与 status 空值兜底（等 detail 数据渲染出行）
+    // service table: state Tag and status empty-value fallback (wait for detail data to render the rows)
     await screen.findByText('redis')
     const svcRow = Array.from(document.querySelectorAll('.ant-drawer tr.ant-table-row'))
       .find((tr) => tr.textContent?.includes('redis')) as HTMLTableRowElement
     expect(within(svcRow).getByText('exited')).toBeInTheDocument()
     expect(within(svcRow).getAllByText('-').length).toBeGreaterThanOrEqual(1)
-    // 日志跳转：带 service 的查询 + 终端内容
+    // log jump: query with service + terminal content
     fireEvent.click(within(svcRow).getByRole('button', { name: /日\s*志/ }))
     await waitFor(() => expect(apiMock.getStackLogs).toHaveBeenCalledWith(
       'ag-1111111111112', 'blog', { service: 'redis', tail: 200 }))
@@ -248,12 +248,12 @@ describe('Stacks', () => {
     expect(await screen.findByText('blog')).toBeInTheDocument()
     fireEvent.click(within(stackRow('blog')).getByRole('button', { name: /详\s*情/ }))
     await screen.findByText('2/2 运行中')
-    // icon 的 aria-label 拼进 accessible name（如 play-circle启动），按后缀匹配
+    // the icon's aria-label is appended into the accessible name (e.g. play-circle with the start label), matched by suffix
     fireEvent.click(screen.getByRole('button', { name: /启动$/ }))
     await waitFor(() => expect(apiMock.stackAction).toHaveBeenCalledWith('ag-1111111111112', 'blog', 'up'))
     await waitFor(() => expect(msgInfo).toHaveBeenCalledWith('启动任务已下发，正在执行...'))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('启动任务执行成功'))
-    // 任务结束刷新服务详情（初始 + refetch，具体次数受任务轮询时序影响）
+    // task completion refreshes the service detail (initial + refetch; exact count depends on task polling timing)
     await waitFor(() => expect(apiMock.getStackDetail.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 
@@ -270,7 +270,7 @@ describe('Stacks', () => {
     fireEvent.click(document.querySelector('.ant-popover .ant-btn-primary')!)
     await waitFor(() => expect(apiMock.deleteStack).toHaveBeenCalledWith('ag-1111111111112', 'blog'))
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('删除任务执行成功'))
-    // 抽屉自动关闭
+    // drawer closes automatically
     await waitFor(() => expect(screen.queryByText('Stack 详情 — blog')).not.toBeInTheDocument())
   })
 
@@ -287,13 +287,13 @@ describe('Stacks', () => {
     expect(await screen.findByText('Stack 详情 — blog')).toBeInTheDocument()
     fireEvent.click(screen.getByText('compose.yml'))
     const composeArea = await screen.findByDisplayValue(/image: nginx/)
-    // 路径可能拆多个文本节点，遍历抽屉内全部 typography 断言存在
+    // the path may be split across multiple text nodes; iterate all typography inside the drawer and assert presence
     await waitFor(() => {
       const texts = Array.from(document.querySelectorAll('.ant-drawer .ant-typography'))
         .map((e) => e.textContent ?? '')
       expect(texts.some((t) => t.includes('/data/stacks/blog/compose.yml'))).toBe(true)
     })
-    // 清空 → warning 拦截；填回并改 → 保存带 env
+    // clear -> warning blocks; refill and edit -> save carries env
     fireEvent.change(composeArea, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: /保存$/ }))
     await waitFor(() => expect(msgWarning).toHaveBeenCalledWith('compose.yml 内容不能为空'))
@@ -335,7 +335,7 @@ describe('Stacks', () => {
       expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('button', { name: /删除 Stack/ })).not.toBeInTheDocument()
-    // 读操作保留：刷新（列表与抽屉内均可能出现，只断存在）
+    // read operations kept: refresh (may appear both in the list and the drawer; just assert presence)
     expect(screen.getAllByRole('button', { name: /刷新$/ }).length).toBeGreaterThanOrEqual(1)
     fireEvent.click(screen.getByText('compose.yml'))
     await waitFor(() => expect(screen.queryByRole('button', { name: /保存$/ })).not.toBeInTheDocument())
@@ -359,16 +359,16 @@ describe('Stacks', () => {
     expect(await screen.findByText('blog')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /新建 Stack/ }))
     await waitFor(() => expect(document.querySelector('.ant-modal-title')?.textContent).toBe('新建 Stack'))
-    // 模板选中后清空（allowClear → onChange(undefined) 不填充）
+    // clear the template after selecting (allowClear -> onChange(undefined) fills nothing)
     const openSelect = (ph: string) =>
       fireEvent.mouseDown(screen.getByText(ph).closest('.ant-select')!.querySelector('.ant-select-selector')!)
     openSelect('选择模板或粘贴已有 compose.yml')
     fireEvent.click(await screen.findByText('Nginx 静态站', { selector: '.ant-select-item-option-content' }))
     const composeArea = document.querySelector('.ant-modal textarea') as HTMLTextAreaElement
     await waitFor(() => expect(composeArea.value).toContain('nginx:latest'))
-    // allowClear 的清除按钮在 mouseDown 触发 → onChange(undefined)：find 不命中则不填充
+    // allowClear's clear button fires on mouseDown -> onChange(undefined): if find misses, nothing is filled
     fireEvent.mouseDown(document.querySelector('.ant-modal .ant-select-clear')!)
-    // 取消（onCancel）关闭弹窗
+    // cancel (onCancel) closes the modal
     fireEvent.click(screen.getByRole('button', { name: /取\s*消/ }))
     const createModal = document.querySelector('.ant-modal')!
     await waitFor(() => expect(createModal.className).toContain('ant-zoom-leave-active'))
@@ -402,7 +402,7 @@ describe('Stacks', () => {
     apiMock.getStacks.mockResolvedValue({ stacks: [], agentInfo: {} })
     mount()
     expect(await screen.findByText('暂无 Stack，点击右上角「新建 Stack」开始部署应用')).toBeInTheDocument()
-    // 无 docker/docker-api 能力与 capabilities 缺失的 agent 都不入候选 → 新建禁用
+    // agents without docker/docker-api capability and agents missing capabilities are both excluded from candidates -> create disabled
     const createBtn = screen.getByRole('button', { name: /新建 Stack/ }) as HTMLButtonElement
     expect(createBtn.disabled).toBe(true)
     const before = apiMock.getStacks.mock.calls.length
@@ -415,7 +415,7 @@ describe('Stacks', () => {
     apiMock.getStacks.mockResolvedValue({
       stacks: [{ ...stacks[0], lastDeployedAt: 0 } as unknown as StackView],
       agentInfo: {
-        // dirWritable=false 且无 dirError：告警行不带括号原因
+        // dirWritable=false with no dirError: the alert row carries no parenthesized reason
         'ag-quiet': { dir: '/data/stacks', dirWritable: false },
       },
     })
@@ -427,7 +427,7 @@ describe('Stacks', () => {
     expect(screen.getByText('部分 Agent 的 stacks 目录异常')).toBeInTheDocument()
     const alert = screen.getByText('部分 Agent 的 stacks 目录异常').closest('.ant-alert')!
     expect(alert.textContent).toContain('目录 /data/stacks 不可写')
-    // 无 dirError：不带括号原因
+    // no dirError: no parenthesized reason
     expect(alert.textContent).not.toContain('（')
   })
 
@@ -438,7 +438,7 @@ describe('Stacks', () => {
     apiMock.getAgents.mockImplementation(() => new Promise((r) => { resolveAgents = r }))
     const { qc } = mount()
     expect(await screen.findByText('正在加载 Stack 列表...')).toBeInTheDocument()
-    // 先让 agents 载入（新建按钮解锁），再重查制造 isFetching 占位分支
+    // let agents load first (unlocks the create button), then re-query to trigger the isFetching placeholder branch
     resolveAgents(agents)
     await waitFor(() => expect((screen.getByRole('button', { name: /新建 Stack/ }) as HTMLButtonElement).disabled).toBe(false))
     resolveStacks({ stacks: [], agentInfo: {} })

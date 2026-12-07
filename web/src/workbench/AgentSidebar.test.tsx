@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import AgentSidebar from './AgentSidebar'
 import type { Agent } from '@/types'
 
-// AgentSidebar：服务器列表——搜索/刷新/选中/在线离线标识
+// AgentSidebar: server list -- search/refresh/selection/online-offline indicators
 
 const agent = (overrides: Partial<Agent> = {}): Agent => ({
   id: 'ag1', hostname: 'web-01', ip: '10.0.0.1', status: 'online', lastSeen: 0,
@@ -45,7 +45,7 @@ describe('AgentSidebar', () => {
     expect(screen.getByText('ag1')).toBeInTheDocument()
     expect(screen.getByText('离线')).toBeInTheDocument()
     expect(screen.getAllByText('-').length).toBe(1) // ip
-    expect(screen.getByText('- / -')).toBeInTheDocument() // region/zone 合并文本
+    expect(screen.getByText('- / -')).toBeInTheDocument() // merged region/zone text
   })
 
   it('输入搜索词回调 onQueryChange；点刷新回调 onRefresh', () => {
@@ -88,10 +88,10 @@ describe('AgentSidebar', () => {
       />,
     )
     const items = Array.from(container.querySelectorAll('.ant-list-item')) as HTMLElement[]
-    // jsdom 31（cssstyle v5）把 background: 'transparent' 序列化为 'none'，
-    // 断言改用高亮色本身判等：选中项 = 高亮色，未选项 ≠ 高亮色
-    expect(items[1].style.background).toBe('rgba(22, 93, 255, 0.06)') // ag2 选中高亮
-    expect(items[0].style.background).not.toBe('rgba(22, 93, 255, 0.06)') // ag1 未选不高亮
+    // jsdom 31 (cssstyle v5) serializes background: 'transparent' as 'none',
+    // so assertions compare the highlight color itself: selected = highlight color, unselected != highlight color
+    expect(items[1].style.background).toBe('rgba(22, 93, 255, 0.06)') // ag2 selected and highlighted
+    expect(items[0].style.background).not.toBe('rgba(22, 93, 255, 0.06)') // ag1 unselected, not highlighted
     fireEvent.click(items[0])
     expect(onSelect).toHaveBeenCalledWith('ag1')
   })

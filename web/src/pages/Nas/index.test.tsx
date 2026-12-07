@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Nas from './index'
 import type { Agent } from '@/types'
 
-// Nas（存储观测）：nasAgents 过滤 / 三表聚合与池排序 / 告警分档（error/warning）/
-// 容量高亮 / 巡检配置保存 / 单主机 Collapse 面板分支
+// Nas (storage observation): nasAgents filter / three-table aggregation and pool ordering / alert tiers (error/warning) /
+// capacity highlight / inspection config save / single-host Collapse panel branch
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -33,7 +33,7 @@ const mkAgent = (id: string, hostname: string, nas = true): Agent =>
 
 const agents = [mkAgent('ag-1', 'web-01'), mkAgent('ag-2', 'db-01'), mkAgent('ag-3', 'nas-x', false)]
 
-// ag-1：failed 池（带 detail）+ healthy 池 + 超阈值挂载 + SMB 共享；ag-2：degraded 池
+// ag-1: failed pool (with detail) + healthy pool + over-threshold mount + SMB share; ag-2: degraded pool
 const statusOf = (agentId: string) => {
   if (agentId === 'ag-1') {
     return {
@@ -44,7 +44,7 @@ const statusOf = (agentId: string) => {
         { name: 'tank', kind: 'zfs' as const, state: 'failed' as const, totalGB: 2048, detail: 'one or more devices faulted' },
       ],
       mounts: [
-        { device: '/dev/md0', mountPath: '/data', fsType: 'ext4', totalGB: 500, usedGB: 470 }, // 94% 超 80
+        { device: '/dev/md0', mountPath: '/data', fsType: 'ext4', totalGB: 500, usedGB: 470 }, // 94% over 80
       ],
       shares: [
         { protocol: 'smb' as const, name: 'media', path: '/srv/media', comment: '媒体', hosts: 'all' },
@@ -93,20 +93,20 @@ describe('Nas', () => {
   it('总览：failed 池排前、error 告警、三表聚合与主机列', async () => {
     renderPage()
     expect(await screen.findByText('tank')).toBeInTheDocument()
-    // severity：ag-1 failed(0) → ag-2 degraded(1) → ag-1 healthy(3)
+    // severity: ag-1 failed(0) -> ag-2 degraded(1) -> ag-1 healthy(3)
     expect(rowOf('tank')).toBe(document.querySelector('tr.ant-table-row'))
     expect(screen.getByText('1 个存储池故障，数据访问可能中断，请立即检查')).toBeInTheDocument()
-    // 徽标与格式化：故障/健康、TB 档容量、成员盘顿号连接
+    // Badge and formatting: failed/healthy, TB-tier capacity, member disks joined by the ideographic comma
     expect(screen.getByText('故障')).toBeInTheDocument()
     expect(screen.getByText('健康')).toBeInTheDocument()
     expect(screen.getByText('2.0 TB')).toBeInTheDocument()
     expect(screen.getByText('sda、sdb')).toBeInTheDocument()
-    // 挂载点容量卡 + 网络共享卡
+    // Mount point capacity card + network share card
     expect(screen.getByText('挂载点容量')).toBeInTheDocument()
     expect(rowOf('/data').textContent).toContain('94%')
     expect(screen.getByText('SMB')).toBeInTheDocument()
     expect(screen.getByText('网络共享')).toBeInTheDocument()
-    // 总览行带主机列，网络 NAS host 拼接「agent · 设备」
+    // Overview row carries a host column; network NAS host concatenates "agent - device"
     expect(screen.getByText('db-01 · truenas-box')).toBeInTheDocument()
   })
 
@@ -118,9 +118,9 @@ describe('Nas', () => {
       mounts: [{ device: '/dev/sda1', mountPath: '/', fsType: 'ext4', totalGB: 100, usedGB: 85 }],
       shares: [],
     }))
-    // 两台 nas 主机各一枚超限挂载 → 2 个
+    // two nas hosts each with one over-limit mount -> 2 of them
     expect(await screen.findByText('2 个挂载点容量超过 80%')).toBeInTheDocument()
-    // 无共享：网络共享卡不渲染
+    // no shares: network share card not rendered
     expect(screen.queryByText('网络共享')).toBeNull()
   })
 
@@ -138,7 +138,7 @@ describe('Nas', () => {
     await act(async () => {
       fireEvent.click(sw)
     })
-    // 两个 InputNumber：分钟与容量阈值
+    // two InputNumber fields: minutes and capacity threshold
     const minuteInput = document.querySelector('.ant-input-number input') as HTMLInputElement
     await waitFor(() => expect(minuteInput).toBeTruthy())
     fireEvent.change(minuteInput, { target: { value: '30' } })
@@ -168,7 +168,7 @@ describe('Nas', () => {
     expect(await screen.findByText('未发现可观测的存储（mdadm/ZFS/LVM/SMB/NFS 均无数据）')).toBeInTheDocument()
   })
 
-  // ---- 巡检校验 / 保存分支 ----
+  // ---- inspection validation / save branches ----
 
   const renderWithCfg = (cfg: unknown) => {
     apiMock.getAgents.mockResolvedValue(agents)
@@ -182,7 +182,7 @@ describe('Nas', () => {
     )
   }
 
-  // Switch 的 loading={!scanCfg} 会吞点击——等配置落地
+  // Switch's loading={!scanCfg} swallows clicks - wait for the config to land
   const waitForCfg = async () => {
     const sw = await screen.findByRole('switch')
     await waitFor(() => expect(sw).not.toHaveClass('ant-switch-loading'))
@@ -190,7 +190,7 @@ describe('Nas', () => {
   }
 
   it('服务端已开巡检但间隔过小：保存触发间隔校验告警', async () => {
-    // scan_interval_seconds=60 → 派生 minutes=1 <5
+    // scan_interval_seconds=60 -> derived minutes=1 <5
     renderWithCfg({ scan_interval_seconds: 60, usage_warn_percent: 80, usageMin: 50, usageMax: 99 })
     const sw = await screen.findByRole('switch')
     await waitFor(() => expect(sw).not.toHaveClass('ant-switch-loading'))
@@ -203,7 +203,7 @@ describe('Nas', () => {
   })
 
   it('容量阈值越界：带 min/max 与缺省 min/max 两种配置均拦截', async () => {
-    // A：服务端带 min/max 且已存阈值低于下限
+    // A: server supplies min/max and the stored threshold is below the floor
     renderWithCfg({ scan_interval_seconds: 0, usage_warn_percent: 40, usageMin: 50, usageMax: 99 })
     await waitForCfg()
     await act(async () => {
@@ -223,15 +223,15 @@ describe('Nas', () => {
   })
 
   it('关闭态保存 0 秒；配置缺省字段时条件两侧 ?? 兜底走完；保存失败报错', async () => {
-    renderWithCfg({ scan_interval_seconds: 0 }) // usageMin/Max/usage_warn_percent 均缺省
+    renderWithCfg({ scan_interval_seconds: 0 }) // usageMin/Max/usage_warn_percent all defaulted
     await waitForCfg()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     })
-    // scanOn=false → seconds=0；warnPct=80 落在兜底 50～99 内
+    // scanOn=false -> seconds=0; warnPct=80 falls within the fallback 50-99
     await waitFor(() => expect(apiMock.putNASConfig).toHaveBeenCalledWith(0, 80))
     expect(msgSuccess).toHaveBeenCalledWith('巡检设置已保存')
-    // 失败分支
+    // failure branch
     apiMock.putNASConfig.mockRejectedValue(new Error('boom'))
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
@@ -249,19 +249,19 @@ describe('Nas', () => {
       if (!el) throw new Error('input not rendered')
       return el
     })
-    // 3600s → 60 分钟派生显示
+    // 3600s -> 60 minutes derived display
     expect(minuteInput.value).toBe('60')
-    fireEvent.change(minuteInput, { target: { value: '45' } }) // v ?? 30 左侧
-    fireEvent.change(minuteInput, { target: { value: '' } }) // v ?? 30 右侧（回落 30）
+    fireEvent.change(minuteInput, { target: { value: '45' } }) // left side of v ?? 30
+    fireEvent.change(minuteInput, { target: { value: '' } }) // right side of v ?? 30 (falls back to 30)
     const pctInput = document.querySelectorAll('.ant-input-number input')[1] as HTMLInputElement
-    fireEvent.change(pctInput, { target: { value: '' } }) // v ?? 80 右侧
+    fireEvent.change(pctInput, { target: { value: '' } }) // right side of v ?? 80
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     })
     await waitFor(() => expect(apiMock.putNASConfig).toHaveBeenCalledWith(1800, 80))
   })
 
-  // ---- 渲染分支边界 ----
+  // ---- render branch boundaries ----
 
   it('池状态/类型与共享协议未知值回落；降级-only 出 warning 拼接文案', async () => {
     renderPage(() => Promise.resolve({
@@ -276,12 +276,12 @@ describe('Nas', () => {
       shares: [{ protocol: 'webdav' as never, name: 's1', path: '/s1', comment: '', hosts: '' }],
     }))
     expect((await screen.findAllByRole('cell', { name: 'u0' })).length).toBeGreaterThanOrEqual(1)
-    // unknown 状态（severity 2）与 KIND_LABEL 缺省回落
+    // unknown state (severity 2) and KIND_LABEL default fallback
     expect(screen.getAllByText('未知').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('ceph').length).toBeGreaterThanOrEqual(2)
-    // resync → 降级/同步中计入 degraded 文案
+    // resync counts as degraded/syncing in the degraded wording
     expect(screen.getByText('2 个存储池降级/同步中')).toBeInTheDocument()
-    // 未知协议回落原值；说明/允许主机空串 → —
+    // unknown protocol falls back to the raw value; empty comment/allowed hosts -> —
     expect(screen.getAllByText('webdav').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)
   })
@@ -292,16 +292,16 @@ describe('Nas', () => {
       source: 'linux',
       pools: [{ name: 'p0', kind: 'lvm' as const, state: 'healthy' as const }],
       mounts: [
-        { device: '/dev/a', mountPath: '/a', fsType: 'ext4' }, // 无 totalGB → —
-        { device: '/dev/b', mountPath: '/b', fsType: 'ext4', totalGB: 100 }, // 无 usedGB → 0%
-        { device: '/dev/c', mountPath: '/c', fsType: 'ext4', totalGB: 100, usedGB: 10 }, // 10% 未超阈值
+        { device: '/dev/a', mountPath: '/a', fsType: 'ext4' }, // no totalGB -> —
+        { device: '/dev/b', mountPath: '/b', fsType: 'ext4', totalGB: 100 }, // no usedGB -> 0%
+        { device: '/dev/c', mountPath: '/c', fsType: 'ext4', totalGB: 100, usedGB: 10 }, // 10% under threshold
       ],
       shares: [],
     }))
     expect((await screen.findAllByRole('cell', { name: '/a' })).length).toBeGreaterThanOrEqual(1)
     expect(rowOf('/b').textContent).toContain('0%（—）')
     expect(rowOf('/c').textContent).toContain('10%')
-    // 无超阈值挂载 → 不出容量告警（仅 healthy 池）
+    // no over-threshold mount -> no capacity alert (only a healthy pool)
     expect(screen.queryByText(/挂载点容量超过/)).toBeNull()
   })
 
@@ -311,7 +311,7 @@ describe('Nas', () => {
         ? {
             available: true,
             source: 'linux',
-            // pools/mounts/shares 均缺省 → ?? [] 兜底
+            // pools/mounts/shares all defaulted -> ?? [] fallback
           }
         : {
             available: true,
@@ -322,12 +322,12 @@ describe('Nas', () => {
           },
     ))
     expect(await screen.findByText('vp')).toBeInTheDocument()
-    // ag-2 面板：三段（含 ShareTable showAgent=false 分支），面板与总览各一份
+    // ag-2 panel: three sections (including the ShareTable showAgent=false branch), one copy in panel and one in overview
     fireEvent.click(panelHeader('db-01'))
     await waitFor(() => expect(screen.getAllByText('/exp').length).toBeGreaterThanOrEqual(2))
     expect(screen.getAllByText('NFS').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('/v').length).toBeGreaterThanOrEqual(2)
-    // ag-1 面板：pools/mounts/shares 缺省 → 两空表 + 无共享卡
+    // ag-1 panel: pools/mounts/shares defaulted -> two empty tables + no share card
     fireEvent.click(panelHeader('web-01'))
     expect(await screen.findByText('未发现挂载点')).toBeInTheDocument()
     expect(screen.getAllByText('未发现存储池').length).toBeGreaterThanOrEqual(1)
@@ -340,7 +340,7 @@ describe('Nas', () => {
       lastSeen: '0',
       capabilities: [{ type: 'nas' }],
     } as unknown as Agent
-    // capabilities 字段缺省 → 过滤处 ?? [] 兜底（被过滤掉）
+    // capabilities field defaulted -> ?? [] fallback at the filter (gets filtered out)
     const noCaps = { id: 'ag-nocaps', hostname: 'nocaps', ip: '8.8.8.8', status: 'online', lastSeen: '0' } as unknown as Agent
     apiMock.getAgents.mockResolvedValue([ghost, noCaps])
     apiMock.getNASConfig.mockResolvedValue({ scan_interval_seconds: 0 })
@@ -359,10 +359,10 @@ describe('Nas', () => {
         <Nas />
       </QueryClientProvider>,
     )
-    // host 非空 → 「 · 设备」拼接（agent 兜底 ''）；无 host → agent ?? ''
+    // non-empty host -> " - device" concatenation (agent fallback ''); no host -> agent ?? ''
     expect(await screen.findByText('· net-disk')).toBeInTheDocument()
     expect(screen.getByText('g2')).toBeInTheDocument()
-    // 同 severity 两池触发 localeCompare 两侧 agent 兜底
+    // two pools at the same severity trigger the agent fallback on both sides of localeCompare
     expect(document.querySelectorAll('tr.ant-table-row').length).toBe(2)
     expect(apiMock.getNASStatus).not.toHaveBeenCalledWith('ag-nocaps')
   })

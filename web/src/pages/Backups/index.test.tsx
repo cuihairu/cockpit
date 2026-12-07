@@ -5,8 +5,8 @@ import { message } from 'antd'
 import Backups from './index'
 import type { Agent, BackupConfig } from '@/types'
 
-// Backups：配置表（计划标签/源截断/状态 Tag）、历史与文件抽屉、恢复双阶段
-// （表单校验→任务视图轮询）、新建/编辑表单、ServerBackupCard 集成、RBAC
+// Backups: config table (schedule labels/source truncation/status Tag), history and file drawer, two-phase restore
+// (form validation -> task view polling), create/edit form, ServerBackupCard integration, RBAC
 
 const apiMock = vi.hoisted(() => ({
   getAgents: vi.fn(),
@@ -35,8 +35,8 @@ vi.mock('@/services/api', () => ({ api: apiMock }))
 let canWrite = true
 vi.mock('@/hooks/usePerm', () => ({ usePerm: () => canWrite }))
 
-// message 返回 MessageType（PromiseLike），被 React Query 的 await onSuccess 链住
-// 会推迟 onSettled——统一 mockReturnValue(undefined) 让回调链同步走完
+// message returns MessageType (PromiseLike), chained by React Query's await onSuccess
+// which defers onSettled; mockReturnValue(undefined) uniformly lets the callback chain finish synchronously
 const msgSuccess = vi.spyOn(message, 'success')
 const msgError = vi.spyOn(message, 'error')
 const msgWarning = vi.spyOn(message, 'warning')
@@ -46,7 +46,7 @@ const agents = [
     status: 'online', lastSeen: '0', capabilities: [] },
   { id: 'ag-2', hostname: 'off-02', ip: '10.0.0.2', region: 'cn', zone: 'z1',
     status: 'offline', lastSeen: '0', capabilities: [] },
-  // hostname 空 → agentOptions 标签回落 id
+  // empty hostname -> agentOptions label falls back to id
   { id: 'ag-3', hostname: '', ip: '10.0.0.3', region: 'cn', zone: 'z1',
     status: 'online', lastSeen: '0', capabilities: [] },
 ] as unknown as Agent[]
@@ -57,10 +57,10 @@ const configs = [
     retention: 7, enabled: true, last_status: 'success', last_run_at: 1759000000 },
   { id: 2, agent_id: 'ag-2', name: 'db', sources: ['/data'], dest_dir: '/backup', remote_dest: '',
     pre_hook: '', schedule: 'every:6h', retention: 0, enabled: false, last_status: 'running', last_run_at: 0 },
-  // remote_dest/pre_hook 为 null → openEdit 的 ?? '' 兜底
+  // remote_dest/pre_hook null -> openEdit ?? '' fallback
   { id: 3, agent_id: 'ag-1', name: 'logs', sources: ['/var/log'], dest_dir: '/backup2', remote_dest: null,
     pre_hook: null, schedule: 'manual', retention: 3, enabled: true, last_status: '', last_run_at: 0 },
-  // 未知计划原样展示；last_status failed/timeout 走 statusTag 兄弟 case
+  // unknown schedule rendered as-is; last_status failed/timeout covered by statusTag sibling cases
   { id: 4, agent_id: 'ag-3', name: 'mix', sources: ['/a'], dest_dir: '/b', remote_dest: '',
     pre_hook: '', schedule: 'weekly@mon', retention: 1, enabled: true, last_status: 'failed', last_run_at: 1 },
   { id: 5, agent_id: 'ag-1', name: 'odd', sources: ['/c'], dest_dir: '/d', remote_dest: '',
@@ -76,7 +76,7 @@ const runs = [
     startedAt: 0, finishedAt: 0, error: '' },
 ]
 
-// 运行中（触发历史轮询分支）+ 推送失败无 remoteError（Tooltip 默认文案）
+// running (triggers history polling branch) + push-failed without remoteError (Tooltip default text)
 const runsLive = [
   { id: 9, status: 'running', file: 'live.tar.gz', size: 0, remoteStatus: 'push-failed', remoteError: '',
     startedAt: 1759002000, finishedAt: 0, error: '' },
@@ -112,7 +112,7 @@ const renderPage = (
 }
 
 const cfgRow = (cell: string) =>
-  // 配置表在第一个 Card 内，避免与文件表/ServerBackupCard 表串行
+  // config table lives in the first Card, avoids mixing with the file table/ServerBackupCard table
   Array.from(document.querySelectorAll<HTMLTableRowElement>('.ant-card tr.ant-table-row'))
     .find((tr) => tr.textContent?.includes(cell)) as HTMLTableRowElement
 
@@ -126,7 +126,7 @@ const textBtnIn = (row: HTMLTableRowElement, label: string) =>
     return t.includes(label) && !!b.querySelector('.anticon')
   })
 
-// 纯 icon 按钮（编辑/删除）
+// icon-only buttons (edit/delete)
 const iconBtnIn = (row: HTMLTableRowElement, iconClass: string) =>
   row.querySelector(`button .${iconClass}`)?.closest('button') as HTMLButtonElement | null
 
@@ -147,8 +147,8 @@ const radioOf = (label: string) =>
   Array.from(document.querySelectorAll<HTMLLabelElement>('label.ant-radio-button-wrapper'))
     .find((l) => l.textContent === label)!
 
-// tags 模式 Select：第 2 个 selection-search-input 是「源路径」（第 1 个是 Agent）。
-// jsdom 的 KeyboardEvent 无 which/keyCode，须显式补上；change+blur 也能落 tag
+// tags-mode Select: the 2nd selection-search-input is the source paths one (the 1st is Agent).
+// jsdom KeyboardEvent lacks which/keyCode, must supply them explicitly; change+blur also commits the tag
 const addSourceTag = (text: string) => {
   const srcInput = document.querySelectorAll<HTMLInputElement>(
     '.ant-modal .ant-select-selection-search-input')[1]
@@ -193,7 +193,7 @@ describe('Backups', () => {
     expect(screen.getByText('每日 03:00')).toBeInTheDocument()
     expect(screen.getByText('每 6 小时')).toBeInTheDocument()
     expect(screen.getByText('手动')).toBeInTheDocument()
-    // 未知计划原样展示（scheduleLabel 兜底）
+    // unknown schedule rendered as-is (scheduleLabel fallback)
     expect(screen.getByText('weekly@mon')).toBeInTheDocument()
     expect(screen.getByText('raw-sched')).toBeInTheDocument()
     expect(screen.getByText('+1')).toBeInTheDocument()
@@ -203,11 +203,11 @@ describe('Backups', () => {
     expect(screen.getByText('运行中')).toBeInTheDocument()
     expect(screen.getByText('未运行')).toBeInTheDocument()
     expect(screen.getByText('已停用')).toBeInTheDocument()
-    // statusTag 的 failed/timeout 兄弟 case 都渲染「失败」
+    // statusTag failed/timeout sibling cases both render the failure tag
     expect(screen.getAllByText('失败')).toHaveLength(2)
-    // 运行中的配置禁用「运行」按钮
+    // running config disables the run button
     expect((textBtnIn(cfgRow('db'), '运行') as HTMLButtonElement).disabled).toBe(true)
-    // 面板数据库卡片（ServerBackupCard 真实渲染）
+    // panel database card (ServerBackupCard rendered for real)
     expect(screen.getByText('面板数据库')).toBeInTheDocument()
     expect(screen.getByText('立即备份')).toBeInTheDocument()
   })
@@ -219,10 +219,10 @@ describe('Backups', () => {
     } as unknown as BackupConfig
     renderPage([broken])
     expect(await screen.findByText('broken')).toBeInTheDocument()
-    // 伪装成「无来源」的静默空清单不得出现；显式错误 Tag 必须渲染
+    // a silent empty list disguised as "no sources" must not appear; the explicit error Tag must render
     expect(screen.getByText('源路径损坏')).toBeInTheDocument()
     expect(screen.queryByText('+1')).not.toBeInTheDocument()
-    // Tooltip 暴露原始错误
+    // Tooltip exposes the raw error
     fireEvent.mouseEnter(screen.getByText('源路径损坏'))
     expect(await screen.findByText(broken.sources_err!)).toBeInTheDocument()
   })
@@ -270,7 +270,7 @@ describe('Backups', () => {
     expect(screen.getByText('推送失败')).toBeInTheDocument()
     expect(screen.getByText('超时')).toBeInTheDocument()
     expect(screen.getByText('tar: exited with status 2')).toBeInTheDocument()
-    // 未启用异地推送 + 空时间兜底
+    // remote push not enabled + empty time fallback
     const r2 = Array.from(document.querySelectorAll<HTMLTableRowElement>('.ant-drawer tr.ant-table-row'))
       .find((tr) => tr.textContent?.includes('tar: exited'))!
     expect(within(r2).getAllByText('—').length).toBeGreaterThanOrEqual(2)
@@ -281,7 +281,7 @@ describe('Backups', () => {
     expect(await screen.findByText('etc')).toBeInTheDocument()
     fireEvent.click(textBtnIn(cfgRow('etc'), '历史')!)
     expect(await screen.findByText('运行历史：etc')).toBeInTheDocument()
-    // 运行中行 → 状态列 Tag + refetchInterval 返回 5000
+    // running row -> status column Tag + refetchInterval returns 5000
     await screen.findByText('live.tar.gz')
     const row = drawerRow('live.tar.gz')!
     expect(within(row).getByText('运行中')).toBeInTheDocument()
@@ -305,7 +305,7 @@ describe('Backups', () => {
     expect(await screen.findByText(/共 2 个备份包/)).toBeInTheDocument()
     expect(await screen.findByText('etc-20260914-030000.tar.gz')).toBeInTheDocument()
     expect(screen.getByText('2.0 MB')).toBeInTheDocument()
-    // mtime 0 兜底 —
+    // mtime 0 fallback —
     const rows = await filesRows()
     expect(within(rows[1]).getByText('—')).toBeInTheDocument()
     expect(within(rows[0]).getByRole('button', { name: /补\s*传/ })).toBeInTheDocument()
@@ -314,9 +314,9 @@ describe('Backups', () => {
   it('文件抽屉：无异地目标不出补传；空文件列表出 Empty', async () => {
     renderPage()
     expect(await screen.findByText('etc')).toBeInTheDocument()
-    // 覆盖 getBackupFiles（renderPage 里已 set，须在其后覆盖）
+    // override getBackupFiles (already set inside renderPage, must override after it)
     apiMock.getBackupFiles.mockResolvedValue({ files: [] })
-    // logs 未配 remote_dest → 行宽走 190 分支、无「补传」
+    // logs has no remote_dest -> row layout takes the 190 branch, no sync-back button
     fireEvent.click(textBtnIn(cfgRow('logs'), '文件')!)
     expect(await screen.findByText('备份文件：/backup2')).toBeInTheDocument()
     expect(await screen.findByText('目标目录暂无备份包（目录不存在或为空）')).toBeInTheDocument()
@@ -371,7 +371,7 @@ describe('Backups', () => {
     fireEvent.click(iconBtnIn(rows[0], 'anticon-delete')!)
     fireEvent.click(popconfirmOk())
     await waitFor(() => expect(apiMock.deleteBackupFile).toHaveBeenCalledWith(1, 'etc-20260914-030000.tar.gz'))
-    // 先关抽屉（filesFor → null）再落库：onSuccess 里的 filesFor 空判走短路
+    // close the drawer first (filesFor -> null) then settle: the filesFor empty check in onSuccess short-circuits
     fireEvent.click(document.querySelector('.ant-drawer-close')!)
     resolveDelete({})
     await waitFor(() => expect(msgSuccess).toHaveBeenCalledWith('备份文件已删除'))
@@ -387,7 +387,7 @@ describe('Backups', () => {
     fireEvent.click(within(drawerRow('etc-20260914')).getByRole('button', { name: /恢\s*复/ }))
     expect(await screen.findByText('恢复备份：etc-20260914-030000.tar.gz')).toBeInTheDocument()
     expect(screen.getByText(/恢复到独立目录，不会覆盖任何现有数据/)).toBeInTheDocument()
-    // 非绝对路径 + 文件名不匹配 → 两条校验错误
+    // non-absolute path + filename mismatch -> two validation errors
     const inputs = document.querySelectorAll('.ant-modal input')
     fireEvent.change(inputs[0], { target: { value: 'relative/dir' } })
     fireEvent.change(inputs[1], { target: { value: 'wrong-name' } })
@@ -395,7 +395,7 @@ describe('Backups', () => {
     expect(await screen.findByText('必须是 Agent 主机上的绝对路径')).toBeInTheDocument()
     expect(await screen.findByText('输入与备份文件名不一致')).toBeInTheDocument()
     expect(apiMock.restoreBackup).not.toHaveBeenCalled()
-    // 合法提交 → 下发 → 任务视图
+    // valid submit -> dispatch -> task view
     fireEvent.change(inputs[0], { target: { value: '/tmp/restore-etc' } })
     fireEvent.change(inputs[1], { target: { value: 'etc-20260914-030000.tar.gz' } })
     fireEvent.click(screen.getByRole('button', { name: /开始恢复/ }))
@@ -404,7 +404,7 @@ describe('Backups', () => {
     expect(await screen.findByText('恢复成功')).toBeInTheDocument()
     expect(screen.getByText('restore done')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /完\s*成/ })).toBeInTheDocument()
-    // 点「完成」→ restoreTarget 清空但 restoreTaskId 仍在：标题 ?? '' 兜底
+    // clicking finish clears restoreTarget but restoreTaskId remains: title ?? '' fallback
     fireEvent.click(screen.getByRole('button', { name: /完\s*成/ }))
     expect(apiMock.restoreBackup).toHaveBeenCalled()
   })
@@ -416,9 +416,9 @@ describe('Backups', () => {
     await filesRows()
     fireEvent.click(within(drawerRow('etc-20260914')).getByRole('button', { name: /恢\s*复/ }))
     await screen.findByText('恢复备份：etc-20260914-030000.tar.gz')
-    // 底部「取消」按钮走独立 onClick
+    // the footer cancel button uses its own onClick
     fireEvent.click(screen.getByRole('button', { name: /^取\s*消$/ }))
-    // 重开后点 X → onCancel（任务非 running 不告警）
+    // reopen then click X -> onCancel (no warning when task is not running)
     await waitFor(() => expect(apiMock.restoreBackup).not.toHaveBeenCalled())
     fireEvent.click(within(drawerRow('etc-20260914')).getByRole('button', { name: /恢\s*复/ }))
     await screen.findByText('恢复备份：etc-20260914-030000.tar.gz')
@@ -434,14 +434,14 @@ describe('Backups', () => {
     await filesRows()
     fireEvent.click(within(drawerRow('etc-20260914')).getByRole('button', { name: /恢\s*复/ }))
     await screen.findByText('恢复备份：etc-20260914-030000.tar.gz')
-    // 取消 → restoreTarget 清空；jsdom 无 transitionend，Modal 停在 leave、
-    // footer 按钮仍挂载（真实浏览器里关闭动画的几百 ms 内同样可点）
+    // cancel -> restoreTarget cleared; jsdom has no transitionend, Modal stays mid-leave,
+    // footer buttons still mounted (equally clickable during the close animation in a real browser)
     fireEvent.click(screen.getByRole('button', { name: /^取\s*消$/ }))
     const okBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.ant-modal-footer button'))
       .find((b) => (b.textContent || '').includes('开始恢复'))!
     expect(okBtn).toBeTruthy()
     fireEvent.click(okBtn)
-    // !restoreTarget 防御短路：不下发任务、无成功提示
+    // !restoreTarget guard short-circuits: no task dispatch, no success toast
     expect(apiMock.restoreBackup).not.toHaveBeenCalled()
     expect(msgSuccess).not.toHaveBeenCalledWith('恢复任务已下发')
   })
@@ -460,14 +460,14 @@ describe('Backups', () => {
       fireEvent.change(inputs[0], { target: { value: '/tmp/restore-run' } })
       fireEvent.change(inputs[1], { target: { value: 'etc-20260914-030000.tar.gz' } })
       fireEvent.click(screen.getByRole('button', { name: /开始恢复/ }))
-      // 先出「解包中…」占位，等任务查询回来再出日志
+      // the unpacking placeholder shows first, the log appears once the task query returns
       expect(await screen.findByText('解包中…')).toBeInTheDocument()
       expect(await screen.findByText('unpacking…')).toBeInTheDocument()
     }
     await openRestore()
     expect(screen.getByRole('button', { name: /后台运行，关闭/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /后台运行，关闭/ }))
-    // 再来一轮：运行中点 X → 告警后关闭
+    // another round: click X while running -> warning then close
     await waitFor(() => expect(apiMock.getBackupTask).toHaveBeenCalled())
     await openRestore()
     fireEvent.click(document.querySelector('.ant-modal-close')!)
@@ -516,7 +516,7 @@ describe('Backups', () => {
     expect(await screen.findByText('请选择 Agent')).toBeInTheDocument()
     expect(await screen.findByText('请输入备份名')).toBeInTheDocument()
     expect(await screen.findByText('至少一个绝对路径')).toBeInTheDocument()
-    // 备份名 pattern
+    // backup name pattern
     const nameInput = screen.getByLabelText('备份名') as HTMLInputElement
     fireEvent.change(nameInput, { target: { value: 'Bad Name!' } })
     fireEvent.click(modalOk())
@@ -549,7 +549,7 @@ describe('Backups', () => {
     expect(await screen.findByText('/data/app', { selector: '.ant-select-selection-item-content' }))
       .toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('目标目录'), { target: { value: '/mnt/bk' } })
-    // 清空 InputNumber → onChange(null) → retention ?? 0
+    // clearing InputNumber -> onChange(null) -> retention ?? 0
     const retention = within(document.querySelector('.ant-modal') as HTMLElement)
       .getByRole('spinbutton')
     fireEvent.change(retention, { target: { value: '' } })
@@ -566,10 +566,10 @@ describe('Backups', () => {
     expect(await screen.findByText('etc')).toBeInTheDocument()
     fireEvent.click(iconBtnIn(cfgRow('db'), 'anticon-edit')!)
     expect(await screen.findByText('编辑备份：db')).toBeInTheDocument()
-    // every 分支：显示间隔输入框；切手动后隐藏
+    // every branch: shows the interval input; hidden after switching to manual
     expect(await screen.findByText('执行间隔（小时）')).toBeInTheDocument()
     expect(screen.queryByText('每天执行时间')).not.toBeInTheDocument()
-    // Radio 文本在内层 span，按 label 容器定位
+    // radio text lives in the inner span, locate via the label container
     fireEvent.click(radioOf('手动'))
     await waitFor(() => expect(screen.queryByText('执行间隔（小时）')).not.toBeInTheDocument())
     fireEvent.click(radioOf('间隔'))
@@ -614,7 +614,7 @@ describe('Backups', () => {
     fireEvent.click(iconBtnIn(cfgRow('etc'), 'anticon-edit')!)
     await modalTitle('编辑备份：etc')
     fireEvent.click(document.querySelector('.ant-modal-close')!)
-    // onCancel 只收起弹窗、不提交
+    // onCancel only dismisses the modal, no submit
     expect(apiMock.updateBackupConfig).not.toHaveBeenCalled()
     expect(apiMock.createBackupConfig).not.toHaveBeenCalled()
   })
@@ -634,9 +634,9 @@ describe('Backups', () => {
     await openAndFill()
     fireEvent.click(modalOk())
     await waitFor(() => expect(apiMock.createBackupConfig).toHaveBeenCalled())
-    // errorFields 命中 → 不报「保存配置失败」
+    // errorFields hit -> no save-failed toast
     expect(msgError).not.toHaveBeenCalledWith('保存配置失败')
-    // 换成真实 API 错误 → 透出
+    // switch to a real API error -> surfaced
     apiMock.createBackupConfig.mockRejectedValue(new Error('save boom'))
     await openAndFill()
     fireEvent.click(modalOk())
@@ -648,7 +648,7 @@ describe('Backups', () => {
     apiMock.putServerBackupConfig.mockResolvedValue({})
     renderPage()
     expect(await screen.findByText('server-20260920.db')).toBeInTheDocument()
-    // 异地目标非法 → 拦截；合法 → 保存
+    // invalid remote dest -> blocked; valid -> saved
     const destInput = screen.getByPlaceholderText('gdrive:cockpit')
     fireEvent.change(destInput, { target: { value: 'bad dest' } })
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
@@ -674,7 +674,7 @@ describe('Backups', () => {
     fireEvent.change(retention, { target: { value: '30' } })
     fireEvent.change(retention, { target: { value: '' } })
     const sw = screen.getByRole('switch')
-    // 关（v=false → 0）→ 间隔输入收起；开（v=true → 24）→ 回来；再关后保存 0
+    // off (v=false -> 0) -> interval input collapses; on (v=true -> 24) -> back; off again saves 0
     await act(async () => { fireEvent.click(sw) })
     await waitFor(() => expect(screen.getAllByRole('spinbutton').length).toBe(1))
     await act(async () => { fireEvent.click(sw) })
@@ -741,12 +741,12 @@ describe('Backups', () => {
     const r = cfgRow('etc')
     expect(within(r).queryByRole('button', { name: /运\s*行/ })).not.toBeInTheDocument()
     expect(within(r).queryByRole('button', { name: /删\s*除/ })).not.toBeInTheDocument()
-    // 编辑/删除是无文字 icon 按钮，按图标计数归零
+    // edit/delete are textless icon buttons, assert the icon count drops to zero
     expect(r.querySelectorAll('.anticon-edit').length).toBe(0)
     expect(r.querySelectorAll('.anticon-delete').length).toBe(0)
     expect(within(r).getByRole('button', { name: /历\s*史/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /新建备份/ })).not.toBeInTheDocument()
-    // ServerBackupCard 写入口同步隐藏
+    // ServerBackupCard write entries hidden as well
     expect(screen.queryByRole('button', { name: /立即备份/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^保\s*存$/ })).not.toBeInTheDocument()
   })

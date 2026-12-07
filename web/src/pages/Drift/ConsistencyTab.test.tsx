@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ConsistencyTab from './ConsistencyTab'
 import type { AgentConsistency, ConsistencyReport } from '@/types'
 
-// ConsistencyTab：汇总条/全一致/空声明/失败、Facts 单侧缺省、mismatch 展开与
-// 不可展开、>20 台分页、刷新按钮重查
+// ConsistencyTab: summary bar/all-consistent/empty-declaration/failed, Facts one-sided defaults,
+// mismatch expandable vs not expandable, >20 hosts pagination, refresh button re-query
 
 const apiMock = vi.hoisted(() => ({ getInventoryConsistency: vi.fn() }))
 vi.mock('@/services/api', () => ({ api: apiMock }))
@@ -33,11 +33,11 @@ describe('ConsistencyTab', () => {
       summary: { total: 4, ok: 1, mismatch: 1, unregistered: 1, undeclared: 1 },
       agents: [
         { id: 'ag-1', status: 'ok', declared: { hostname: 'h1', ip: '10.0.0.1' }, actual: { hostname: 'h1', ip: '10.0.0.1' } },
-        // declared 缺失 → Facts 走空态
+        // declared missing -> Facts takes the empty state
         { id: 'ag-2', status: 'undeclared', actual: { hostname: 'w2' } },
-        // 仅 ip 无 hostname → hostname 兜底 -
+        // ip only without hostname -> hostname falls back to -
         { id: 'ag-3', status: 'unregistered', declared: { ip: '10.0.0.3' } },
-        // declared/actual 均为空对象 → 空态
+        // declared/actual both empty objects -> empty state
         { id: 'ag-4', status: 'ok', declared: {}, actual: {} },
       ],
     } as unknown as ConsistencyReport)
@@ -47,7 +47,7 @@ describe('ConsistencyTab', () => {
     expect(r2.textContent).toContain('-')
     const r3 = rowOf('ag-3')
     expect(r3.textContent).toContain('10.0.0.3')
-    // 空对象 facts 同样走空态
+    // empty-object facts takes the empty state too
     expect(rowOf('ag-4').textContent).toContain('-')
   })
 
@@ -61,7 +61,7 @@ describe('ConsistencyTab', () => {
             { field: 'hostname', declared: 'ha', actual: 'hb' },
             { field: 'ip', declared: '1.1.1.1', actual: '2.2.2.2' },
           ] },
-        // status mismatch 但无 mismatch 明细 → rowExpandable 右分支 false
+        // status mismatch but no mismatch details -> rowExpandable right branch false
         { id: 'ag-b', status: 'mismatch', declared: { hostname: 'hc' }, actual: { hostname: 'hd' } },
       ],
     })
@@ -71,9 +71,9 @@ describe('ConsistencyTab', () => {
     fireEvent.click(ra.querySelector('.ant-table-row-expand-icon')!)
     expect(await screen.findByText('IP')).toBeInTheDocument()
     expect(screen.getByText('1.1.1.1')).toBeInTheDocument()
-    // 展开表字段名映射：hostname → 主机名、其余 → IP
+    // expanded table field name mapping: hostname -> the hostname label, everything else -> IP
     expect(screen.getByText('主机名')).toBeInTheDocument()
-    // 无 mismatch 明细 → 展开图标置灰（spaced）
+    // no mismatch details -> expand icon grayed out (spaced)
     expect(rowOf('ag-b').querySelector('.ant-table-row-expand-icon')!.className).toContain('spaced')
   })
 

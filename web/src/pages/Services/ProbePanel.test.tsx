@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProbePanel from './ProbePanel'
 import type { Agent } from '@/types'
 
-// 目标探活面板（B6）：三态徽标/故障中窗口与持续时长/主机名映射/空态与失败提示
+// target probe panel (B6): tri-state badges / faulty windows with duration / hostname mapping / empty state and failure toast
 
 const apiMock = vi.hoisted(() => ({
   getProbeTargets: vi.fn(),
@@ -58,7 +58,7 @@ describe('ProbePanel', () => {
     expect(screen.getByText('正常')).toBeInTheDocument()
     expect(screen.getByText('故障')).toBeInTheDocument()
     expect(screen.getByText('冷区')).toBeInTheDocument()
-    // 主机名映射：已知 agent 显示 hostname，未知回落 agentId
+    // hostname mapping: known agents show the hostname, unknown ones fall back to agentId
     expect(screen.getByText('nas-01')).toBeInTheDocument()
     expect(screen.getByText('ag-x')).toBeInTheDocument()
     expect(screen.getByText('connection refused')).toBeInTheDocument()
@@ -106,7 +106,7 @@ describe('ProbePanel', () => {
   })
 
   it('持续时长分档与退化输入：d/h/m/s 档、负差与空输入兜底', async () => {
-    // ag-3 存在但无 hostname → 回落 agentId；state 未登记/空串走兜底文案
+    // ag-3 exists but has no hostname -> falls back to agentId; unregistered/empty state hits the fallback text
     apiMock.getAgents.mockResolvedValue([
       { id: 'ag-1', hostname: 'edge-01', status: 'online' },
       { id: 'ag-3', status: 'online' },
@@ -150,12 +150,12 @@ describe('ProbePanel', () => {
     renderPanel()
 
     expect(await screen.findByText('no-host')).toBeInTheDocument()
-    expect(screen.getByText('未知')).toBeInTheDocument() // state 空串兜底
-    expect(screen.getByText('degraded')).toBeInTheDocument() // 未登记 state 原样呈现
+    expect(screen.getByText('未知')).toBeInTheDocument() // empty state string falls back
+    expect(screen.getByText('degraded')).toBeInTheDocument() // unregistered state shown as-is
     expect(screen.getByText('3d2h')).toBeInTheDocument()
     expect(screen.getByText('2h5m')).toBeInTheDocument()
     expect(screen.getByText('45s')).toBeInTheDocument()
-    // 负差（w4）/空开始（w5）/空时间字段（t1 since/lastChecked）兜底为 —
+    // negative delta (w4) / empty start (w5) / empty time fields (t1 since/lastChecked) fall back to -
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(4)
   })
 
@@ -181,7 +181,7 @@ describe('ProbePanel', () => {
       ],
     })
     apiMock.getProbeWindows.mockResolvedValue({ windows: [] })
-    apiMock.getAgents.mockReturnValue(new Promise(() => {})) // 永不 resolve
+    apiMock.getAgents.mockReturnValue(new Promise(() => {})) // never resolves
     renderPanel()
 
     expect(await screen.findByText('early')).toBeInTheDocument()
