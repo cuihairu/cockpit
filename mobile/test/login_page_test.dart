@@ -152,7 +152,7 @@ void main() {
 
     await tester.tap(find.text('返回'));
     await tester.pumpAndSettle();
-    // 回到账密步：AppBar 标题与提交按钮均为「登录」
+    // back on the credential step: both the AppBar title and the submit button read "login"
     expect(find.text('登录'), findsNWidgets(2));
     expect(find.widgetWithText(TextField, '用户名'), findsOneWidget);
     expect(c.read(authProvider), isA<AuthAnonymous>());

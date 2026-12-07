@@ -5,10 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cockpit_mobile/main.dart' as app;
 
-// main() 全链路会 runApp 挂整棵树，且真请求依赖 flutter_test 的
-// HttpOverrides 劫持快速失败——与任何其他 pumpWidget 测试同文件会互相
-// 污染（遗留 Ticker 在重置后的时钟上触发 elapsedInSeconds >= 0 断言），
-// 因此 runApp 冒烟用例独占一个文件。
+// The full main() path runApp's the whole tree, and real requests rely on flutter_test's
+// HttpOverrides hijack to fail fast -- sharing a file with any other pumpWidget test causes
+// cross-contamination (a leftover Ticker fires the elapsedInSeconds >= 0 assertion on the reset clock),
+// so the runApp smoke case lives in its own file.
 
 const _storageChannel =
     MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -65,8 +65,8 @@ void main() {
     _mockLocalAuth();
 
     app.main();
-    // settings 异步加载 + bootstrap；dashboard 的真请求会被 flutter_test 的
-    // HttpOverrides 劫持成 400 快速失败，settle 可收敛（否则零时长 FakeTimer 挂尾）
+    // settings loads async + bootstrap; the dashboard's real requests are hijacked to a 400 fast failure by flutter_test's
+    // HttpOverrides so settle can converge (otherwise a zero-duration FakeTimer hangs at the tail)
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
 

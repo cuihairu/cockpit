@@ -59,7 +59,7 @@ CockpitApi _api(MockAdapter a) => CockpitApi(
   ),
 );
 
-/// 三接口齐全的一轮仪表盘数据。
+/// one round of dashboard data with all three endpoints present.
 MockAdapter _fullData() => MockAdapter()
   ..on('GET', '/api/agents', 200, [
     {'id': 'a1', 'hostname': 'on', 'ip': '1.1.1.1', 'status': 'online'},
@@ -109,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('主机在线'), findsOneWidget);
-    // 数字 1 出现两处：主机在线 1、错误告警 1
+    // the number 1 appears twice: host online 1, error alert 1
     expect(find.text('1'), findsNWidgets(2));
     expect(find.text('/ 2'), findsOneWidget);
     expect(find.text('未读告警'), findsOneWidget);
@@ -140,8 +140,8 @@ void main() {
   });
 
   testWidgets('仪表盘：apiProvider 未就绪 → loading 占位', (tester) async {
-    // override 返回永不完成的 future：任何帧都是 loading 分支
-    // （async 闭包会在微任务内完成，捕捉不到 loading 帧）
+    // override returns a future that never completes: every frame is the loading branch
+    // (the async closure completes within a microtask, so the loading frame can't be captured)
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -153,20 +153,20 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    // data 分支的卡片文案未出现 → 页面确实停在 apiProvider loading
+    // data-branch card copy absent -> page truly stuck on apiProvider loading
     expect(find.text('主机在线'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('仪表盘：接口失败 → 加载失败占位', (tester) async {
-    final a = MockAdapter(); // 全 404
+    final a = MockAdapter(); // all 404
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
     expect(find.textContaining('加载失败'), findsOneWidget);
   });
 
   testWidgets('仪表盘：下拉刷新真实重取并更新卡片', (tester) async {
-    // 两轮数据：首轮 a1 online，下拉后改为 a2 online
+    // two rounds of data: first round a1 online, changed to a2 online after pull-down
     final a = _fullData()
       ..on('GET', '/api/agents', 200, [
         {'id': 'a2', 'hostname': 'on2', 'ip': '2.2.2.2', 'status': 'online'},
@@ -180,7 +180,7 @@ void main() {
       });
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
-    expect(find.text('/ 2'), findsOneWidget); // 首轮 2 台
+    expect(find.text('/ 2'), findsOneWidget); // 2 hosts in first round
 
     await tester.fling(
       find.byType(Scrollable).first,
@@ -189,7 +189,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('/ 1'), findsOneWidget); // 刷新后 1 台
+    expect(find.text('/ 1'), findsOneWidget); // 1 host after refresh
     expect(find.text('/ 2'), findsNothing);
   });
 
@@ -210,7 +210,7 @@ void main() {
 
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
-    // invalidate 后仍走同一 override 抛错，页面留在重试态
+    // after invalidate still hits the same override which throws, page stays in retry state
     expect(find.text('重试'), findsOneWidget);
   });
 }

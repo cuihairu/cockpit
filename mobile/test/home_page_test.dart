@@ -74,7 +74,7 @@ void main() {
         settingsProvider.overrideWith(() => _FakeSettings()),
         apiProvider.overrideWith((ref) async => api),
       ],
-      child: MaterialApp(home: HomePage()), // 非 const：命中构造行
+      child: MaterialApp(home: HomePage()), // not const: exercises the constructor line
     ));
     await tester.pumpAndSettle();
 
@@ -82,20 +82,20 @@ void main() {
     for (final label in ['仪表盘', '主机', '资源', '告警', '设置']) {
       expect(find.text(label), findsOneWidget);
     }
-    // 首屏是仪表盘层（卡片细节由 dashboard 专属测试覆盖）
+    // first screen is the dashboard layer (card details covered by dashboard-specific tests)
     expect(find.byType(DashboardPage), findsOneWidget);
 
-    // 切到主机 tab：IndexedStack 换层，离线图标所在列表可见
+    // switch to hosts tab: IndexedStack swaps layers, the list holding offline icons becomes visible
     await tester.tap(find.text('主机'));
     await tester.pumpAndSettle();
     expect(find.text('暂无已注册主机'), findsOneWidget);
 
-    // 切到设置 tab
+    // switch to settings tab
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     expect(find.text('Server'), findsOneWidget);
 
-    // 非首页 tab 系统返回：PopScope 拦截，回首页 tab 不退出
+    // system back on a non-home tab: PopScope intercepts, returns to home tab without exiting
     await tester.state<NavigatorState>(find.byType(Navigator).first)
         .maybePop();
     await tester.pumpAndSettle();

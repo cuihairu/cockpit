@@ -42,7 +42,7 @@ class MockAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// 内存版 settings：token 存取 + 可配置 serverUrl。
+/// In-memory settings: token storage + configurable serverUrl.
 class _MemSettings extends SettingsNotifier {
   _MemSettings({this.url = 'http://test'});
 
@@ -86,7 +86,7 @@ void main() {
     await auth2.bootstrap();
     expect(c2.read(authProvider), isA<AuthAnonymous>());
 
-    // 有 token：直接恢复为已登录（username 空待拉取）
+    // token present: restores to logged-in straight away (username empty pending fetch)
     final c3 = await _container(adapter: a);
     final mem = c3.read(settingsProvider.notifier) as _MemSettings;
     mem.token = 'jwt-1';
@@ -112,12 +112,12 @@ void main() {
     expect(s, isA<AuthTotpRequired>());
     expect((s as AuthTotpRequired).tmpToken, 'tmp-1');
 
-    // 非 TotpRequired 状态下 verifyTotp 是 no-op
+    // verifyTotp is a no-op when state is not TotpRequired
     c.read(authProvider.notifier).state = const AuthAnonymous();
     await c.read(authProvider.notifier).verifyTotp('000000');
     expect(c.read(authProvider), isA<AuthAnonymous>());
 
-    // 正常二步
+    // normal two-step
     c.read(authProvider.notifier).state = AuthTotpRequired('tmp-1');
     await c.read(authProvider.notifier).verifyTotp('123456');
     s = c.read<AuthState>(authProvider);

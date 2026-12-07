@@ -7,8 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cockpit_mobile/state/biometric.dart';
 import 'package:cockpit_mobile/widgets/lock_gate.dart';
 
-/// 可脚本化的 BiometricAuth fake：result 返回 bool 或抛出；
-/// gate 非空时 authenticate 先挂起，测试手动放行以制造时序。
+/// Scriptable BiometricAuth fake: result returns bool or throws;
+/// when gate is non-null authenticate suspends first, so the test releases it manually to create a timing window.
 class _FakeBiometric implements BiometricAuth {
   _FakeBiometric({this.result, this.gate});
 
@@ -34,7 +34,7 @@ Future<void> _pump(WidgetTester tester, BiometricAuth bio,
     overrides: [biometricProvider.overrideWithValue(bio)],
     child: MaterialApp(home: home ?? LockGate(child: const Text('受保护内容'))),
   ));
-  // post-frame 回调触发 _verify
+  // post-frame callback triggers _verify
   await tester.pump();
 }
 
@@ -72,9 +72,9 @@ void main() {
     final bio = _FakeBiometric(
         gate: gate, result: () => throw StateError('late failure'));
     await _pump(tester, bio);
-    expect(find.text('已锁定'), findsOneWidget); // 认证中已在蒙层
+    expect(find.text('已锁定'), findsOneWidget); // already behind the overlay while authenticating
 
-    // 卸载整棵树后认证才失败：catch 分支的 mounted 检查应拦截
+    // after tearing down the whole tree authentication finally fails: the mounted check in the catch branch must intercept
     await tester.pumpWidget(const SizedBox());
     gate.complete();
     await tester.pump();
@@ -95,7 +95,7 @@ void main() {
             )));
     await tester.pumpAndSettle();
 
-    // 进入二级路由（LockGate 锁定），再强制 pop：didPop=true 分支
+    // enter a second route (LockGate locks), then force pop: the didPop=true branch
     await tester.tap(find.text('进入'));
     await tester.pumpAndSettle();
     expect(find.text('已锁定'), findsOneWidget);

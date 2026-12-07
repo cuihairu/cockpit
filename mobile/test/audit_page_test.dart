@@ -12,7 +12,7 @@ import 'package:cockpit_mobile/models/models.dart';
 import 'package:cockpit_mobile/pages/audit_page.dart';
 import 'package:cockpit_mobile/state/settings.dart';
 
-/// 复用 client_test 的思路：序列响应 mock，页面走真实解析路径。
+/// Reuses the client_test approach: sequential response mock, page goes through the real parse path.
 class MockAdapter implements HttpClientAdapter {
   final responses = <String, List<ResponseBody>>{};
 
@@ -77,12 +77,12 @@ Map<String, dynamic> _page(int total, List<AuditLog> logs) => {
 
 void main() {
   testWidgets('审计页：下拉刷新重拉第一页', (tester) async {
-    // 首屏 [1,2] → hasMore 预取追加 [3] → 下拉刷新 reset 换成 [3] 单条
+    // first screen [1,2] -> hasMore prefetch appends [3] -> pull refresh reset swaps to [3] alone
     final adapter = MockAdapter()
       ..on('GET', '/api/admin/audit/logs', 200,
           _page(3, [_log(1), _log(2)]))
       ..on('GET', '/api/admin/audit/logs', 200, _page(3, [_log(3)]))
-      // reset 拉回的第一页恰好取满 total=2，避免 hasMore 预取无限循环
+      // first page pulled back by reset fills total=2 exactly, avoiding an infinite hasMore prefetch loop
       ..on('GET', '/api/admin/audit/logs', 200, _page(2, [_log(2), _log(3)]));
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
@@ -93,14 +93,14 @@ void main() {
         settingsProvider.overrideWith(() => _FakeSettings()),
         apiProvider.overrideWith((ref) async => api),
       ],
-      // AlwaysScrollable：数据不足一屏时 RefreshIndicator 也能下拉
+      // AlwaysScrollable: RefreshIndicator can pull down even when data is under one screen
       child: MaterialApp(
         scrollBehavior: const MaterialScrollBehavior()
             .copyWith(physics: const AlwaysScrollableScrollPhysics()),
         home: const AuditPage(),
       ),
     ));
-    // 收敛首屏 + hasMore 预取，列表为 [1,2,3]
+    // settle first screen + hasMore prefetch, list becomes [1,2,3]
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
     expect(find.textContaining('admin · action-1'), findsOneWidget);
@@ -109,7 +109,7 @@ void main() {
         find.byType(Scrollable).first, const Offset(0, 400), 1200);
     await tester.pumpAndSettle();
 
-    // reset 后重拉第一页：旧列表被整体替换
+    // refetch first page after reset: old list replaced wholesale
     expect(find.textContaining('admin · action-1'), findsNothing);
     expect(find.textContaining('admin · action-3'), findsOneWidget);
   });
@@ -134,14 +134,14 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // 首屏数据不足一屏（2 条 < total 3），占位 item 进入 cacheExtent，
-    // post-frame 自动预取下一页——pumpAndSettle 后应取满 total。
+    // first screen under one viewport (2 items < total 3), placeholder item enters cacheExtent,
+    // post-frame auto prefetches the next page -- after pumpAndSettle total should be filled.
     await tester.pumpAndSettle();
 
     expect(find.text('admin · action-1'), findsOneWidget);
     expect(find.text('admin · action-2'), findsOneWidget);
     expect(find.text('admin · action-3'), findsOneWidget);
-    // total=3 已取完，不再追加 loading 占位
+    // total=3 fully fetched, no more loading placeholder appended
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 

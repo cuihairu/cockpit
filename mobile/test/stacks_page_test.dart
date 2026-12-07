@@ -90,7 +90,7 @@ const _composeResult = {
   'modifiedAt': 1758586800,
 };
 
-/// up 成功重载后的列表：多出 newapp 条目（完成刷新的可见证据）。
+/// list after a successful up reload: gains a newapp entry (visible proof the refresh finished).
 final _stacksResultAfterDeploy = {
   'stacks': [
     ...(_stacksResult['stacks'] as List<dynamic>),
@@ -121,7 +121,7 @@ Future<void> _pump(WidgetTester tester, CockpitApi api) async {
   ));
 }
 
-/// 打开首个 stack（blog）的动作菜单。
+/// opens the action menu of the first stack (blog).
 Future<void> _openMenu(WidgetTester tester) async {
   await tester.tap(find.byIcon(Icons.more_vert).first);
   await tester.pumpAndSettle();
@@ -187,14 +187,14 @@ void main() {
 
   testWidgets('应用部署页：up 动作 → taskId 轮询 running → success → 完成并刷新', (tester) async {
     final adapter = MockAdapter()
-      ..on('GET', '/api/stacks/agents/ag-1', 200, _stacksResult) // 首次加载
+      ..on('GET', '/api/stacks/agents/ag-1', 200, _stacksResult) // initial load
       ..on('POST', '/api/stacks/agents/ag-1/blog/up', 200,
           {'taskId': 't-1', 'status': 'started'})
       ..on('GET', '/api/stacks/agents/ag-1/tasks/t-1', 200,
           {'id': 't-1', 'stack': 'blog', 'action': 'up', 'status': 'running', 'log': '', 'startedAt': 1, 'finishedAt': 0})
       ..on('GET', '/api/stacks/agents/ag-1/tasks/t-1', 200,
           {'id': 't-1', 'stack': 'blog', 'action': 'up', 'status': 'success', 'log': 'done', 'startedAt': 1, 'finishedAt': 2})
-      // 完成后刷新：多出 newapp 证明列表重载真的发生
+      // refresh after completion: newapp appearing proves the list really reloaded
       ..on('GET', '/api/stacks/agents/ag-1', 200, _stacksResultAfterDeploy);
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
@@ -204,13 +204,13 @@ void main() {
 
     await _openMenu(tester);
     await tester.tap(find.text('启动'));
-    // 菜单关闭 + POST 完成 → 提交提示 + 轮询定时器就位（2s 后才到期，settle 不会触发）
+    // menu closed + POST done -> submitted snackbar + polling timer armed (fires after 2s, so settle does not trigger it)
     await tester.pumpAndSettle();
     expect(find.textContaining('blog up 已提交'), findsOneWidget);
 
-    await tester.pump(const Duration(seconds: 2)); // 第 1 次轮询 → running
-    await tester.pump(const Duration(seconds: 2)); // 第 2 次轮询 → success + 重载
-    await tester.pumpAndSettle(); // 排空重载请求与 snackbar 队列
+    await tester.pump(const Duration(seconds: 2)); // 1st poll -> running
+    await tester.pump(const Duration(seconds: 2)); // 2nd poll -> success + reload
+    await tester.pumpAndSettle(); // drain the reload request and snackbar queue
     expect(find.text('newapp'), findsOneWidget);
   });
 
@@ -232,8 +232,8 @@ void main() {
     await tester.tap(find.text('启动'));
     await tester.pumpAndSettle();
 
-    await tester.pump(const Duration(seconds: 2)); // 500 → 容错跳过
-    await tester.pump(const Duration(seconds: 2)); // 重试 → success + 重载
+    await tester.pump(const Duration(seconds: 2)); // 500 -> tolerated and skipped
+    await tester.pump(const Duration(seconds: 2)); // retry -> success + reload
     await tester.pumpAndSettle();
     expect(find.text('newapp'), findsOneWidget);
   });
@@ -253,14 +253,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('blog up 失败'), findsOneWidget);
-    // 行内 spinner 复位（_acting 清空），可再次打开菜单
+    // inline spinner reset (_acting cleared), so the menu can be reopened
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
   testWidgets('应用部署页：down 需二次确认，取消不发请求；确认后失败弹日志', (tester) async {
     final adapter = MockAdapter()
       ..on('GET', '/api/stacks/agents/ag-1', 200, _stacksResult)
-      // 取消不应消费它；确认后才会消费——若取消误发，这里会被吃掉、后面 404
+      // cancel must not consume it; only confirm consumes it -- if cancel wrongly sent it, this route gets eaten here and 404s later
       ..on('POST', '/api/stacks/agents/ag-1/blog/down', 200,
           {'taskId': 't-3', 'status': 'started'})
       ..on('GET', '/api/stacks/agents/ag-1/tasks/t-3', 200,
@@ -270,7 +270,7 @@ void main() {
     await _pump(tester, CockpitApi(ApiClient.forTest(dio)));
     await tester.pumpAndSettle();
 
-    // 取消：对话框出现且不触发 POST
+    // cancel: dialog shows and POST is not triggered
     await _openMenu(tester);
     await tester.tap(find.text('停止'));
     await tester.pumpAndSettle();
@@ -280,15 +280,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('停止 blog？'), findsNothing);
 
-    // 确认：POST down → 任务失败 → 日志 bottom sheet
+    // confirm: POST down -> task failed -> log bottom sheet
     await _openMenu(tester);
     await tester.tap(find.text('停止'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('停止')); // 对话框确认按钮
-    await tester.pumpAndSettle(); // POST 完成 → 提交提示 + 定时器就位
+    await tester.tap(find.text('停止')); // dialog confirm button
+    await tester.pumpAndSettle(); // POST done -> submitted snackbar + timer armed
     expect(find.textContaining('blog down 已提交'), findsOneWidget);
 
-    await tester.pump(const Duration(seconds: 2)); // 轮询 → failed → 日志弹层
+    await tester.pump(const Duration(seconds: 2)); // poll -> failed -> log sheet
     await tester.pumpAndSettle();
     expect(find.text('blog down 失败'), findsOneWidget);
     expect(find.textContaining('dependency failed to start'), findsOneWidget);

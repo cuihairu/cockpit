@@ -8,7 +8,7 @@ import 'package:cockpit_mobile/pages/server_setup_page.dart';
 import 'package:cockpit_mobile/state/auth.dart';
 import 'package:cockpit_mobile/state/settings.dart';
 
-/// 可写 settings：记录 setServerUrl / setAllowSelfSigned 调用，可注入抛错。
+/// writable settings: records setServerUrl / setAllowSelfSigned calls, can be made to throw.
 class _WritableSettings extends SettingsNotifier {
   _WritableSettings(
       {this.url = '', this.selfSigned = true, this.throwOnSave = false});
@@ -49,16 +49,16 @@ Future<void> _pump(WidgetTester tester, SettingsNotifier settings,
     overrides: [
       settingsProvider.overrideWith(() => settings),
       authProvider.overrideWith(() => auth ?? _RecordingAuth()),
-      // 引导页自身不发 API；invalidate 重建也无消费者
+      // the setup page sends no API call itself; the invalidate rebuild has no consumers either
       apiProvider.overrideWith((ref) async => throw StateError('unused')),
     ],
     child: const MaterialApp(home: ServerSetupPage()),
   ));
 }
 
-/// 在真 async 区起一个 /health 恒 200 的本地 server。
-/// flutter_test 会装 HttpOverrides 拦下 HttpClient（一律 400），
-/// 真实回环请求必须先还原 overrides；bind/listen 也要留在真 zone。
+/// start a local server answering /health with 200 from a real async zone.
+/// flutter_test installs HttpOverrides that intercepts HttpClient (always 400),
+/// real loopback requests need the overrides restored first; bind/listen must also stay in the real zone.
 Future<HttpServer> _startServer(WidgetTester tester) async {
   final server = await tester.runAsync(() async {
     final saved = HttpOverrides.current;
@@ -77,7 +77,7 @@ Future<HttpServer> _startServer(WidgetTester tester) async {
   return server!;
 }
 
-/// 在真 async 区点「测试并保存」并等真网络收尾：done 非 null 时轮询其结果。
+/// tap 测试并保存 in a real async zone and wait for real networking to finish: when done is non-null, poll its result.
 Future<void> _saveAndWait(
     WidgetTester tester, Object? Function()? done) async {
   await tester.runAsync(() async {
@@ -117,8 +117,8 @@ void main() {
       await _pump(tester, settings, auth: auth);
       await tester.enterText(find.widgetWithText(TextField, 'Server 地址'),
           'http://127.0.0.1:${server.port}/');
-      // 真网络在 fake-async 里不会推进：把触发与等待都放进真 async 区，
-      // 让 dio 在真 zone 上建立 socket。
+      // real networking does not advance inside fake-async: put both the trigger and the wait in a real async zone,
+      // so dio opens its socket on the real zone.
       await _saveAndWait(tester, () => settings.savedUrl);
       await tester.pumpAndSettle();
 
@@ -148,7 +148,7 @@ void main() {
   });
 
   testWidgets('引导页：端口不通 → 连接失败', (tester) async {
-    // 占一个端口再关掉，保证连接被拒
+    // occupy a port then close it, so the connection is refused
     final port = await tester.runAsync(() async {
       final saved = HttpOverrides.current;
       HttpOverrides.global = null;
@@ -165,7 +165,7 @@ void main() {
     await _pump(tester, settings);
     await tester.enterText(find.widgetWithText(TextField, 'Server 地址'),
         'http://127.0.0.1:$port');
-    // 连接被拒在真 event loop 上完成，固定等一拍
+    // connection refused completes on the real event loop, tick a fixed beat
     await _saveAndWait(tester, () => null);
     await tester.pumpAndSettle();
 
@@ -179,7 +179,7 @@ void main() {
       await _pump(tester, settings);
       await tester.enterText(find.widgetWithText(TextField, 'Server 地址'),
           'http://127.0.0.1:${server.port}');
-      // setServerUrl 抛错后 _testing 复位，固定等一拍
+      // after setServerUrl throws _testing resets, tick a fixed beat
       await _saveAndWait(tester, () => null);
       await tester.pumpAndSettle();
 

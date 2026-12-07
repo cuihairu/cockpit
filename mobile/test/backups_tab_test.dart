@@ -96,22 +96,22 @@ void main() {
     expect(find.text('最近运行'), findsOneWidget);
     expect(find.text('备份任务'), findsOneWidget);
     expect(find.text('etc-backup'), findsOneWidget);
-    // 失败运行：错误与异地推送失败都呈现
+    // failed run: error and remote push failure both rendered
     expect(find.textContaining('disk full'), findsOneWidget);
     expect(find.textContaining('异地推送失败'), findsOneWidget);
     expect(find.text('失败'), findsOneWidget);
-    // 任务行：last_status=success 呈现在 subtitle 拼接文本中
+    // task row: last_status=success shown in the concatenated subtitle text
     expect(find.textContaining('成功'), findsOneWidget);
     expect(find.textContaining('下次'), findsOneWidget);
   });
 
   testWidgets('备份 tab：手动触发 → POST run → 刷新', (tester) async {
     final adapter = MockAdapter()
-      // 首轮加载
+      // first load
       ..on('GET', '/api/backups/configs', 200, {'configs': [_config]})
       ..on('GET', '/api/backups/runs', 200, {'runs': <Object?>[]})
       ..on('POST', '/api/backups/configs/1/run', 200, {'status': 'started'})
-      // 触发后刷新的第二轮
+      // second round refreshed after trigger
       ..on('GET', '/api/backups/configs', 200, {'configs': [_config]})
       ..on('GET', '/api/backups/runs', 200, {'runs': [_run]});
 
@@ -125,13 +125,13 @@ void main() {
 
     expect(adapter.posts, 1);
     expect(find.textContaining('已触发（started）'), findsOneWidget);
-    // 刷新后「最近运行」段出现（第二轮 runs 有数据）
+    // recent runs section appears after refresh (second-round runs have data)
     expect(find.text('最近运行'), findsOneWidget);
     expect(find.text('失败'), findsOneWidget);
   });
 
   testWidgets('备份 tab：加载失败占位', (tester) async {
-    final adapter = MockAdapter(); // configs/runs 全 404
+    final adapter = MockAdapter(); // configs/runs all 404
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
     await _pump(tester, CockpitApi(ApiClient.forTest(dio)));
@@ -234,16 +234,16 @@ void main() {
     await _pump(tester, CockpitApi(ApiClient.forTest(dio)));
     await tester.pumpAndSettle();
 
-    // 三种状态的 chip 文案
+    // chip copy for the three statuses
     expect(find.text('运行中'), findsOneWidget);
     expect(find.text('超时'), findsOneWidget);
-    // 未知状态：run chip 精确文本 + 任务名 weird-task + 任务 subtitle 各含 weird
+    // unknown status: exact run chip text + task name weird-task + task subtitle, each containing weird
     expect(find.text('weird'), findsOneWidget);
     expect(find.textContaining('weird'), findsNWidgets(3));
-    // GB 级尺寸与异地已推送
+    // GB-scale size and remote already pushed
     expect(find.textContaining('5.00 GB'), findsOneWidget);
     expect(find.textContaining('异地已推送'), findsNWidgets(2));
-    // TB 级尺寸
+    // TB-scale size
     expect(find.textContaining('2.00 TB'), findsOneWidget);
   });
 }

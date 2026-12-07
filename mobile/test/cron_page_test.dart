@@ -96,14 +96,14 @@ void main() {
 
     expect(find.text('定时任务 · web-1'), findsOneWidget);
     expect(find.text('logrotate-nightly'), findsOneWidget);
-    // schedule 与 command 在 subtitle 拼接文本中
+    // schedule and command live inside the concatenated subtitle text
     expect(find.textContaining('0 3 * * *'), findsOneWidget);
     expect(find.textContaining('/usr/sbin/logrotate'), findsOneWidget);
     expect(find.textContaining('下次 '), findsOneWidget);
-    // 外部条目：段标题 + 原文原样展示
+    // external entries: section title + raw text shown verbatim
     expect(find.text('外部条目（只读）'), findsOneWidget);
     expect(find.textContaining('some-legacy-job'), findsOneWidget);
-    // 禁用任务也在列表中（title 独立可查）
+    // disabled jobs also appear in the list (title separately queryable)
     expect(find.text('old-task'), findsOneWidget);
   });
 

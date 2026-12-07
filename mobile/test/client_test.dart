@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cockpit_mobile/api/client.dart';
 
-/// 可编程 mock adapter：按 (method, path) 注册响应，记录每次请求的 Authorization 头。
+/// programmable mock adapter: registers responses by (method, path), records the Authorization header of each request.
 class MockAdapter implements HttpClientAdapter {
-  /// 同一 (method, path) 的响应按注册顺序依次弹出，支持 401→200 序列。
+  /// responses for the same (method, path) pop in registration order, supports the 401->200 sequence.
   final responses = <String, List<ResponseBody>>{};
   final authHeaders = <String?>[];
 
@@ -85,7 +85,7 @@ void main() {
       final r = await client.dio.get<List<dynamic>>('/api/agents');
       expect(r.statusCode, 200);
       expect(refreshed, 'jwt-2');
-      // 请求序列：初 401（旧头）→ refresh（携带旧头，后端据其识别会话）→ 重放（新头）
+      // request sequence: initial 401 (old header) -> refresh (carries old header, backend identifies session by it) -> replay (new header)
       expect(
           adapter.authHeaders.where((h) => h == 'Bearer jwt-1').length, 2);
       expect(
@@ -127,7 +127,7 @@ void main() {
     test('刷新响应非对象（解析异常）→ 通用 catch 走登出', () async {
       final adapter = MockAdapter()
         ..on('GET', '/api/agents', 401, {'error': 'expired'})
-        // 故意回 JSON 字符串：resp.data['token'] 抛 TypeError 而非 DioException
+        // intentionally return a JSON string: resp.data['token'] throws TypeError instead of DioException
         ..on('POST', '/api/auth/refresh', 200, 'plain');
       final dio = Dio(BaseOptions(baseUrl: 'http://x'))
         ..httpClientAdapter = adapter;

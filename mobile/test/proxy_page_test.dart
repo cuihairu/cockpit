@@ -385,7 +385,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('读取站点失败'), findsOneWidget);
-    // 编辑器未打开
+    // editor not opened
     expect(find.text('编辑站点 blog'), findsNothing);
   });
 
@@ -455,7 +455,7 @@ void main() {
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
 
-    // 响应体无 error 字段 → _extractError 回退 e.toString()
+    // response body has no error field -> _extractError falls back to e.toString()
     expect(find.text('应用失败'), findsOneWidget);
     expect(find.textContaining('DioException'), findsOneWidget);
   });
@@ -472,7 +472,7 @@ void main() {
 
     await tester.tap(find.byTooltip('新建站点'));
     await tester.pumpAndSettle();
-    // 名称与上游填好（表单校验通过），但 serverNames 留空
+    // name and upstream filled in (form validation passes), but serverNames left empty
     await tester.enterText(find.byType(TextFormField).at(0), 'blog');
     await tester.enterText(
         find.byType(TextFormField).at(2), '127.0.0.1:3000');
@@ -499,20 +499,20 @@ void main() {
     await tester.tap(find.byTooltip('新建站点'));
     await tester.pumpAndSettle();
 
-    // WebSocket 开关：默认关，点开后打开
+    // WebSocket switch: off by default, tapping turns it on
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
 
-    // 切到 HTTPS：证书/私钥字段出现（segment label 经内部包装，
-    // 用 buttonStyle 文本兜底直接按文本找）
+    // switch to HTTPS: cert/key fields appear (segment labels are wrapped internally,
+    // so fall back to matching by buttonStyle text directly)
     await tester.tap(find.text('HTTPS'));
     await tester.pumpAndSettle();
     expect(find.text('证书路径'), findsOneWidget);
     expect(find.text('私钥路径'), findsOneWidget);
 
-    // 证书/私钥留空提交 → 两个 validator 报错
+    // cert/key left empty on submit -> both validators report errors
     await tester.enterText(find.byType(TextFormField).at(0), 'blog');
     await tester.enterText(
         find.byType(TextFormField).at(1), 'blog.example.com');
@@ -543,22 +543,22 @@ void main() {
     await tester.tap(find.byTooltip('新建站点'));
     await tester.pumpAndSettle();
 
-    // 域名输入框回车（onFieldSubmitted）添加 chip
+    // pressing enter in the domain field (onFieldSubmitted) adds a chip
     await tester.enterText(
         find.byType(TextFormField).at(1), 'blog.example.com');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.byType(InputChip), findsOneWidget);
 
-    // 添加一个非法域名 → 红字格式提示
+    // add an invalid domain -> red format hint
     await tester.enterText(
         find.byType(TextFormField).at(1), 'bad domain!');
     await tester.tap(find.byTooltip('添加域名'));
     await tester.pumpAndSettle();
     expect(find.text('域名只能含字母/数字/点/连字符/通配符 *'), findsOneWidget);
 
-    // 删除 chip（chip 内删除图标不固定，用 chip 内 Icon 定位）
-    // → 全空后回到「请输入至少一个域名」提示
+    // remove the chips (the delete icon inside a chip is not fixed, locate it via the Icon inside the chip)
+    // -> after all chips are gone the hint 请输入至少一个域名 is back
     for (var i = 0; i < 2; i++) {
       await tester.tap(find.descendant(
               of: find.byType(InputChip), matching: find.byType(Icon))

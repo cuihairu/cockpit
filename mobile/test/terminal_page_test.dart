@@ -62,7 +62,7 @@ Agent _agentWithSsh() => Agent.fromJson({
       ],
     });
 
-/// 挂起到 gate 放行才返回 ticket 响应的 adapter。
+/// adapter that blocks until the gate opens, then returns the ticket response.
 class _GatedAdapter implements HttpClientAdapter {
   _GatedAdapter(this.gate);
 
@@ -85,8 +85,8 @@ class _GatedAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// 同帧双击竞态（W8 残余）用例的 ticket 适配器：第一次调用挂起在 gate，
-/// 放行后返回 500（旧代失败）；第二次调用立即返回 200（新代成功）。
+/// ticket adapter for the same-frame double-tap race (W8 residual) case: the first call blocks on the gate,
+/// returns 500 after the gate opens (old generation fails); the second call immediately returns 200 (new generation succeeds).
 class _RaceAdapter implements HttpClientAdapter {
   _RaceAdapter(this.gate);
 
@@ -165,7 +165,7 @@ void main() {
   });
 
   testWidgets('终端页：ticket 失败显示错误横幅（不连 WS）', (tester) async {
-    final adapter = MockAdapter(); // 不注册 /tickets → 404
+    final adapter = MockAdapter(); // no /tickets route registered -> 404
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
     await tester.pumpWidget(ProviderScope(
@@ -181,20 +181,20 @@ void main() {
         ),
       ),
     ));
-    // connecting 有无限进度条动画；错误态被移除后 pumpAndSettle 才能停
+    // connecting shows an infinite progress animation; pumpAndSettle only stops once the error state is removed
     await tester.pump();
     await tester.pump();
     await tester.pumpAndSettle();
 
-    // 404 → DioException 文本进入错误横幅；重连按钮可点
+    // 404 -> DioException text goes into the error banner; retry button is tappable
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsOneWidget);
   });
 
   testWidgets('终端页：本地 WS 全链路——连通、下行消息、重连、关闭',
       (tester) async {
-    // 真 WebSocket 服务端：bind/listen 必须在真 async 区（fake zone 里挂起），
-    // flutter_test 的 HttpOverrides 也须先还原，否则真握手被劫持。
+    // real WebSocket server: bind/listen must run in the real async zone (they block in the fake zone),
+    // flutter_test's HttpOverrides must also be restored first, otherwise the real handshake is hijacked.
     final sessions = <WebSocket>[];
     final inputs = <String>[];
     final upgrades = <String?>[];
@@ -211,7 +211,7 @@ void main() {
           ws.add(jsonEncode({'type': 'data', 'data': 'welcome\r\n'}));
           ws.add(jsonEncode({'type': 'error', 'message': 'boom'}));
           ws.add('not-json');
-          ws.add(jsonEncode(<Object?>[])); // JSON 但非 Map
+          ws.add(jsonEncode(<Object?>[])); // JSON but not a Map
           ws.listen((msg) => inputs.add(msg as String));
         });
         return s;
@@ -241,9 +241,9 @@ void main() {
         ),
       ),
     ));
-    // 首轮连接：tickets 走 mock 即完成，IOWebSocketChannel 握手惰性，
-    // 页面进 connected（refresh 可见）；真握手只在真 async 区发生——
-    // 通过点重连在 runAsync 里触发第二轮，全链路落在真 zone。
+    // first connect: tickets finish via the mock, IOWebSocketChannel handshake is lazy,
+    // page enters connected (refresh visible); the real handshake only happens in the real async zone --
+    // tapping retry inside runAsync triggers the second round, so the full path lands in the real zone.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(LinearProgressIndicator), findsNothing);
@@ -266,13 +266,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 首轮消耗 tk-1（fake zone 未完成握手），重连用 tk-2 完成真 upgrade，
-    // 票据作 WS 子协议被携带
+    // first round consumes tk-1 (fake zone never finishes the handshake); retry uses tk-2 to complete the real upgrade,
+    // the ticket is carried as the WS subprotocol
     expect(upgrades, isNotEmpty);
     expect(upgrades.last, 'tk-2');
     expect(find.byIcon(Icons.error_outline), findsNothing);
 
-    // 键盘输出回调 → input 消息发往服务端（onOutput 转发链）
+    // keyboard output callback -> input message sent to the server (onOutput forwarding chain)
     await tester.runAsync(() async {
       final tv = tester.widget<TerminalView>(find.byType(TerminalView));
       tv.terminal.onOutput!('ls\r\n');
@@ -282,9 +282,9 @@ void main() {
         inputs.any((m) => m.contains('"type":"input"') && m.contains('ls')),
         isTrue);
 
-    // 服务端下发 close 帧 → 错误横幅（真 zone 消息派发需多等几拍）。
-    // 首轮 fake-zone 握手被推迟到真 zone：tk-2 先被 accept，活跃连接是
-    // sessions.first（sessions.last 是 refresh 时已关闭的 tk-1 连接）。
+    // server sends a close frame -> error banner (real-zone message dispatch needs a few extra pumps).
+    // first-round fake-zone handshake is deferred to the real zone: tk-2 is accepted first, the active connection is
+    // sessions.first (sessions.last is the tk-1 connection already closed during refresh).
     await tester.runAsync(() async {
       sessions.first.add(jsonEncode({'type': 'close'}));
       await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -292,11 +292,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
-    // _fail 对 connected 态的服务端正常 close 只置错误态、不覆盖文案（空横幅）
+    // _fail on a normal server close in connected state only sets the error state, does not overwrite the text (empty banner)
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
 
-    // 主动卸载 widget → dispose 触发 sink.close()，后者挂 5s close 超时 Timer；
-    // 推进 fake time 让其落定，否则 _verifyInvariants 报 timersPending。
+    // actively unmount the widget -> dispose triggers sink.close(), which arms a 5s close-timeout Timer;
+    // advance fake time to settle it, otherwise _verifyInvariants reports timersPending.
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
     await tester.runAsync(() => server.close());
@@ -304,9 +304,9 @@ void main() {
 
   testWidgets('终端页：重连后旧连接 close 不触发错误横幅（W8 回归）',
       (tester) async {
-    // 两次 refresh 在真 zone 各建立一条真实 WS 会话：第一次 refresh 建
-    // session[0]（代际 1），第二次 refresh 建 session[1]（代际 2）并关闭
-    // session[0]。断言旧连接关闭不触发 _fail，新连接保持无错误横幅。
+    // two refreshes each build a real WS session in the real zone: the first refresh creates
+    // session[0] (generation 1), the second refresh creates session[1] (generation 2) and closes
+    // session[0]. asserts closing the old connection does not trigger _fail, and the new connection keeps no error banner.
     final sessions = <WebSocket>[];
     final upgrades = <String?>[];
     final server = (await tester.runAsync(() async {
@@ -365,7 +365,7 @@ void main() {
         for (var i = 0; i < 50 && sessions.length < 2; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
-        // 让新通道握手与旧通道关闭落定
+        // let the new channel handshake and old channel close settle
         await Future<void>.delayed(const Duration(milliseconds: 500));
       } finally {
         HttpOverrides.global = saved;
@@ -387,7 +387,7 @@ void main() {
     expect(find.byIcon(Icons.error_outline), findsNothing,
         reason: 'second refresh 后不应有错误横幅');
 
-    // 旧连接（sessions.first）关闭：代际守卫拦截旧订阅回调，新连接无横幅。
+    // old connection (sessions.first) closes: generation guard blocks the old subscription callback, new connection has no banner.
     await tester.runAsync(() async {
       sessions[0].close();
       await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -404,8 +404,8 @@ void main() {
 
   testWidgets('终端页：重连失败 → 旧连接被关闭且终端输出断开（W8 回归）',
       (tester) async {
-    // 先建一条真实 WS 连接（旧连接），再让下一次 refresh 的 ticket 请求
-    // 500——断言 catch 分支关闭旧 channel（服务端观测断连）且错误横幅出现。
+    // first build a real WS connection (old connection), then make the next refresh's ticket request
+    // return 500 -- assert the catch branch closes the old channel (server observes the disconnect) and the error banner appears.
     final sessions = <WebSocket>[];
     final currentClosed = Completer<void>();
     WebSocket? currentSession;
@@ -450,7 +450,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byIcon(Icons.refresh), findsOneWidget);
 
-    // 首次 refresh：注册 ticket，在真区建立真实 WS 会话
+    // first refresh: register ticket and build a real WS session in the real zone
     adapter.on('POST', '/api/remote/tickets', 200,
         {'ticket': 'tk-1', 'expires_at': '2030-01-01T00:00:00Z'});
     await tester.runAsync(() async {
@@ -475,7 +475,7 @@ void main() {
         reason: '旧连接应已在服务端建立');
     expect(currentSession, isNotNull);
 
-    // 下一次 refresh 时 ticket 500 → catch 分支走 _fail 并关闭旧 channel
+    // next refresh returns ticket 500 -> catch branch goes through _fail and closes the old channel
     adapter.on('POST', '/api/remote/tickets', 500, {'error': 'server error'});
     await tester.runAsync(() async {
       final btn = tester.widget<IconButton>(find.ancestor(
@@ -490,10 +490,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 服务端已观测到旧 WS 断连 → catch 关闭旧 channel 生效
+    // server has observed the old WS disconnect -> catch closing the old channel took effect
     expect(currentClosed.isCompleted, isTrue,
         reason: '重连失败后旧 WS socket 应被关闭');
-    // 错误横幅出现
+    // error banner appears
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -503,9 +503,9 @@ void main() {
 
   testWidgets('终端页：重连同帧双击 → 旧代失败不误关新连接（W8 残余回归）',
       (tester) async {
-    // 旧代（gen2）ticket 挂起；新代（gen3）ticket 立即成功并建立真实 WS。
-    // 放行旧代返回 500 后，catch 分支不得因代际过期误关新连接的 channel，
-    // 也不得把新连接置为错误态（回归前会误关 sessions.last）。
+    // old generation (gen2) ticket blocks; new generation (gen3) ticket succeeds immediately and builds a real WS.
+    // after the old generation is released and returns 500, the catch branch must not wrongly close the new connection's channel due to a stale generation,
+    // nor put the new connection into the error state (before the fix it wrongly closed sessions.last).
     final sessions = <WebSocket>[];
     final closed = <bool>[];
     final server = (await tester.runAsync(() async {
@@ -527,7 +527,7 @@ void main() {
       }
     }))!;
 
-    // 首轮不 mock ticket：404 快速失败（fake-async 安全）→ 错误态出重连按钮
+    // do not mock ticket on the first round: 404 fails fast (fake-async safe) -> error state shows the retry button
     final adapter = MockAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
@@ -549,7 +549,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byIcon(Icons.refresh), findsOneWidget);
 
-    // 同帧双击：两次 onPressed 同步触发（按钮下一帧才重建消失）
+    // same-frame double tap: both onPressed fire synchronously (the button only rebuilds away next frame)
     final gate = Completer<void>();
     dio.httpClientAdapter = _RaceAdapter(gate);
     await tester.runAsync(() async {
@@ -561,7 +561,7 @@ void main() {
             matching: find.byType(IconButton)));
         btn.onPressed!();
         btn.onPressed!();
-        // 等新代（gen3）真实 WS 建连
+        // wait for the new generation (gen3) real WS connection
         for (var i = 0; i < 50 && sessions.isEmpty; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
@@ -572,7 +572,7 @@ void main() {
     });
     expect(sessions, isNotEmpty, reason: '新代连接应已建立');
 
-    // 放行旧代 ticket → 500 → catch；旧代代际已过期，不得误关新连接
+    // release old-generation ticket -> 500 -> catch; the old generation is stale, must not wrongly close the new connection
     await tester.runAsync(() async {
       gate.complete();
       await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -594,7 +594,7 @@ void main() {
 
   testWidgets('终端页：ticket 返回前页面已退出 → 放弃连接并关闭 channel',
       (tester) async {
-    // 门控 adapter：tickets 请求挂起，页面卸载后放行 → !mounted 分支
+    // gated adapter: the tickets request hangs, released after the page unmounts -> !mounted branch
     final gate = Completer<void>();
     final adapter = _GatedAdapter(gate);
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
@@ -615,11 +615,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 认证期间退出页面；放行 ticket 后 _connect 恢复 → mounted=false →
-    // 关闭刚打开的 channel，不 setState
+    // leave the page while authenticating; after the ticket is released _connect resumes -> mounted=false ->
+    // close the channel just opened, no setState
     await tester.pumpWidget(const SizedBox());
     gate.complete();
-    // sink.close 的超时 Timer 需要推进 fake 时间才能清干净
+    // the sink.close timeout Timer needs fake time advanced to be cleared
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(milliseconds: 200));
   });
@@ -648,8 +648,8 @@ void main() {
       }
     }))!;
 
-    // 首轮 tickets 不注册（404）→ 页面停在错误态且未创建 channel，
-    // 避免 fake zone 的 mock 握手留下无人处理的 WS error
+    // no tickets route registered on the first round (404) -> page stays in error state with no channel created,
+    // avoiding a mock handshake in the fake zone leaving an unhandled WS error behind
     final adapter = MockAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
@@ -668,16 +668,16 @@ void main() {
         ),
       ),
     ));
-    // 首轮 ticket 404 收尾（fake zone 微任务即可完成）
+    // first-round ticket 404 settles (fake-zone microtasks are enough)
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 注入 refresh 用的 ticket 响应（首轮 404 已被消费为错误态）
+    // inject the ticket response for refresh (the first-round 404 was already consumed into the error state)
     adapter.on('POST', '/api/remote/tickets', 200,
         {'ticket': 'tk-wss', 'expires_at': '2030-01-01T00:00:00Z'});
 
-    // 重连触发真 wss 握手（allowSelfSigned → badCertificateCallback 放行；
-    // customClient 绕过 flutter_test 的 HttpOverrides，需留在真 zone）
+    // retry triggers the real wss handshake (allowSelfSigned -> badCertificateCallback accepts;
+    // customClient bypasses flutter_test's HttpOverrides, must stay in the real zone)
     await tester.runAsync(() async {
       final saved = HttpOverrides.current;
       HttpOverrides.global = null;
@@ -704,24 +704,24 @@ void main() {
 
   testWidgets('终端页：WS 握手被拒 → stream onError 显示连接错误文案',
       (tester) async {
-    // 服务端完成 TCP + HTTP 请求读取后回 400（非 101）：
-    // dart:io WebSocket.connect 以 WebSocketException（not upgraded）
-    // 拒绝 → web_socket_channel adapter 把连接期异常包装成
-    // WebSocketChannelException 经 channel.stream addError 投递
-    // （adapter_web_socket_channel.dart onError 分支：addError+close），
-    // 页面 onError 分支（此前登记 KNOWN_UNCOVERABLE）由此真实触发，
-    // 横幅显示「连接错误：<异常>」。
+    // server replies 400 (not 101) after finishing the TCP + HTTP request read:
+    // dart:io WebSocket.connect rejects with WebSocketException (not upgraded)
+    // -> the web_socket_channel adapter wraps connection-phase exceptions into
+    // a WebSocketChannelException and delivers it via channel.stream addError
+    // (adapter_web_socket_channel.dart onError branch: addError+close),
+    // which really triggers the page's onError branch (previously registered KNOWN_UNCOVERABLE),
+    // and the banner shows "连接错误：<异常>".
     //
-    // 注：SDK 相关约束（Dart 3.13 / Flutter 3.47 实测）——升级后的协议
-    // 帧非法走的是 stream onDone 静默关闭（websocket_impl.dart 对协议
-    // 错误只 _controller.close()、不 addError），无法触发 onError 分支；
-    // 连接期拒绝才是 stream onError 的可靠注入点。
+    // note: SDK-related constraint (measured on Dart 3.13 / Flutter 3.47) -- illegal post-upgrade protocol
+    // frames take the stream onDone silent-close path (websocket_impl.dart only _controller.close() for protocol
+    // errors, no addError), so the onError branch cannot be triggered that way;
+    // a connection-phase rejection is the reliable injection point for stream onError.
     //
-    // 另一约束：dart:io connect 内部调度在 FakeAsync 下不推进，initState
-    // 触发的首轮连接永远出不了网（IOWebSocketChannel 包装 Future 的
-    // 惰性握手使页面照常进 connected 态）——与本地 WS 全链路用例同款
-    // 解法：先不 mock ticket 以 404 快速失败（fake-async 安全），再在
-    // runAsync 真 zone 内还原 HttpOverrides 并按重连发起真实连接。
+    // another constraint: dart:io connect's internal scheduling does not advance under FakeAsync, so the
+    // first-round connection triggered by initState can never reach the network (IOWebSocketChannel's wrapped-Future
+    // lazy handshake still lets the page enter connected state) -- same fix as the local WS full-path case:
+    // first do not mock the ticket so 404 fails fast (fake-async safe), then restore HttpOverrides inside
+    // runAsync's real zone and start the real connection by pressing retry.
     final rejected = Completer<void>();
     final server = (await tester.runAsync(() async {
       final s = await ServerSocket.bind('127.0.0.1', 0);
@@ -729,7 +729,7 @@ void main() {
         try {
           final it = StreamIterator(sock);
           final buf = <int>[];
-          // 读完完整 HTTP 请求头再应答，避免半途断连触发客户端重试歧义
+          // read the complete HTTP request headers before replying, avoiding a mid-flight disconnect causing ambiguous client retries
           while (!utf8.decode(buf, allowMalformed: true).contains('\r\n\r\n')) {
             if (!await it.moveNext()) return;
             buf.addAll(it.current as List<int>);
@@ -746,7 +746,7 @@ void main() {
       return s;
     }))!;
 
-    // 首轮不 mock ticket：404 快速失败（fake-async 安全）→ 错误态出重连按钮
+    // do not mock ticket on the first round: 404 fails fast (fake-async safe) -> error state shows the retry button
     final adapter = MockAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
@@ -768,8 +768,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byIcon(Icons.refresh), findsOneWidget);
 
-    // 真 async 区发起真实连接：还原 HttpOverrides（否则握手被劫持），
-    // 按重连按钮 → 等 400 应答落定 + 客户端 connect future 拒绝投递
+    // start the real connection in the real async zone: restore HttpOverrides (otherwise the handshake is hijacked),
+    // press the retry button -> wait for the 400 reply to settle + the client connect future rejection to be delivered
     adapter.on('POST', '/api/remote/tickets', 200,
         {'ticket': 'tk-err', 'expires_at': '2030-01-01T00:00:00Z'});
     await tester.runAsync(() async {
@@ -792,14 +792,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
     expect(rejected.isCompleted, isTrue);
-    // onError：横幅写「连接错误：<异常>」并置 error 态
-    //（onDone 的「连接已关闭」不覆盖已写的 onError 文案）
+    // onError: banner writes "连接错误：<异常>" and sets the error state
+    // (onDone's "连接已关闭" does not overwrite the already-written onError text)
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
     final errText = tester.widget<Text>(find.descendant(
         of: find.byType(Expanded), matching: find.byType(Text)));
     expect(errText.data, startsWith('连接错误：'));
 
-    // 卸载 → dispose → sink.close() 挂 5s close 超时 Timer，推进 fake time
+    // unmount -> dispose -> sink.close() arms a 5s close-timeout Timer, advance fake time
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
     await tester.runAsync(() => server.close());

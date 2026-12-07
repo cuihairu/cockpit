@@ -96,7 +96,7 @@ void main() {
     expect(find.text('legacy.net'), findsOneWidget);
     expect(find.textContaining('到期 2027-01-01'), findsOneWidget);
     expect(find.textContaining('自动续费'), findsOneWidget);
-    // 状态徽标：正常 1 个、临期 1 个
+    // status badges: 1 normal, 1 expiring
     expect(find.text('正常'), findsOneWidget);
     expect(find.text('临期'), findsOneWidget);
   });
@@ -163,7 +163,7 @@ void main() {
         ],
         'total': 1,
       })
-      // 刷新后（invalidate 重建 apiProvider）的第二轮
+      // second round after refresh (invalidate rebuilds apiProvider)
       ..on('GET', '/api/resources/domains', 200, {
         'data': <Object?>[],
         'total': 0,

@@ -144,13 +144,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('文件 · /'), findsOneWidget);
-    // 排序：目录 etc 在文件 hosts 之前
+    // ordering: dir etc before file hosts
     expect(tester.getTopLeft(find.text('etc')).dy <
         tester.getTopLeft(find.text('hosts')).dy, isTrue);
-    // 文件行 subtitle：大小 · 权限 · 时间
+    // file row subtitle: size · mode · time
     expect(find.textContaining('221 B'), findsOneWidget);
     expect(find.textContaining('0644'), findsNWidgets(3));
-    // MB / TB 档位格式化
+    // MB / TB tier formatting
     expect(find.textContaining('5.0 MB'), findsOneWidget);
     expect(find.textContaining('2.00 TB'), findsOneWidget);
   });
@@ -167,11 +167,11 @@ void main() {
     await tester.tap(find.text('etc'));
     await tester.pumpAndSettle();
 
-    // 第二轮请求 dir=/etc，标题跟随
+    // second round requests dir=/etc, title follows
     expect(find.text('文件 · etc'), findsOneWidget);
     expect(find.text('hostname'), findsOneWidget);
 
-    // 点文件弹详情（路径为 /etc/hostname）
+    // tapping a file pops its detail (path is /etc/hostname)
     await tester.tap(find.text('hostname'));
     await tester.pumpAndSettle();
     expect(find.text('路径：/etc/hostname'), findsOneWidget);
@@ -225,7 +225,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('文件 · etc'), findsOneWidget);
 
-    // 根 Navigator maybePop：子目录 canPop=false → 拦截并回上级
+    // root Navigator maybePop: in a subdir canPop=false -> intercepted and back up a level
     await tester
         .state<NavigatorState>(find.byType(Navigator).first)
         .maybePop();

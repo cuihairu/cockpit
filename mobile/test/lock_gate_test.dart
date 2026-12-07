@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cockpit_mobile/main.dart' as app;
 
-// runApp 冒烟用例独占一个文件（原因见 main_smoke_test.dart 顶部注释）。
+// The runApp smoke case lives in its own file (reason in the header comment of main_smoke_test.dart).
 
 const _storageChannel =
     MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -65,7 +65,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
 
-    // LockGate 的 authenticate 走 channel mock 返回 true → 放行进主框架
+    // LockGate's authenticate goes through the channel mock and returns true -> admitted into the main frame
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 }

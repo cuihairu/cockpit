@@ -32,7 +32,7 @@ class _FakeSettings extends SettingsNotifier {
       const SettingsState(serverUrl: 'http://test', loaded: true);
 }
 
-/// 可写 settings：记录开关写入，不落盘。
+/// writable settings: records switch writes, does not persist to disk.
 class _WritableSettings extends SettingsNotifier {
   _WritableSettings({this.biometricLock = false});
 
@@ -154,29 +154,29 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Server tile → SnackBar 提示
+    // Server tile -> SnackBar hint
     await tester.tap(find.text('Server'));
     await tester.pumpAndSettle();
     expect(find.textContaining('修改地址请退出登录后在引导页重新配置'), findsOneWidget);
 
-    // 自签开关 → setAllowSelfSigned(false)
+    // self-signed switch -> setAllowSelfSigned(false)
     await tester.tap(find.widgetWithText(SwitchListTile, '允许自签证书'));
     await tester.pumpAndSettle();
     expect(settings.savedSelfSigned, isFalse);
 
-    // 生物锁开关 → setBiometricLock(true)
+    // biometric lock switch -> setBiometricLock(true)
     await tester.tap(find.widgetWithText(SwitchListTile, '启动生物识别锁'));
     await tester.pumpAndSettle();
     expect(settings.savedBiometric, isTrue);
 
-    // 退出登录
+    // log out
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
     expect(auth.logouts, 1);
   });
 
   testWidgets('设置页：主题外观面板列出档位与四套皮肤，点选即时写入', (tester) async {
-    // 面板较长：放大视口让四项皮肤都在可视区内，避免滚动干扰
+    // the panel is long: enlarge the viewport so all four skins are in the visible area, avoiding scroll interference
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -192,7 +192,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // 入口副标题回填当前外观
+    // entry subtitle echoes the current appearance
     expect(find.text('跟随系统 · 默认 · 雾白'), findsOneWidget);
 
     await tester.tap(find.text('主题外观'));
@@ -204,7 +204,7 @@ void main() {
       expect(find.text(skin.name), findsOneWidget);
     }
 
-    // 选深色档 + 护眼皮肤 → 立即写 notifier
+    // pick dark mode + eyecare skin -> written to the notifier immediately
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
     expect(settings.savedThemeMode, 'dark');

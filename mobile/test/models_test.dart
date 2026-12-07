@@ -166,7 +166,7 @@ void main() {
       expect(a.hasCron, isTrue);
       expect(a.hasFile, isTrue);
       expect(a.hasDocker, isFalse);
-      // stacks 与容器同门：docker/docker-api
+      // stacks shares the gate with containers: docker/docker-api
       expect(a.hasStacks, isFalse);
     });
 
@@ -179,7 +179,7 @@ void main() {
       expect(s.certsValid, 0);
       expect(s.certsExpiring, 0);
       expect(s.servicesDown, 0);
-      // 部分子对象缺省
+      // a partial subset of sub-objects present
       final s2 = StatusSummary.fromJson({
         'infrastructure': {'total': 2, 'online': 1},
       });
@@ -209,7 +209,7 @@ void main() {
       expect(s.running, 2);
       expect(s.total, 3);
       expect(s.online, isTrue);
-      // 全缺省落零值
+      // all omitted falls back to zero values
       final empty = StackSummary.fromJson({});
       expect(empty.name, '');
       expect(empty.lastDeployedAt, 0);
@@ -220,7 +220,7 @@ void main() {
       expect(info.dirWritable, isFalse);
       expect(info.dirError, 'denied');
       expect(info.composeVersion, isNull);
-      // dirWritable 缺省按 true 兜底（server 不回 false 即视为可写）
+      // dirWritable defaults to true when omitted (server not replying false is treated as writable)
       expect(StackInfo.fromJson({}).dirWritable, isTrue);
 
       final running = StackTask.fromJson(
@@ -243,8 +243,8 @@ void main() {
       expect(c.env, '');
       expect(c.composeFile, '/opt/stacks/blog/compose.yml');
 
-      // info 可为 null（agent 自检拉取失败）或缺键；空条目字面量需显式
-      // <String, dynamic>（否则推断为 Map<dynamic, dynamic>，非真实 jsonDecode 形态）
+      // info may be null (agent self-check fetch failed) or the key absent; the empty entry literal needs an explicit
+      // <String, dynamic> (otherwise it infers Map<dynamic, dynamic>, which is not the real jsonDecode shape)
       final r1 = StacksResult.fromJson(
           {'stacks': [<String, dynamic>{}], 'info': null});
       expect(r1.stacks, hasLength(1));
@@ -258,7 +258,7 @@ void main() {
     });
 
     test('Agent：smart/nas/overlay 能力判定（观测三入口的门）', () {
-      // hardware-monitor 但无 smart 标志（仅温度/UPS）不算 SMART 主机
+      // hardware-monitor without the smart flag (temperature/UPS only) does not count as a SMART host
       final a = Agent.fromJson({
         'id': 'ag-1',
         'capabilities': [
@@ -314,12 +314,12 @@ void main() {
       expect(s.devices, hasLength(2));
       final d0 = s.devices.first;
       expect(d0.powerOnHours, 12345);
-      expect(d0.reallocatedSectors, isNull); // Go omitempty 指针字段
+      expect(d0.reallocatedSectors, isNull); // Go omitempty pointer field
       final d1 = s.devices.last;
       expect(d1.health, 'failed');
       expect(d1.error, 'smartctl exit 4');
 
-      // 全缺省：unknown 健康态 + 空列表
+      // all omitted: unknown health state + empty list
       final empty = SmartStatus.fromJson({});
       expect(empty.available, isFalse);
       expect(empty.devices, isEmpty);
@@ -381,7 +381,7 @@ void main() {
           {'scan_interval_seconds': 1800, 'usage_warn_percent': 75});
       expect(c.scanIntervalSeconds, 1800);
       expect(c.usageWarnPercent, 75);
-      // 缺省兜底对齐 server 默认（1800 / 80）
+      // the omitted default aligns with the server default (1800 / 80)
       expect(NasConfig.fromJson({}).usageWarnPercent, 80);
     });
 
@@ -432,16 +432,16 @@ void main() {
       expect(o.tools, hasLength(3));
       final zt = o.tools.first;
       expect(zt.networks.single.id, '8056c2e21c');
-      expect(zt.networks.single.online, isNull); // ZT 网络无该键
+      expect(zt.networks.single.online, isNull); // ZT network has no such key
       expect(zt.peers.single.online, isTrue);
       expect(zt.peers.single.latencyMs, 12);
       final wg = o.tools[1];
-      expect(wg.interfaces.single.listenPort, '51820'); // wg dump 字符串列
+      expect(wg.interfaces.single.listenPort, '51820'); // wg dump string column
       expect(wg.interfaces.single.peers.single.virtualIps, ['10.9.0.2']);
       expect(o.tools.last.status, 'unavailable');
       expect(o.tools.last.networks, isEmpty);
 
-      // 空/缺省形态
+      // empty/omitted shape
       final empty = OverlayStatus.fromJson({});
       expect(empty.tools, isEmpty);
     });

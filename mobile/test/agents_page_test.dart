@@ -64,7 +64,7 @@ const _agent = {
         'ssh': {'host': '10.0.0.1', 'port': 22, 'running': true},
       },
     },
-    // M3 观测三能力（hardware-monitor 需 metadata.smart 才算 SMART 主机）
+    // M3 observation trio (hardware-monitor needs metadata.smart to count as a SMART host)
     {'type': 'hardware-monitor', 'metadata': {'smart': true}},
     {'type': 'nas'},
     {
@@ -101,7 +101,7 @@ Future<void> _pump(WidgetTester tester, CockpitApi api,
 
 void main() {
   testWidgets('主机列表：反代入口图标 → 打开 ProxyPage', (tester) async {
-    // 列表 fixture 自带 nginx-proxy capability → 行尾出现反代图标
+    // list fixture comes with nginx-proxy capability -> reverse proxy icon appears at row end
     final a = MockAdapter()
       ..on('GET', '/api/agents', 200, [_agent]);
     await _pump(tester, _api(a));
@@ -133,7 +133,7 @@ void main() {
     expect(find.text('web-1'), findsOneWidget);
     expect(find.text('10.0.0.1 · cn · home'), findsOneWidget);
     expect(find.text('off-1'), findsOneWidget);
-    // 无能力主机无捷径按钮；全能主机三个
+    // host without capabilities has no shortcut buttons; full host has three
     expect(find.byIcon(Icons.view_in_ar), findsOneWidget);
     expect(find.byIcon(Icons.schedule), findsOneWidget);
     expect(find.byIcon(Icons.folder_open), findsOneWidget);
@@ -147,7 +147,7 @@ void main() {
   });
 
   testWidgets('主机列表：加载失败占位', (tester) async {
-    final a = MockAdapter(); // 无路由 → 404
+    final a = MockAdapter(); // no route -> 404
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
     expect(find.textContaining('加载失败'), findsOneWidget);
@@ -169,7 +169,7 @@ void main() {
     expect(find.text('定时任务'), findsOneWidget);
     expect(find.text('文件'), findsOneWidget);
     expect(find.text('反代'), findsOneWidget);
-    // M3 观测只读三入口
+    // M3 observation read-only trio
     expect(find.text('磁盘健康'), findsOneWidget);
     expect(find.text('存储观测'), findsOneWidget);
     expect(find.text('组网观测'), findsOneWidget);
@@ -231,7 +231,7 @@ void main() {
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
 
-    // 动作单已九项，默认视口装不下 → 拉高再点，避免反代入口被折到屏外
+    // action sheet has nine items, default viewport can't fit -> raise height before tapping so proxy entry isn't folded offscreen
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -274,7 +274,7 @@ void main() {
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
 
-    // 动作单已九项，观测三入口在尾部 → 拉高再点
+    // action sheet has nine items, observation trio entries at the tail -> raise height before tapping
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -302,7 +302,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('组网观测 · web-1'), findsOneWidget);
     expect(find.text('ZeroTier'), findsOneWidget);
-    // overlay capability 的 identity 芯片也随页展示
+    // overlay capability identity chip is also shown with the page
     expect(find.text('ZeroTier abc123def（1 个网络）'), findsOneWidget);
   });
 
@@ -311,7 +311,7 @@ void main() {
       ..on('GET', '/api/agents', 200, [_agent])
       ..on('GET', '/api/docker/agents/ag-1/containers', 200, _containers)
       ..on('POST', '/api/docker/agents/ag-1/containers/c1/stop', 200, {})
-      // 动作后刷新的第二轮
+      // second round refreshed after action
       ..on('GET', '/api/docker/agents/ag-1/containers', 200, _containers);
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
@@ -324,7 +324,7 @@ void main() {
     expect(find.text('容器 · web-1'), findsOneWidget);
     expect(find.text('/web'), findsOneWidget);
     expect(find.text('/db'), findsOneWidget);
-    // running 容器有停止/重启；exited 只有启动
+    // running containers have stop/restart; exited only start
     expect(find.byIcon(Icons.play_circle), findsOneWidget);
     expect(find.byIcon(Icons.stop_circle), findsOneWidget);
 
@@ -347,7 +347,7 @@ void main() {
     await _pump(tester, _api(a));
     await tester.pumpAndSettle();
 
-    // 直达：trailing 容器捷径
+    // direct: trailing container shortcut
     await tester.tap(find.byIcon(Icons.view_in_ar));
     await tester.pumpAndSettle();
 
@@ -381,8 +381,8 @@ void main() {
     await tester.tap(find.text('web-1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('SSH 终端'));
-    // ticket 走 mock（未配路由即 404），无 WS 挂起，可安全 settle；
-    // 否则 Dio connectTimeout Timer 会挂到测试结束触发 timersPending。
+    // ticket goes through mock (unrouted means 404), no WS hang, safe to settle;
+    // otherwise Dio connectTimeout Timer hangs until test end and triggers timersPending.
     await tester.pumpAndSettle();
 
     expect(find.text('终端 · 10.0.0.1:22'), findsOneWidget);

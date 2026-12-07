@@ -128,7 +128,7 @@ const _status = {
 };
 
 Future<void> _pump(WidgetTester tester, CockpitApi api) async {
-  // 三段快照较高：放大测试画布避免 ListView 懒构建吞掉断言目标
+  // the three-section snapshot is tall: enlarge the test surface to keep the ListView lazy build from eating the assertion targets
   await tester.binding.setSurfaceSize(const Size(800, 1600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(ProviderScope(
@@ -160,24 +160,24 @@ void main() {
     expect(find.text('挂载点容量'), findsOneWidget);
     expect(find.text('网络共享'), findsOneWidget);
 
-    // 排序：failed(md0) 置顶，healthy 按原相对顺序在后
+    // ordering: failed(md0) on top, healthy keeps its original relative order after
     expect(
         tester.getTopLeft(find.text('md0')).dy <
             tester.getTopLeft(find.text('tank')).dy,
         isTrue);
-    // kind 标签映射（zfs→ZFS / dsm→DSM）+ 远端来源设备 host 后缀
+    // kind label mapping (zfs->ZFS / dsm->DSM) + remote source device host suffix
     expect(find.text('tank'), findsOneWidget);
     expect(find.text('md0'), findsOneWidget);
     expect(find.text('volume_1 · dsm1'), findsOneWidget);
     expect(find.textContaining('ZFS · 容量 7.8 TB · 已用 4.0 TB'), findsOneWidget);
     expect(find.textContaining('DSM · 容量 3.9 TB'), findsOneWidget);
-    // 故障标签红显 + detail 第三行 + 成员盘
+    // fault tag in red + detail third line + member disks
     expect(find.text('故障'), findsOneWidget);
     expect(find.text('健康'), findsNWidgets(2));
     expect(find.textContaining('成员盘 sdc1、sdd1'), findsOneWidget);
     expect(find.textContaining('成员盘 —'), findsOneWidget);
 
-    // 挂载：92% < 阈值 95 → 不红；对照 30% 不红；totalGB<=0 → '—'
+    // mounts: 92% < threshold 95 -> not red; the 30% control also not red; totalGB<=0 -> '—'
     final hot = tester.widget<Text>(find.text('92%（1.8 TB）'));
     expect(hot.style?.color, isNull);
     final cool = tester.widget<Text>(find.text('30%（30 GB）'));
@@ -186,7 +186,7 @@ void main() {
     expect(find.textContaining('/dev/md0 · ext4'), findsOneWidget);
     expect(find.text('/mnt/pool'), findsOneWidget);
 
-    // 共享：协议标签 + 说明 + 允许网段
+    // shares: protocol tag + description + allowed network
     expect(find.text('SMB · media'), findsOneWidget);
     expect(find.textContaining('/mnt/pool/media · 说明 影音 · 允许 10.0.0.0/8'),
         findsOneWidget);
@@ -196,13 +196,13 @@ void main() {
       (tester) async {
     final adapter = MockAdapter()
       ..on('GET', '/api/agents/ag-1/nas/status', 200, _status);
-    // /api/nas/config 未注册 → 404 → 页面兜底 80
+    // /api/nas/config is not registered -> 404 -> the page falls back to 80
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))
       ..httpClientAdapter = adapter;
     await _pump(tester, CockpitApi(ApiClient.forTest(dio)));
     await tester.pumpAndSettle();
 
-    // 92% >= 80 → 红 #cf1322 + w600；30% 仍不红（观测不被配置失败阻塞）
+    // 92% >= 80 -> red #cf1322 + w600; 30% stays not red (observation is not blocked by config failure)
     final hot = tester.widget<Text>(find.text('92%（1.8 TB）'));
     expect(hot.style?.color, const Color(0xFFCF1322));
     expect(hot.style?.fontWeight, FontWeight.w600);

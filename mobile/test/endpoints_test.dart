@@ -114,7 +114,7 @@ void main() {
     expect(a.requests.containsKey('PUT /api/alerts/read-all'), isTrue);
 
     final cs = await api.containers('ag-1');
-    expect(cs.first.name, '/web'); // Docker 原始 Name 保留前导斜杠
+    expect(cs.first.name, '/web'); // raw Docker Name keeps the leading slash
     expect((a.requests['GET /api/docker/agents/ag-1/containers'] as Map)['query'],
         {'all': true});
   });
@@ -223,7 +223,7 @@ void main() {
       ..on('POST', '/api/stacks/agents/ag-1/blog/pull', 200, <String, dynamic>{});
     final api = _api(a);
     expect(await api.stackAction('ag-1', 'blog', 'restart'), 'tk-9');
-    // taskId 缺省落空串
+    // a missing taskId falls back to the empty string
     expect(await api.stackAction('ag-1', 'blog', 'pull'), '');
     expect(a.requests.containsKey('POST /api/stacks/agents/ag-1/blog/restart'),
         isTrue);

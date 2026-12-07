@@ -14,7 +14,7 @@ import 'package:cockpit_mobile/theme/app_theme.dart';
 const _storageChannel =
     MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
 
-/// channel 层 fake secure storage：内存 Map。
+/// channel-layer fake secure storage: in-memory Map.
 void _mockSecureStorage(Map<String, String> store) {
   TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_storageChannel, (call) async {
@@ -34,7 +34,7 @@ void _mockSecureStorage(Map<String, String> store) {
   });
 }
 
-/// 驱动 container 的调度与 _load 异步链直到 settings 就绪。
+/// drive the container scheduling and the _load async chain until settings is ready.
 Future<void> _settle(ProviderContainer c) async {
   for (var i = 0; i < 10 && !c.read(settingsProvider).loaded; i++) {
     await c.pump();
@@ -64,7 +64,7 @@ void main() {
     _mockSecureStorage(store);
     final c = ProviderContainer();
     c.read(settingsProvider.notifier);
-    // build() 里 _load 异步，等一拍
+    // _load in build() is async, tick once
     await Future<void>.delayed(Duration.zero);
     final state = c.read(settingsProvider);
     expect(state.loaded, isTrue);
@@ -104,7 +104,7 @@ void main() {
   test('SettingsNotifier：外观键缺省 system + default 皮肤，存量可加载', () async {
     final store = <String, String>{};
     _mockSecureStorage(store);
-    // setUp 只写了三键：无外观键 → 缺省跟随系统 + 默认皮肤
+    // setUp wrote only three keys: no appearance keys -> default follow-system + default skin
     final c = ProviderContainer();
     await _settle(c);
     var state = c.read(settingsProvider);
@@ -112,7 +112,7 @@ void main() {
     expect(state.themeSkin, defaultAppSkin);
     c.dispose();
 
-    // 存量含外观键 → 读出
+    // existing store has appearance keys -> read them
     SharedPreferences.setMockInitialValues({
       'server_url': 'http://initial',
       'theme_mode': 'dark',
@@ -183,7 +183,7 @@ void main() {
     await _settle(c);
     final api = await c.read(apiProvider.future);
     expect(api.client.dio.options.baseUrl, 'http://initial');
-    // create 链路带上持久化 token
+    // the create chain carries the persisted token
     expect(api.client.dio.interceptors, isNotEmpty);
     c.dispose();
   });
@@ -196,8 +196,8 @@ void main() {
   });
 
   test('apiProvider onUnauthorized：401 且刷新失败 → 清 token 并登出', () async {
-    // 全 401 的真 server：原请求 401 → refresh 401 → onUnauthorized 回调。
-    // flutter_test 的 HttpOverrides 会把真请求一律劫持成 400，先还原。
+    // real server that always returns 401: original request 401 -> refresh 401 -> onUnauthorized callback.
+    // flutter_test's HttpOverrides hijacks every real request into 400, restore it first.
     final savedOverrides = HttpOverrides.current;
     HttpOverrides.global = null;
     final server = await HttpServer.bind('127.0.0.1', 0);
@@ -227,8 +227,8 @@ void main() {
   });
 
   test('apiProvider 401 → refresh 成功 → saveToken 并重放成功', () async {
-    // 原请求带旧 token 收 401 → refresh 发新 token → saveToken 落盘 →
-    // 原请求带新 token 重放成功。服务端按 Authorization 头区分。
+    // original request with old token gets 401 -> refresh issues new token -> saveToken persists ->
+    // original request with new token replays successfully. server distinguishes by Authorization header.
     final savedOverrides = HttpOverrides.current;
     HttpOverrides.global = null;
     final server = await HttpServer.bind('127.0.0.1', 0);
@@ -260,7 +260,7 @@ void main() {
     try {
       await _settle(c);
       final api = await c.read(apiProvider.future);
-      // 原请求 401 → refresh → 重放 200，无异常冒出
+      // original request 401 -> refresh -> replay 200, no exception surfaces
       final agents = await api.agents();
       expect(agents, isEmpty);
       expect(store['auth_token'], 'jwt-new',

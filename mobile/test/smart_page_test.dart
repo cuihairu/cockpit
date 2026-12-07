@@ -80,7 +80,7 @@ const _status = {
       'error': 'smartctl 未能读取该设备（权限或控制器不受支持）',
     },
     {
-      // 与 sda 同为 passed：触发同级扇区数倒序的次级排序键
+      // same passed status as sda: triggers secondary sort key sorting same-tier sector counts descending
       'name': 'sdc',
       'model': 'Kingston A400',
       'sizeBytes': 480103981056,
@@ -112,7 +112,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('磁盘健康 · web-1'), findsOneWidget);
-    // 排序：failed(sdb) > unknown(nvme0n1) > passed(sdc 有扇区计数) > sda
+    // sort order: failed(sdb) > unknown(nvme0n1) > passed(sdc has sector counts) > sda
     expect(
         tester.getTopLeft(find.text('sdb')).dy <
             tester.getTopLeft(find.text('nvme0n1')).dy,
@@ -125,19 +125,19 @@ void main() {
         tester.getTopLeft(find.text('sdc')).dy <
             tester.getTopLeft(find.text('sda')).dy,
         isTrue);
-    // 健康标签与扇区计数
+    // health labels and sector counts
     expect(find.text('FAILED'), findsOneWidget);
     expect(find.text('健康'), findsNWidgets(2)); // sda + sdc
     expect(find.text('未知'), findsOneWidget);
     expect(find.textContaining('重映射 12 · 待定扇区 8'), findsOneWidget);
-    // 缺省字段落 '—'：sda 与 unknown 盘都无扇区计数
+    // missing fields fall back to '—': both sda and unknown disks have no sector counts
     expect(find.textContaining('重映射 — · 待定扇区 —'), findsNWidgets(2));
-    // 容量 1000 进制：4000787030016B ≈ 3726 GB → 3.7 TB；480GB 盘落 GB 档
+    // capacity base-1000: 4000787030016B ≈ 3726 GB -> 3.7 TB; 480GB disk falls in GB tier
     expect(find.textContaining('容量 3.7 TB'), findsOneWidget);
     expect(find.textContaining('容量 447 GB'), findsOneWidget);
     expect(find.textContaining('温度 38°C'), findsOneWidget);
     expect(find.textContaining('通电 12345h'), findsOneWidget);
-    // unknown 盘附错误说明行
+    // unknown disk carries an error description line
     expect(find.textContaining('smartctl 未能读取'), findsOneWidget);
   });
 

@@ -126,7 +126,7 @@ const _status = {
 };
 
 Future<void> _pump(WidgetTester tester, CockpitApi api) async {
-  // 工具卡较多：放大测试画布避免 ListView 懒构建吞掉断言目标
+  // many tool cards: enlarge the test canvas so ListView lazy-build does not swallow assertion targets
   await tester.binding.setSurfaceSize(const Size(800, 1200));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(ProviderScope(
@@ -151,20 +151,20 @@ void main() {
 
     expect(find.text('组网观测 · gw-1'), findsOneWidget);
 
-    // capability metadata 身份芯片
+    // capability metadata identity chips
     expect(find.text('ZeroTier abc123def（2 个网络）'), findsOneWidget);
     expect(find.text('Tailscale gw.example.com'), findsOneWidget);
 
-    // 工具卡：标签 + 版本 + 状态
+    // tool cards: label + version + status
     expect(find.text('ZeroTier · v1.14.2'), findsOneWidget);
     expect(find.text('WireGuard'), findsOneWidget);
     expect(find.text('frp'), findsOneWidget);
     expect(find.text('正常'), findsNWidgets(2));
     expect(find.text('降级'), findsOneWidget);
-    // unavailable 的 tailscale 被过滤（身份芯片不受影响）
+    // unavailable tailscale is filtered out (identity chips unaffected)
     expect(find.text('Tailscale'), findsNothing);
 
-    // ZeroTier 网络 + 对端（无名对端落 id；离线对端落 endpoint）
+    // ZeroTier networks + peers (nameless peer falls back to id; offline peer falls back to endpoint)
     expect(find.text('home（8056c2e21c）'), findsOneWidget);
     expect(find.textContaining('OK · 10.147.20.10'), findsOneWidget);
     expect(find.text('a1b2c3'), findsOneWidget);
@@ -172,11 +172,11 @@ void main() {
     expect(find.text('office-nas'), findsOneWidget);
     expect(find.textContaining('5.6.7.8/9993'), findsOneWidget);
 
-    // WireGuard 接口：peer 计数 + 监听端口（字符串列）
+    // WireGuard interface: peer count + listen port (string column)
     expect(find.text('wg0'), findsOneWidget);
     expect(find.text('2 个 peer · 监听 51820'), findsOneWidget);
 
-    // frp 进程态 + error 行
+    // frp process state + error line
     expect(find.text('frpc 运行中 · frps 未运行'), findsOneWidget);
     expect(find.textContaining('frps: bind 7000'), findsOneWidget);
   });

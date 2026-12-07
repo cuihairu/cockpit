@@ -81,7 +81,7 @@ void main() {
     expect(find.byIcon(Icons.warning_amber_outlined), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
     expect(find.byIcon(Icons.info_outline), findsOneWidget);
-    // 两条未读 → 两个小圆点
+    // two unread -> two small dots
     expect(find.byIcon(Icons.circle), findsNWidgets(2));
   });
 
@@ -125,7 +125,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('操作失败'), findsOneWidget);
-    expect(find.text('宕机'), findsOneWidget); // 刷新后列表仍在
+    expect(find.text('宕机'), findsOneWidget); // list still there after refresh
   });
 
   testWidgets('告警页：下拉刷新', (tester) async {

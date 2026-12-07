@@ -59,7 +59,7 @@ void main() {
       expect(theme.navigationBarTheme.backgroundColor, skin.light.surface);
       expect(theme.dividerTheme.color, skin.light.borderSoft);
     }
-    // 换皮肤 → 页面底色跟着换（整套切换而非只改强调色）
+    // switching skin -> page background changes too (full switch, not just the accent color)
     final a = buildAppTheme(resolveAppSkin('default'), Brightness.light);
     final b = buildAppTheme(resolveAppSkin('graphite'), Brightness.light);
     expect(a.scaffoldBackgroundColor, isNot(b.scaffoldBackgroundColor));

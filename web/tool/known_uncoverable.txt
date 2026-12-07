@@ -327,7 +327,7 @@ pages/Resources/CloudInstancesPage.tsx:52
 pages/Resources/CloudInstancesPage.tsx:53
 
 # ---- 2026-11-05 review: re-register line drift of defense/not-directly-tested branches alongside existing registrations ----
-# （TerminalModal/Backups/Recordings/BackupCodesDisplay/GuacPlayer/Domains/
+# (TerminalModal/Backups/Recordings/BackupCodesDisplay/GuacPlayer/Domains/
 #   ForgotPassword are unchanged files, line drift comes from existing registrations not matching current source;
 #   register the currently-measured uncovered lines from lcov, reasons in the same batch as existing registrations)
 components/BackupCodesDisplay/index.tsx:49
