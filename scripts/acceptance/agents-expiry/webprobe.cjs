@@ -46,7 +46,7 @@ function check(name, ok, detail) {
   console.log(`[${status}] ${name} — ${detail}`)
 }
 
-// ---------- CDP 客户端（同 firewall/webprobe.cjs） ----------
+// ---------- CDP client (same as firewall/webprobe.cjs) ----------
 
 let ws = null
 let nextID = 0
@@ -104,7 +104,7 @@ async function waitJS(expr, timeoutMs) {
   while (Date.now() < deadline) {
     try {
       if ((await evalJS(expr)) === 'true') return true
-    } catch { /* 跳转途中容忍 */ }
+    } catch { /* tolerate mid-navigation */ }
     await new Promise((r) => setTimeout(r, 400))
   }
   return false
@@ -147,14 +147,14 @@ async function waitBodyIncludes(text, timeoutMs) {
   while (Date.now() < deadline) {
     try {
       if ((await bodyText()).includes(text)) return true
-    } catch { /* 轮询容忍 */ }
+    } catch { /* tolerate polling */ }
     await new Promise((r) => setTimeout(r, 400))
   }
   return false
 }
 
-// clickText 点含指定文本的按钮（双侧去空白：antd 两汉字按钮 autoInsertSpace
-// 插空格；带空格按钮文本如「清理离线 agent」同样归一）
+// clickText clicks a button containing the given text (trim both sides: antd two-CJK-char buttons autoInsertSpace
+// insert a space; spaced button texts like "clean offline agents" normalize the same way)
 async function clickText(text) {
   const expr = `(()=>{const t=${jsStr(text)}.replace(/\\s+/g,'');
 const b=[...document.querySelectorAll('button')].find(b=>b.textContent.replace(/\\s+/g,'')===t);
@@ -182,13 +182,13 @@ async function login() {
 async function main() {
   if (!adminPass) { console.error('[FATAL] 缺少 --pass'); process.exit(1) }
 
-  // 清残留 tab（多 tab 渲染僵死，同 firewall 探针纪律）
+  // clear residual tabs (multiple tabs freeze rendering; same discipline as the firewall probe)
   try {
     const list = await fetch(cdpBase + '/json/list').then((r) => r.json())
     for (const t of Array.isArray(list) ? list : []) {
       await fetch(cdpBase + '/json/close/' + t.id).catch(() => {})
     }
-  } catch { /* chrome 未起时由 newTab 报错 */ }
+  } catch { /* newTab reports the error when chrome is not up */ }
 
   const tab = await putJSON(cdpBase + '/json/new?about:blank')
   if (!tab || !tab.webSocketDebuggerUrl) {
@@ -205,7 +205,7 @@ async function main() {
 
   let ok = true
 
-  // E5a：过期行默认隐藏 + 阈值旁注 + Alert
+  // E5a: expired rows hidden by default + threshold note + Alert
   await navigate(webBase + '/agents')
   const okThreshold = await waitBodyIncludes('过期阈值：1 分钟', 10000)
   check('E5a 阈值配置可见（过期阈值：1 分钟）', okThreshold,
@@ -222,13 +222,13 @@ async function main() {
     ok = false
   }
 
-  // E5b：显示切换 → 行回来标「离线」
+  // E5b: show toggle -> row returns marked "offline"
   if (!(await clickText('显示'))) {
     check('E5b 显示切换', false, '未找到「显示」按钮')
     ok = false
   } else {
     const shown = await waitBodyIncludes('agex-acc-a1', 8000)
-    // 行内状态徽标「离线」
+    // in-row status badge "offline"
     const offlineBadge = await evalJS(
       `[...document.querySelectorAll('tr.ant-table-row')]
         .find(tr=>tr.textContent.includes('agex-acc-a1'))?.innerText.includes('离线')`)
@@ -238,7 +238,7 @@ async function main() {
     else { await screenshot('exp-02-shown-FAIL.png'); ok = false }
   }
 
-  // E6：手动清理（阈值留空 = 全部离线）
+  // E6: manual cleanup (empty threshold = all offline)
   if (!(await clickText('清理离线 agent'))) {
     check('E6 手动清理', false, '未找到清理按钮')
     ok = false
@@ -251,7 +251,7 @@ async function main() {
         check('E6 确认清理', false, '未找到「确认清理」按钮')
         ok = false
       } else {
-        // toast（message.success 已清理 N 台）或行消失，二者其一即过
+        // toast (message.success cleaned N) or the row disappears; either one passes
         const toast = await waitBodyIncludes('已清理 1 台离线 Agent', 8000)
         const rowGoneAgain = await waitJS(
           `!document.body.innerText.includes('agex-acc-a1')`, 8000)

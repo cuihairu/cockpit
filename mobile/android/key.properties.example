@@ -1,15 +1,15 @@
-# Release 签名配置模板。
+# Release signing configuration template.
 #
-# 用法：
+# Usage:
 #   1. keytool -genkey -v -keystore ~/keys/cockpit-release.jks -keyalg RSA \
 #        -keysize 2048 -validity 10000 -alias cockpit
-#   2. cp key.properties.example key.properties  （key.properties 已在 .gitignore）
-#   3. 填入下列四项
+#   2. cp key.properties.example key.properties  (key.properties is already in .gitignore)
+#   3. fill in the four values below
 #
-# 缺省（不提供 key.properties）时 release 回退 debug 签名，
-# 本地开发出包即可安装；上架/分发前必须换成正式签名。
+# Without key.properties, release falls back to the debug signature,
+# so locally built packages are installable; switch to a real signature before publishing/distribution.
 #
-# 警告：keystore 与 key.properties 绝不入库。丢失 keystore 即无法更新该应用。
+# Warning: the keystore and key.properties must never be committed. Losing the keystore makes the app un-updatable.
 storeFile=/home/YOUR_USER/keys/cockpit-release.jks
 storePassword=YOUR_STORE_PASSWORD
 keyAlias=cockpit

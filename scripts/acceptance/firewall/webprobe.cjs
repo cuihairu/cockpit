@@ -64,7 +64,7 @@ function fatal(msg) {
   process.exit(1)
 }
 
-// ---------- CDP 客户端（手写，同 guac/cdp 形状） ----------
+// ---------- CDP client (hand-written, same shape as guac/cdp) ----------
 
 let ws = null
 let nextID = 0
@@ -99,7 +99,7 @@ async function connect(url) {
         if (m.error) rej(new Error(`${m.error.message}`))
         else res(m.result)
       }
-      // 事件不订阅——加载就绪走 readyState 轮询
+      // do not subscribe to events -- poll readyState for load completion
     }
   })
 }
@@ -117,7 +117,7 @@ function call(method, params) {
     ws.send(
       JSON.stringify({ id, method, params: params || {} }),
     )
-    // 包一层：成功/失败都清 timer
+    // wrap it: clear the timer on both success and failure
     pending.set(id, {
       resolve: (v) => {
         clearTimeout(timer)
@@ -149,7 +149,7 @@ async function waitJS(expr, timeoutMs) {
     try {
       if ((await evalJS(expr)) === 'true') return true
     } catch {
-      // 页面跳转途中 evaluate 可能抛错——轮询容忍
+      // evaluate may throw mid-navigation -- tolerate in the polling loop
     }
     await new Promise((r) => setTimeout(r, 400))
   }
@@ -159,7 +159,7 @@ async function waitJS(expr, timeoutMs) {
 async function navigate(url) {
   await call('Page.navigate', { url })
   await waitJS("document.readyState==='complete'", 15000)
-  await new Promise((r) => setTimeout(r, 900)) // 等 React 挂载
+  await new Promise((r) => setTimeout(r, 900)) // wait for React to mount
 }
 
 async function screenshot(name) {
@@ -180,7 +180,7 @@ function jsStr(s) {
   return JSON.stringify(s)
 }
 
-// fillReact 原生 setter 写值 + input 事件（antd Form 受控组件路径，guac/cdp 同款）
+// fillReact writes via the native setter + input event (antd Form controlled path, same as guac/cdp)
 async function fill(selector, value) {
   const expr = `(()=>{const el=document.querySelector(${jsStr(selector)});if(!el)return 'NOEL';
 const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -190,7 +190,7 @@ el.dispatchEvent(new Event('input',{bubbles:true}));return 'OK'})()`
   return v === 'OK'
 }
 
-// clickHeader 点含指定文本的 Collapse 面板头（面板子项懒挂载，展开才能断言）
+// clickHeader clicks the Collapse panel header containing the given text (panel children lazy-mount; expand before asserting)
 async function clickHeader(text) {
   const expr = `(()=>{const h=[...document.querySelectorAll('.ant-collapse-header')].find(h=>h.textContent.includes(${jsStr(text)}));if(!h)return 'NOHDR';h.click();return 'OK'})()`
   const v = await evalJS(expr)
@@ -207,14 +207,14 @@ async function waitBodyIncludes(text, timeoutMs) {
     try {
       if ((await bodyText()).includes(text)) return true
     } catch {
-      // 轮询容忍
+      // tolerate polling
     }
     await new Promise((r) => setTimeout(r, 400))
   }
   return false
 }
 
-// ---------- 场景 ----------
+// ---------- scenarios ----------
 
 async function login() {
   await navigate(webBase + '/login')
@@ -237,7 +237,7 @@ async function login() {
   return ok
 }
 
-// 空态：仅有无防火墙工具的主机在线
+// empty state: only hosts without the firewall tool are online
 async function scenarioEmpty() {
   await navigate(webBase + '/firewall')
   const ok = await waitBodyIncludes('暂无带防火墙工具的在线主机', 10000)
@@ -246,10 +246,10 @@ async function scenarioEmpty() {
   return ok
 }
 
-// 总览表三行形态 + 页顶截断告警
+// overview three-row shapes + page-top truncation warning
 async function scenarioOverview() {
   await navigate(webBase + '/firewall')
-  // legacy 行：后端 iptables + variant legacy + input accept 徽标
+  // legacy row: backend iptables + variant legacy + input accept badge
   const okLegacy = await waitBodyIncludes('legacy', 12000)
   let text = ''
   try {
@@ -265,12 +265,12 @@ async function scenarioOverview() {
   )
   check('W3b 默认策略徽标 input accept', hasInputAccept, hasInputAccept ? 'accept 警示色徽标' : '未渲染')
 
-  // 非 root 行：不可读
+  // non-root row: unreadable
   const norootHost = hosts.noroot || ''
   const okNoroot = norootHost ? await waitBodyIncludes('不可读', 10000) : false
   check('W3c 非 root 行状态列不可读', okNoroot, okNoroot ? '不可读 + 原因透传' : '未出现')
 
-  // 超大规则集行：部分读取 + 页顶 4MB 截断告警
+  // oversized ruleset row: partial read + page-top 4MB truncation warning
   const okTruncAlert = await waitBodyIncludes('规则集过大，仅显示前 4MB', 10000)
   const okPartial = text.includes('部分读取')
   check(
@@ -301,14 +301,14 @@ async function expandPanel(host, waitText, name, shot) {
 async function main() {
   if (!adminPass) fatal('缺少 --pass')
 
-  // 清残留 tab（上轮 FAIL 跳过清理会拖僵 headless 渲染）
+  // clear residual tabs (a previous FAIL that skipped cleanup freezes headless rendering)
   try {
     const list = await fetch(cdpBase + '/json/list').then((r) => r.json())
     for (const t of Array.isArray(list) ? list : []) {
       await fetch(cdpBase + '/json/close/' + t.id).catch(() => {})
     }
   } catch {
-    /* chrome 未起时由 newTab 报错 */
+    /* newTab reports the error when chrome is not up */
   }
 
   const tab = await putJSON(cdpBase + '/json/new?about:blank')
@@ -325,7 +325,7 @@ async function main() {
     ok = await scenarioEmpty()
   } else {
     ok = (await scenarioOverview()) && ok
-    // W4 legacy 面板：规则明细 + cockpit 标注
+    // W4 legacy panel: rule detail + cockpit labels
     ok =
       (await expandPanel(
         hosts.legacy || '',
@@ -334,7 +334,7 @@ async function main() {
         'fw-04-panel-legacy.png',
       )) &&
       ok
-    // W5 非 root 面板：说明态
+    // W5 non-root panel: explanatory state
     ok =
       (await expandPanel(
         hosts.noroot || '',
@@ -343,7 +343,7 @@ async function main() {
         'fw-05-panel-noroot.png',
       )) &&
       ok
-    // W6 超大规则集面板：meta-only 错误说明（非「规则集为空」误报）
+    // W6 oversized ruleset panel: meta-only error explanation (not the false "ruleset empty")
     const bigHost = hosts.big || ''
     if (bigHost) {
       const clicked = await clickHeader(bigHost)
