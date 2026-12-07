@@ -9,10 +9,10 @@ Type=simple
 User=cockpit
 Group=cockpit
 
-# 环境配置文件
+# Environment configuration file
 EnvironmentFile=/etc/default/cockpit-agent
 
-# 启动命令
+# Startup command
 ExecStart=/usr/local/bin/cockpit-agent start \
     -server "${SERVER_URL}" \
     -region "${REGION}" \
@@ -27,14 +27,14 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=cockpit-agent
 
-# 安全加固
+# Security hardening
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/cockpit-agent
 
-# 资源限制
+# Resource limits
 LimitNOFILE=65536
 
 [Install]

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  网络安全配置（Android 7.0+ 生效）。
+  Network security config (takes effect on Android 7.0+).
 
-  - 默认禁止明文（cleartext）：server 地址应为 https / wss
-  - clearTextTrafficPermitted="false" 强制 TLS；自签证书场景由应用内
-    「允许自签证书」开关在 HttpClient.badCertificateCallback 放行证书校验，
-    **不**在此处放行 cleartext（自签 ≠ 明文，两件事分开管）
-  - debug 构建另行放行 cleartext（本地 http server 调试用），见
+  - Cleartext is forbidden by default: server addresses should be https / wss
+  - clearTextTrafficPermitted="false" forces TLS; for self-signed certs the in-app
+    "allow self-signed certs" toggle lets them through in HttpClient.badCertificateCallback,
+    **not** by permitting cleartext here (self-signed is not cleartext; managed separately)
+  - debug builds separately allow cleartext (for local http server debugging); see
     src/debug/AndroidManifest.xml
 -->
 <network-security-config>

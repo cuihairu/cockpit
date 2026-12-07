@@ -1,9 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!--
-      权限声明最小化：仅 INTERNET。
-      不申请存储/相机/位置等权限——文件浏览/上传走 Agent RPC 与文件选择器
-      （SAF）无需存储权限；生物识别由 local_auth 插件 manifest 合并注入
-      USE_BIOMETRIC（normal 级），不在本文件重复声明。
+      Minimal permission declaration: INTERNET only.
+      No storage/camera/location permission is requested - file browsing/uploading
+      goes through Agent RPC and the file picker (SAF); biometrics are injected via
+      local_auth's manifest merge (normal level), so not redeclared here.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
 

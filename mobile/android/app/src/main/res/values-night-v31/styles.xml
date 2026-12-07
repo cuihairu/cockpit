@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 12+ 深色模式 Splash 主题。
-  背景用容器色 #1d1d1d（与 App.less 暗色覆盖段一致）。
+  Android 12+ dark-mode Splash theme.
+  Background uses the container color #1d1d1d (matching the App.less dark override block).
 -->
 <resources>
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">

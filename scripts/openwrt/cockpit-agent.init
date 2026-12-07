@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
-# cockpit-agent procd 服务：从 UCI (/etc/config/cockpit-agent) 读参启动。
-# 字段与 `cockpit-agent start` flags 一一映射，UCI 为唯一配置真源。
+# cockpit-agent procd service: starts with params read from UCI (/etc/config/cockpit-agent).
+# Fields map one-to-one to `cockpit-agent start` flags; UCI is the single source of config truth.
 
 USE_PROCD=1
 START=99
@@ -31,14 +31,14 @@ start_service() {
     [ -n "$zone" ] && procd_append_param command -zone "$zone"
     [ -n "$labels" ] && procd_append_param command -labels "$labels"
 
-    # 崩溃自动拉起，显式 respawn 看门狗参数（设计 §5：threshold/retries/cooldown）：
-    #   threshold=3600s 实例存活超 3600s 后崩溃视为正常退出，重置重试计数
-    #   timeout=5s     崩溃后重启前的冷却等待（cooldown）
-    #   retry=5        3600s 窗口内连续崩溃超 5 次则放弃并标记 failed（防疯转）
-    # 显式写死默认值：自举节点须「断电/看门狗超时后自动回到服务」，
-    # 参数随设计成文可验，不被 procd 默认策略漂移影响。
+    # Auto-restart on crash; explicit respawn watchdog params (design §5: threshold/retries/cooldown):
+    #   threshold=3600s  a crash after the instance has been alive > 3600s is treated as a normal exit, resetting the retry count
+    #   timeout=5s      cooldown wait before restarting after a crash
+    #   retry=5         give up and mark failed after > 5 consecutive crashes within the 3600s window (prevents spin)
+    # Hardcode the defaults explicitly: a bootstrap node must "auto-return to service after power/watchdog timeout",
+    # params are verifiable against the design and won't drift with procd's default policy.
     procd_set_param respawn 3600 5 5
-    # stdout/stderr 进 logd：logread | grep cockpit-agent
+    # stdout/stderr go to logd: logread | grep cockpit-agent
     procd_set_param stdout 1
     procd_set_param stderr 1
     procd_close_instance

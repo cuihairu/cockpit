@@ -1,5 +1,5 @@
-// Dashboard 样式：统计卡走容器底色 + 语义色 accent（企业控制台惯例），
-// 亮/暗由 <html data-theme> 切换，不再使用满版渐变。
+// Dashboard styles: stat cards use container background + semantic color accent (enterprise console convention),
+// light/dark toggled by <html data-theme>, full-page gradient no longer used.
 @stat-green: #00b42a;
 @stat-red: #f53f3f;
 @stat-blue: #165dff;
@@ -87,7 +87,7 @@
   .ant-statistic-content-value { color: @stat-cyan; }
 }
 
-// 暗色：容器底 #1d1d1d、弱化边框（antd darkAlgorithm 容器色系）
+// Dark: container background #1d1d1d, weakened border (antd darkAlgorithm container family)
 [data-theme='dark'] {
   .dashboard-container {
     background: transparent;
@@ -109,7 +109,7 @@
   }
 }
 
-// 响应式
+// Responsive
 @media (max-width: 768px) {
   .dashboard-container {
     padding: 16px;
@@ -132,7 +132,7 @@
   }
 }
 
-// 离线 Agent 行弱化：在线优先置底（agent-row-offline），不与在线平铺混淆
+// Offline Agent rows de-emphasized: online-first pinned to bottom (agent-row-offline), not mixed inline with online
 .agent-row-offline {
   opacity: 0.55;
 }

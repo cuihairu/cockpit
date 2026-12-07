@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  debug 构建放行 cleartext：本地 http server / 模拟器 10.0.2.2 调试用。
-  release 走 main/res/xml/network_security_config.xml（禁止 cleartext）。
+  debug builds allow cleartext: for local http server / emulator 10.0.2.2 debugging.
+  release uses main/res/xml/network_security_config.xml (cleartext forbidden).
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">

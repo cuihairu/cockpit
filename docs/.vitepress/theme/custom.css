@@ -1,9 +1,9 @@
-/* cockpit palette — logo.svg 主色 #b11964 玫红（驾驶舱品牌色）
- *   #b11964  brand（链接、按钮、feature 图标）
+/* cockpit palette — logo.svg primary color #b11964 rose (brand color for cockpit)
+ *   #b11964  brand (links, buttons, feature icons)
  *   #96154f  hover
- *   #7a1040  active / 标题强调
- *   #e85a9b  暗色模式提亮
- * 其余沿用 VitePress 默认中性色，避免整站被染色。
+ *   #7a1040  active / heading accent
+ *   #e85a9b  dark mode brightening
+ * The rest follow VitePress default neutrals, to avoid tinting the whole site.
  */
 :root {
   --vp-c-brand-1: #b11964;
@@ -15,20 +15,20 @@
   --vp-button-brand-hover-bg: #96154f;
   --vp-button-brand-active-bg: #7a1040;
 
-  /* hero 名纯品牌色：不设 name-color/name-background，回落 --vp-c-brand-1
-     纯色（2026-10 主题审核批：字体渐变全站禁用） */
+  /* hero name uses pure brand color: no name-color/name-background set, falls back to --vp-c-brand-1
+     solid color (2026-10 theme review decision: font gradient banned site-wide) */
 
   --vp-custom-outline: #b11964;
 }
 
-/* feature 图标：品牌 soft 底 + brand 前景色（原嵌在 :root 内选择器不生效，移正） */
+/* feature icon: brand soft background + brand foreground color (originally embedded inside :root the selector had no effect, moved out) */
 .VPFeature .icon {
   border-radius: 10px;
   background-color: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
 }
 
-/* 暗色：亮色系主色压暗会发闷，整体提一档 */
+/* dark: darkening a light-series primary feels dull, raise it one step overall */
 .dark {
   --vp-c-brand-1: #e85a9b;
   --vp-c-brand-2: #b11964;
@@ -42,12 +42,12 @@
   --vp-custom-outline: #e85a9b;
 }
 
-/* 行内代码沿用品牌色，替掉默认蓝 */
+/* inline code keeps brand color, replacing default blue */
 code {
   color: var(--vp-c-brand-1);
 }
 
-/* hero 名用纯品牌色,不用 VitePress 默认渐变名 */
+/* hero name uses pure brand color, not VitePress default gradient name */
 :root {
   --vp-home-hero-name-color: var(--vp-c-brand-1);
   --vp-home-hero-name-background: transparent;

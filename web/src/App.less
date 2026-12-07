@@ -1,14 +1,14 @@
-// Cockpit — 基础设施监控主题（去 AI 味，做高级感）
+// Cockpit — infrastructure monitoring theme (de-AI feel, build a premium look)
 //
-// 设计原则：
-// - 锐利而非圆润（border-radius 2px，卡片 4px）
-// - 边框而非阴影（1px solid 边界，不用 box-shadow）
-// - 克制的色彩（深色为主，强调色只用于交互状态）
-// - 强排版层级（字重/字号拉开差距，不留「均匀」感）
+// Design principles:
+// - Sharp rather than rounded (border-radius 2px, cards 4px)
+// - Borders rather than shadows (1px solid edges, no box-shadow)
+// - Restrained color (dark-first, accent color only for interactive states)
+// - Strong typographic hierarchy (wide weight/size gaps, no "uniform" feel)
 
-// 全部色值走运行时 CSS 变量（SettingsContext 的 buildSkinVars 随「皮肤 ×
-// 档位 × 主题色」写入 <html>）：换皮肤只重写变量，样式表无需重编。
-// 兜底值 = 默认皮肤「雾白」浅色档 + 蔷薇红，变量未就绪时观感与历史一致。
+// All color values go through runtime CSS variables (SettingsContext buildSkinVars varies with "skin x
+// tier x theme color" written onto <html>): switching skin only rewrites variables, no stylesheet recompile.
+// Fallback = default skin "Mist White" light tier + rose red, matches history before variables are ready.
 @primary-color: var(--cockpit-primary, #e11d8f);
 @primary-hover: var(--cockpit-primary-hover, #be185d);
 @primary-strong: var(--cockpit-primary-strong, #be185d);
@@ -27,11 +27,11 @@
 @surface-color: var(--cockpit-surface, #fff);
 @surface-alt: var(--cockpit-surface-alt, #fff);
 @input-bg: var(--cockpit-input-bg, #fff);
-// 顶栏/侧栏底：浅色下与面板同色（白底立体），深色下与页面底同色（整屏一色）
+// Top bar/sidebar background: same as panel in light (white raised), same as page in dark (one full screen)
 @chrome-color: var(--cockpit-chrome, #fff);
 @header-height: 48px;
 
-// ─── 全局 ─────────────────────────────────────────
+// ─── Global ─────────────────────────────────────────
 body {
   background-color: @bg-color;
   color: @text-color;
@@ -42,8 +42,8 @@ body {
 }
 
 // ─── ProLayout ────────────────────────────────────
-// 明暗/皮肤差异全部由上方 CSS 变量承载，故此处不再有 html[data-theme='dark']
-// 覆盖块：一套规则同时服务所有皮肤 × 档位组合。
+// Light/dark and skin differences all ride on the CSS variables above, so no html[data-theme='dark']
+// override block here: one set of rules serves all skin x tier combinations.
 .ant-pro-basicLayout {
   .ant-pro-top-nav-header {
     height: @header-height;
@@ -220,7 +220,7 @@ body {
   }
 }
 
-// ─── 搜索框 ───────────────────────────────────────
+// ─── Search box ───────────────────────────────────────
 .ant-input-search {
   .ant-input {
     border-radius: 4px !important;
@@ -243,7 +243,7 @@ body {
   }
 }
 
-// ─── 卡片 ─────────────────────────────────────────
+// ─── Cards ─────────────────────────────────────────
 .ant-card {
   border-radius: 4px;
   border: 1px solid @border-color;
@@ -269,7 +269,7 @@ body {
   }
 }
 
-// ─── 表格 ─────────────────────────────────────────
+// ─── Tables ─────────────────────────────────────────
 .ant-table {
   .ant-table-thead > tr > th {
     background-color: @surface-alt;
@@ -302,14 +302,14 @@ body {
     font-size: 13px;
   }
 
-  // 空态单元格走 colorTextDisabled（默认 rgba(0,0,0,0.25)，仅 1.83:1），
-  // 压到皮肤语义色以过 AA。用变量而非固定值，深浅皮肤一并生效。
+  // Empty-state cells use colorTextDisabled (default rgba(0,0,0,0.25), only 1.83:1),
+  // pressed to skin semantic color to pass AA. Uses variables not fixed values so light/dark skins both apply.
   .ant-table-placeholder .ant-table-cell {
     color: @text-secondary;
   }
 }
 
-// ─── 标签 ─────────────────────────────────────────
+// ─── Tags ─────────────────────────────────────────
 .ant-tag {
   border-radius: 2px;
   padding: 1px 6px;
@@ -343,7 +343,7 @@ body {
   }
 }
 
-// 语义色（成功/警告/危险）与皮肤无关：深色档位下提亮以保可读性
+// Semantic colors (success/warning/danger) are skin-independent: brightened in dark tiers to keep readability
 html[data-theme='dark'] {
   .ant-tag.ant-tag-success {
     background: rgba(34, 197, 94, 0.16);
@@ -364,7 +364,7 @@ html[data-theme='dark'] {
   }
 }
 
-// ─── 按钮 ─────────────────────────────────────────
+// ─── Buttons ─────────────────────────────────────────
 .ant-btn {
   border-radius: 4px;
   height: 32px;
@@ -395,14 +395,14 @@ html[data-theme='dark'] {
   }
 }
 
-// ─── 进度条 ───────────────────────────────────────
+// ─── Progress bar ───────────────────────────────────────
 .ant-progress {
   .ant-progress-bg {
     border-radius: 1px;
   }
 }
 
-// ─── 页面容器 ─────────────────────────────────────
+// ─── Page container ─────────────────────────────────────
 .dashboard-container {
   padding: 20px;
 }
@@ -419,7 +419,7 @@ html[data-theme='dark'] {
   }
 }
 
-// ─── 紧凑模式 ─────────────────────────────────────
+// ─── Compact mode ─────────────────────────────────────
 .app-density-compact {
   .page-container,
   .dashboard-container {
@@ -448,7 +448,7 @@ html[data-theme='dark'] {
   }
 }
 
-// ─── 响应式 ───────────────────────────────────────
+// ─── Responsive ───────────────────────────────────────
 @media (max-width: 768px) {
   .ant-pro-top-nav-header {
     padding: 0 12px;
@@ -490,13 +490,13 @@ html[data-theme='dark'] {
     }
   }
 
-  // 表格兜底：未设 scroll.x 的表格窄屏挤压变形（全站 50+ 表，逐个补 prop
-  // 略慢且漏未来新表）——统一内容区横向滚动 + 最小宽度，与上方 Modal
-  // max-width 同哲学，覆盖现存与未来全部表格；已设 scroll.x 的表 antd
-  // 自带 overflow-x: auto 与内联 width，本规则只兜更小的场景，表现不变。
-  // :has() 守卫让空态表格（ant-table-placeholder 行）不参与，避免空态
-  // 插画被拉出可视区；旧浏览器不支持 :has 时退化为全量 min-width，
-  // 仅空态观感差异，可接受。
+  // Table fallback: tables without scroll.x get squished/distorted on narrow screens (50+ tables site-wide, adding props
+  // one by one is slow and misses future tables) — unify with horizontal scroll + min-width in the content area, same philosophy as the Modal
+  // max-width above, covering existing and future tables; tables that already set scroll.x have antd's
+  // built-in overflow-x: auto and inline width, this rule only covers smaller scenarios and behavior is unchanged.
+  // :has() guard excludes empty-state tables (ant-table-placeholder rows) to avoid the empty-state
+  // illustration being dragged out of view; on older browsers without :has it degrades to full min-width,
+  // only the empty-state look differs slightly, acceptable.
   .ant-table-content {
     overflow-x: auto;
 
@@ -505,7 +505,7 @@ html[data-theme='dark'] {
     }
   }
 
-  // 底部导航（MobileTabBar，fixed 吸底）让位：页尾最后一行不被遮挡
+  // Bottom navigation (MobileTabBar, fixed) steps aside: last line of the page is not blocked
   .ant-pro-page-container-children-container,
   .dashboard-container,
   .page-container {

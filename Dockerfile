@@ -1,21 +1,21 @@
 ARG NODE_VERSION=22-bookworm
-# go.mod 要求 go >= 1.27——CI 的 docker.yml 不传 GO_VERSION，缺省值低于
-# go.mod 时 `go mod download` 直接失败（GOTOOLCHAIN=local 不自动升级）
+# go.mod requires go >= 1.27 — CI's docker.yml does not pass GO_VERSION, and if the
+# default is lower than go.mod's, `go mod download` fails outright (GOTOOLCHAIN=local does not auto-upgrade)
 ARG GO_VERSION=1.27-bookworm
-# 镜像版本：CI（.github/workflows/docker.yml）传 tag/分支/sha，本地 build 缺省 dev。
-# 注入二进制的 main.version（cmd/cockpit/main.go 的 var，cockpit version 可见）
+# Image version: CI (.github/workflows/docker.yml) passes tag/branch/sha; local builds default to dev.
+# Injected into the binary as main.version (a var in cmd/cockpit/main.go, visible via `cockpit version`)
 ARG VERSION=dev
 
 FROM node:${NODE_VERSION} AS web-builder
 WORKDIR /src/web
 
-# 仓库无 packageManager 字段，corepack 会挑「已知最新版」pnpm——钉死版本，
-# 避免哪天上游发新版把 frozen install 掀了。11.19.0 = 本地/CI 实测通过
-# lockfileVersion 9.0 的版本（corepack prepare 在新版 corepack 已废弃，
-# 直接走 npm 全局装更稳）
+# The repo has no packageManager field, so corepack would pick the "known latest" pnpm — pin the version,
+# so an upstream release one day does not break the frozen install. 11.19.0 = the version verified
+# against lockfileVersion 9.0 in local/CI runs (corepack prepare is deprecated in newer corepack,
+# going straight through a global npm install is more reliable)
 RUN npm install -g pnpm@11.19.0 && pnpm --version
-# pnpm-workspace.yaml 必须随 lockfile 一起进镜像：overrides 定义在其中，
-# 缺了它会与 lockfile 记录不一致，frozen install 直接报 CONFIG_MISMATCH
+# pnpm-workspace.yaml must enter the image alongside the lockfile: overrides are defined in it,
+# and omitting it makes it inconsistent with the lockfile record, so frozen install fails with CONFIG_MISMATCH
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
@@ -30,7 +30,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-# CGO_ENABLED=1：SQLite 走 mattn/go-sqlite3（数据库层锁死在 cgo，见 docs）
+# CGO_ENABLED=1: SQLite goes through mattn/go-sqlite3 (the database layer is locked into cgo, see docs)
 RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/cockpit ./cmd/cockpit
 
 FROM debian:bookworm-slim AS runtime
